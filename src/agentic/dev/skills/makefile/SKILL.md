@@ -79,7 +79,9 @@ The main `Makefile` `include`s `Makefile.proj.mk`, `Makefile.local.mk`, and `Mak
 
 ## Assets
 
-Reference makefiles (templates) are bundled in this skill:
+Reference makefiles (templates) are bundled in this skill, copied verbatim from the canonical
+`get-e/dev-tools` `src/Make/` at tag **`0.7.79.0`** — compare that tag against dev-tools' latest
+before trusting a bundled copy, nothing keeps them in sync automatically:
 
 - `assets/Makefile`
 - `assets/Makefile.php.mk`

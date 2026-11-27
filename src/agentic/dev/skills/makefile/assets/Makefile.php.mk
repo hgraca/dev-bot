@@ -1,7 +1,7 @@
 ########################################################################################################################
 #
 # ATTENTION
-# Here are the targets specific to this project, this is commited to git and imported by the main `Makefile`.
+# Here are the targets specific to this project, this is committed to git and imported by the main `Makefile`.
 # This is yours to change as needed.
 # If you need targets specific to your personal workflow, add them to Makefile.local.mk
 # If you need to override variables specific to your personal workflow, add them to Makefile.vars.local.mk
@@ -42,15 +42,36 @@ init-php:
 	fi
 	echo -e "Done! \n"
 
+# Command targets: a directory of the same name must not make make skip the recipe.
+.PHONY: init-hosts hosts-remove
+
 init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
 ifeq ($(filter $(OS),Linux Darwin),$(OS)) # Linux|Mac
-	@grep -qxF '127.0.0.1    ${PROJECT_NAME}.get-e.local' /etc/hosts || echo '127.0.0.1    ${PROJECT_NAME}.get-e.local' >> /etc/hosts
+	@./scripts/ensure-hosts.sh ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local
 else # windows
 	@powershell -Command \
-		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    ${PROJECT_NAME}.get-e.local' -Quiet)) { \
-			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    ${PROJECT_NAME}.get-e.local' \
+		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local' -Quiet)) { \
+			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local' \
 		}"
+endif
+	echo -e "Done! \n"
+
+# The mirror of `init-hosts` for a checkout that is going away: a worktree removed with its
+# hostname still in the hosts file leaves a name that resolves to a dead container.
+hosts-remove: ## Remove this checkout's host from the hosts file (worktree teardown)
+	echo -e "\n\n====== Remove the project host from the hosts file ====== \n"
+ifeq ($(filter $(OS),Linux Darwin),$(OS)) # Linux|Mac
+	@./scripts/ensure-hosts.sh --remove "${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local"
+else # windows
+	# Not `Set-Content`: its default is UTF-16LE, and rewriting the hosts file that way
+	# leaves a format the resolver does not parse. WriteAllLines/ReadAllLines round-trip
+	# UTF-8 without a BOM, and the pattern is anchored — an unanchored one matches any
+	# line containing the text, with the hostname's dots acting as wildcards.
+	@powershell -Command \
+		"$$p = '$$env:SystemRoot\System32\drivers\etc\hosts'; \
+		$$keep = [string[]]@([System.IO.File]::ReadAllLines($$p) | Where-Object { $$_ -notmatch ('^127\.0\.0\.1\s+' + [regex]::Escape('${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local') + '\s*$$') }); \
+		[System.IO.File]::WriteAllLines($$p, $$keep)"
 endif
 	echo -e "Done! \n"
 
@@ -74,6 +95,10 @@ migrate-mariadb-mongodb: .docker-wrap-$$@
 	echo -e "\n\n====== Creating and migrating the DBs ${APP_ENV} ====== \n"
 	php artisan db:create --connection=mysql
 	php artisan migrate
+
+bootstrap-phpunit: ## Create and migrate the phpunit database
+	$(MAKE) APP_ENV=phpunit db-mariadb
+	$(MAKE) APP_ENV=phpunit migrate-mariadb-mongodb
 
 seed-db: .docker-wrap-$$@
 .seed-db:

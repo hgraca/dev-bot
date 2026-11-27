@@ -1,7 +1,7 @@
 ########################################################################################################################
 #
 # ATTENTION
-# Here are the targets specific to this project, this is commited to git and imported by the main `Makefile`.
+# Here are the targets specific to this project, this is committed to git and imported by the main `Makefile`.
 # This is yours to change as needed.
 # If you need targets specific to your personal workflow, add them to Makefile.local.mk
 # If you need to override variables specific to your personal workflow, add them to Makefile.vars.local.mk
