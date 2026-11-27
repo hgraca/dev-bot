@@ -17,6 +17,7 @@ setup() {
   TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   PROJECT_ROOT="$(cd "${TEST_DIR}/../../../.." && pwd)"
   RESET_SCRIPT="${PROJECT_ROOT}/src/harnesses/opencode/reset.sh"
+  INIT_SCRIPT="${PROJECT_ROOT}/bin/init.sh"
 
   SANDBOX_DIR="$(mktemp -d)"
 
@@ -118,25 +119,27 @@ JSONC_EOF
 
 # ── retired MCP key: reset must drop the qmd MCP entry ──────────────────────
 
-@test "shared-gateway modules are on the stale-refresh list (manifest shape changed)" {
-  # A module whose canonical mcp.json changes shape must be on REFRESH_MODULES,
-  # or existing opencode.jsonc entries keep the old shape forever (registration
-  # is skip-if-exists). All four converted modules moved from a per-instance
-  # stdio process to a shared http gateway — every one of them must be listed,
-  # since dropping any from the list leaves this test green without it.
-  run grep -E '^[[:space:]]*REFRESH_MODULES=\(' "${RESET_SCRIPT}"
+@test "shared-gateway modules are on init's stale-refresh list (manifest shape changed)" {
+  # A module whose canonical mcp.json changes shape must be on init's refresh
+  # list, or existing opencode.jsonc entries keep the old shape forever
+  # (registration is skip-if-exists). Every converted module moved from a
+  # per-instance stdio process to a shared http gateway — every one of them must
+  # be listed, since dropping any from the list leaves this test green without it.
+  # The list lives in init, not reset: init holds the translated definition and
+  # carries the entry's previous `enabled` across the replacement.
+  run grep -E '^[[:space:]]*local refresh_modules=' "${INIT_SCRIPT}"
   assert_success
-  for mod in codebase-memory mdctx signoz svelte; do
-    [[ "$output" == *"$mod"* ]] || fail "$mod missing from REFRESH_MODULES: $output"
+  for mod in codebase-memory mdctx signoz svelte playwright; do
+    [[ "$output" == *"$mod"* ]] || fail "$mod missing from init's refresh_modules: $output"
   done
 }
 
-@test "sonarqube is on the stale-refresh list (canonical timeout key is new)" {
+@test "sonarqube is on init's stale-refresh list (canonical timeout key is new)" {
   # Existing opencode.jsonc entries predate the `timeout` key, so they read as
-  # stale and must be dropped for init to re-register them with it.
-  run grep -E '^[[:space:]]*REFRESH_MODULES=\(' "${RESET_SCRIPT}"
+  # stale and must be replaced for the key to land.
+  run grep -E '^[[:space:]]*local refresh_modules=' "${INIT_SCRIPT}"
   assert_success
-  [[ "$output" == *"sonarqube"* ]] || fail "sonarqube missing from REFRESH_MODULES: $output"
+  [[ "$output" == *"sonarqube"* ]] || fail "sonarqube missing from init's refresh_modules: $output"
 }
 
 @test "enabled: removes devbot-tools AND the retired qmd MCP key" {
@@ -146,15 +149,16 @@ JSONC_EOF
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
   assert_success
 
-  # devbot-tools is on the stale-refresh list and init re-registers it; qmd's
-  # MCP server was removed entirely, so its key is pruned as retired.
+  # devbot-tools is a module-managed entry, so it now belongs to init: reset
+  # leaves it for init to replace (a removal here would lose the user's switch).
+  # qmd's MCP server was removed entirely, so its key is pruned as retired.
   run python3 -c "
 import json, sys
 sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
 from read_jsonc import load_jsonc
 d = load_jsonc('${SANDBOX_DIR}/opencode.jsonc')
 mcp = d.get('mcp', {})
-assert 'devbot-tools' not in mcp, mcp
+assert 'devbot-tools' in mcp, mcp
 assert 'qmd' not in mcp, mcp
 print('MCP-CLEAN:OK')
 "
@@ -278,13 +282,13 @@ print('D7-PRUNE:OK')
   assert_equal "$(cat "${SANDBOX_DIR}/.opencode/opencode.json")" "${after_first_project}"
 }
 
-# ── playwright: stale npm-fallback entry must be refreshed ──────────────────
-# e7e7cd40 repinned the canonical playwright manifest's npm fallback (bare
-# `npx -y @playwright/mcp@0.0.79` -> an explicitly-resolved binary at the
-# pinned version), so existing opencode.jsonc entries carry the old shape.
-# playwright must be on REFRESH_MODULES: reset drops the stale entry so init
-# re-registers the canonical one. Off the list, the old command survives
-# forever (registration is skip-if-exists).
+# ── playwright: the refresh lives in init, not reset ────────────────────────
+# e7e7cd40 repinned playwright's canonical manifest, and its later move to the
+# shared gateway changed the shape outright, so existing opencode.jsonc entries
+# carry an obsolete command. Replacing them belongs to init (it holds the
+# translated definition and keeps the entry's `enabled`); reset must leave the
+# entry alone, or a removal here would hand the key back to the module default
+# and silently switch a working server off.
 
 # The pre-e7e7cd40 canonical command, with {harness-dir} resolved to .opencode.
 _PLAYWRIGHT_STALE_CMD='mkdir -p .agents/logs && if docker info >/dev/null 2>&1; then exec node .opencode/playwright-mcp-wrapper.js docker run --rm -i mcp/playwright 2>>.agents/logs/playwright-mcp.log; else exec node .opencode/playwright-mcp-wrapper.js npx -y @playwright/mcp@0.0.79 --browser chromium 2>>.agents/logs/playwright-mcp.log; fi'
@@ -324,7 +328,7 @@ entry = translate(
     "opencode",
 )
 if mode == "stale":
-    entry = {"type": entry["type"], "command": ["bash", "-c", stale_cmd]}
+    entry = {"type": "local", "command": ["bash", "-c", stale_cmd]}
 
 with open(sandbox + "/opencode.jsonc", "w") as f:
     json.dump({"mcp": {"playwright": entry}}, f, indent=2)
@@ -332,7 +336,7 @@ with open(sandbox + "/opencode.jsonc", "w") as f:
 PY_EOF
 }
 
-@test "playwright: stale npm-fallback entry is dropped by reset (on the refresh list)" {
+@test "playwright: reset leaves a stale entry for init to replace" {
   _write_playwright_fixture stale
 
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
@@ -343,11 +347,12 @@ import sys
 sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
 from read_jsonc import load_jsonc
 mcp = load_jsonc('${SANDBOX_DIR}/opencode.jsonc').get('mcp', {})
-assert 'playwright' not in mcp, mcp
-print('PLAYWRIGHT-REFRESHED:OK')
+assert 'playwright' in mcp, mcp
+assert mcp['playwright'].get('type') == 'local', mcp
+print('PLAYWRIGHT-LEFT-FOR-INIT:OK')
 "
   assert_success
-  grep -qF 'PLAYWRIGHT-REFRESHED:OK' <<< "$output" || fail "stale playwright entry not refreshed"
+  grep -qF 'PLAYWRIGHT-LEFT-FOR-INIT:OK' <<< "$output" || fail "reset touched the module-managed playwright entry"
 }
 
 @test "playwright: current entry is kept and stays byte-idempotent" {
@@ -425,7 +430,7 @@ with open(sandbox + "/opencode.jsonc", "w") as f:
 PY_EOF
 }
 
-@test "chrome-devtools: an entry predating enabled is dropped (on the refresh list)" {
+@test "chrome-devtools: reset leaves an entry predating enabled for init" {
   _write_chrome_devtools_fixture stale
 
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
@@ -436,11 +441,11 @@ import sys
 sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
 from read_jsonc import load_jsonc
 mcp = load_jsonc('${SANDBOX_DIR}/opencode.jsonc').get('mcp', {})
-assert 'chrome-devtools' not in mcp, mcp
-print('CDT-REFRESHED:OK')
+assert 'chrome-devtools' in mcp, mcp
+print('CDT-LEFT-FOR-INIT:OK')
 "
   assert_success
-  grep -qF 'CDT-REFRESHED:OK' <<< "$output" || fail "stale chrome-devtools entry not refreshed"
+  grep -qF 'CDT-LEFT-FOR-INIT:OK' <<< "$output" || fail "reset touched the module-managed chrome-devtools entry"
 }
 
 @test "chrome-devtools: the canonical entry is kept (no churn)" {

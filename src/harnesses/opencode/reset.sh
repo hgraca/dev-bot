@@ -55,8 +55,8 @@ REMOVE_MCP_PY="${DEV_BOT_ROOT}/src/_shared/remove_mcp_key.py"
 if [[ -f "${OPENCODE_CONFIG}" && -f "${REMOVE_MCP_PY}" ]]; then
   # A server key dev-bot renamed or dropped leaves an orphan no other sweep can
   # find: the module's canonical mcp.json no longer declares it, so neither the
-  # stale-refresh loop nor the disabled-module prune (both keyed on a module's
-  # declarations) can locate it.
+  # disabled-module prune below nor init's stale-entry replacement (both keyed
+  # on a module's declarations) can locate it.
   #   qmd           — `qmd mcp` removed (qmd is BM25-only, not agent-exposed)
   #   next-devtools — renamed to `react-nextjs-devtools` so the key names the
   #                   framework, matching every other module's server key
@@ -157,79 +157,21 @@ done
 # Some modules (tools-mcp, graphify) create MCP wrapper symlinks at the root
 _reset_symlinks_in_dir "${OPENCODE_DIR}"
 
-# ── Remove module-managed MCP keys from opencode.jsonc ─────────────────────
-# Reinit runs reset.sh then init.sh: init's module registration is
-# skip-if-exists, so any stale MCP entry (old env, outdated command) survives
-# reinit unless reset drops it first. Templates are each module's canonical
-# mcp.json translated to the opencode shape (mcp_key_is_current.py): e.g. qmd's
-# environment changed in audit-28 (QMD_LLAMA_GPU boolean → __GPU_ENABLED__
-# placeholder + QMD_EXPAND_CONTEXT_SIZE), so existing configs must not keep the
-# stale entry. Only STALE entries are removed: dropping an entry that already
-# matches its module template makes init re-append it at the end of the mcp
-# map, reordering keys and breaking reinit byte-idempotency (audit-32 NOTE).
-#
-# The refresh is scoped to an EXPLICIT list of modules whose canonical
-# manifest changed and must propagate into existing configs. Every other
-# module's opencode.jsonc entry is treated as user-owned: merge-only init
-# never overwrites it, and reset never drops it (a user-customized command,
-# url or env var is not stale — review F2). Add a module here when a release
-# changes its mcp.json in a way existing configs must pick up. Disabled
-# modules are pruned unconditionally in the block below, refresh-list or not.
-#
-# playwright is listed because its canonical manifest changed shape: the
-# per-session `docker run` stdio launcher is gone and the server is now the
-# shared http gateway on 127.0.0.1:18505, so pre-existing entries would keep
-# spawning a stale container until refreshed.
-#
-# chrome-devtools is listed for the canonical `enabled` field: entries
-# registered before it existed lack the key, so they read as stale and are
-# refreshed — otherwise the server stays enabled forever on existing installs.
-#
-# sonarqube is listed for the canonical `timeout` field: entries registered
-# before it existed lack the key and keep opencode's 30 s startup default.
-OPENCODE_CONFIG="${PROJECT_DIR}/opencode.jsonc"
+# ── Prune MCP entries of DISABLED modules (retired keys are swept above) ────
+# A stale entry of an ENABLED module is replaced by init, never dropped here:
+# bin/init.sh::_register_module_mcp holds the translated definition and carries
+# the entry's `enabled` across the replacement, and a removal would hand the key
+# back to the module default and silently switch a working server off.
+# What remains this script's job is removal dev-bot owns outright — below.
 if [[ -f "${OPENCODE_CONFIG}" ]]; then
-  IS_CURRENT_PY="${DEV_BOT_ROOT}/src/_shared/mcp_key_is_current.py"
-  if [[ -f "${REMOVE_MCP_PY}" ]]; then
-    # The currently-correct host GPU value — the SAME source init resolves the
-    # __GPU_ENABLED__ placeholder with. Retained for a future GPU-placeholder
-    # manifest; no module on the refresh list below declares one (qmd, the only
-    # one, had its MCP server removed).
-    GPU_VALUE="$(_qmd_gpu_value)"
-    REFRESH_MODULES=(codebase-memory mdctx signoz svelte tools-mcp playwright chrome-devtools sonarqube)
-    for mod_name in "${REFRESH_MODULES[@]}"; do
-      local_tpl="${DEV_BOT_ROOT}/src/agentic/${mod_name}/mcp.json"
-      [[ -f "${local_tpl}" ]] || continue
-      # Plugin-provided servers (codebase-index) are not opencode-registered
-      # as MCPs — nothing to refresh.
-      [[ -f "${DEV_BOT_ROOT}/src/agentic/${mod_name}/plugin.opencode.json" ]] && continue
-      while IFS= read -r mcp_key; do
-        [[ -n "${mcp_key}" ]] || continue
-        if [[ -f "${IS_CURRENT_PY}" ]] \
-          && python3 "${IS_CURRENT_PY}" "${OPENCODE_CONFIG}" "${local_tpl}" "${mcp_key}" opencode --gpu "${GPU_VALUE}" 2>/dev/null; then
-          _skip "${mcp_key}: matches module template — no refresh needed"
-          continue
-        fi
-        python3 "${REMOVE_MCP_PY}" "${OPENCODE_CONFIG}" "${mcp_key}" 2>/dev/null || true
-      done < <(python3 -c "
-import json
-with open('${local_tpl}') as f:
-    data = json.load(f)
-for k in data.get('mcp', {}):
-    if not k.startswith('_'):
-        print(k)
-" 2>/dev/null)
-    done
-  fi
-
   # ── Prune plugin/MCP entries declared by now-DISABLED modules ─────────────
   # Registration into opencode.jsonc is append-only (_upsert_opencode_plugin,
   # merge_mcp_jsonc.py SKIP_EXISTS), so a module that became disabled — e.g.
   # codebase-index after a codebase_index_provider flip to codebase-memory —
   # keeps its plugin/MCP entries unless reset drops them. init never re-adds
-  # disabled modules, so removal is unconditional (unlike the stale-only
-  # enabled-module refresh above) and byte-idempotent: a second reset finds the
-  # entry already gone and touches nothing.
+  # disabled modules, so removal is unconditional (unlike init's stale-entry
+  # replacement, which is scoped to genuinely outdated entries) and
+  # byte-idempotent: a second reset finds the entry already gone.
   #
   # TRADEOFF (intentional, documented in docs/configuration.md): disabling a
   # module now UNREGISTERS its declared plugin/MCP entries at the next reinit,

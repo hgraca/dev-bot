@@ -55,9 +55,11 @@ _register_module_mcp() {
   # opencode mcp shape. The translator resolves {harness-dir} → .opencode and
   # the __GPU_ENABLED__ / __DEV_BOT_ROOT__ placeholders (qmd GPU value /
   # dev-bot install root) at registration time.
+  local gpu_value
+  gpu_value="$(_qmd_gpu_value)"
   local translated
   translated="$(python3 "${translate_script}" "${mcp_file}" opencode \
-    --gpu "$(_qmd_gpu_value)" --root "${DEV_BOT_ROOT}" 2>/dev/null || true)"
+    --gpu "${gpu_value}" --root "${DEV_BOT_ROOT}" 2>/dev/null || true)"
 
   if ! python3 -c "import json, sys; json.loads(sys.stdin.read())" <<<"${translated}" 2>/dev/null; then
     _warn "${mod_name}: could not translate ${mcp_file} — skipping MCP registration" >&2
@@ -90,12 +92,45 @@ for key, value in data.items():
 
   local inserted=0
   local mcp_key mcp_def
+
+  # Modules whose canonical manifest changed SHAPE mid-life. Registration is
+  # skip-if-exists, so a stale entry is REPLACED here, keeping its `enabled`;
+  # dropping it instead would reset the user's switch. Add a module when a
+  # release changes that server's shape in place.
+  local refresh_modules=" codebase-memory mdctx signoz svelte tools-mcp playwright chrome-devtools sonarqube "
+  local is_current="${DEV_BOT_ROOT}/src/_shared/mcp_key_is_current.py"
+  local remove_mcp="${DEV_BOT_ROOT}/src/_shared/remove_mcp_key.py"
+  local preserved
+
   while IFS=$'\t' read -r mcp_key mcp_def; do
     [[ -n "${mcp_key}" && -n "${mcp_def}" ]] || continue
 
     if grep -q "\"${mcp_key}\"" <<<"${registered}"; then
-      _skip "${mod_name}: MCP '${mcp_key}' already registered in ${config_name}" >&2
-      continue
+      if [[ "${refresh_modules}" != *" ${mod_name} "* ]] \
+        || python3 "${is_current}" "${config_file}" "${mcp_file}" "${mcp_key}" opencode \
+          --gpu "${gpu_value}" >/dev/null 2>&1; then
+        _skip "${mod_name}: MCP '${mcp_key}' already registered in ${config_name}" >&2
+        continue
+      fi
+      preserved="$(python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${config_file}" mcp "${mcp_key}" enabled 2>/dev/null || true)"
+      if ! python3 "${remove_mcp}" "${config_file}" "${mcp_key}" >/dev/null 2>&1; then
+        _warn "${mod_name}: stale MCP '${mcp_key}' could not be removed — registration is skip-if-exists, so it stays stale" >&2
+        continue
+      fi
+      _ok "${mod_name}: refreshed stale MCP '${mcp_key}'" >&2
+      # Restore the switch only into a definition that DECLARES it. Writing it
+      # into one that does not re-creates the stale shape on every reinit, so
+      # the entry is removed and re-inserted forever and the leftover `enabled`
+      # never heals (the comparison treats an undeclared field as stale).
+      if [[ "${preserved}" == "true" || "${preserved}" == "false" ]]; then
+        mcp_def="$(python3 -c '
+import json, sys
+entry = json.loads(sys.argv[1])
+if "enabled" in entry:
+    entry["enabled"] = sys.argv[2] == "true"
+print(json.dumps(entry))
+' "${mcp_def}" "${preserved}" 2>/dev/null || printf '%s' "${mcp_def}")"
+      fi
     fi
 
     # Docker-only MCPs can't run without a docker daemon (e.g. inside a

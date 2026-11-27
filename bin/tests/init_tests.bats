@@ -784,3 +784,120 @@ _add_multi_mcp_module() {
   run grep -c "user" "${SANDBOX_DIR}/opencode.jsonc"
   assert_success
 }
+
+# ── a stale module entry is REPLACED, keeping the user's switch ─────────────
+# Registration is skip-if-exists, so a module whose canonical manifest changed
+# shape keeps its old entry forever unless init replaces it — the playwright
+# stdio launcher outlived the wrapper it spawns that way, and every session
+# logged `MCP server process exited with code 1`. Replacing must keep the
+# entry's `enabled`: dropping it first hands the key back to the module default
+# and silently switches a working server off.
+_install_playwright_module() {
+  mkdir -p "${SANDBOX_DIR}/src/agentic/playwright"
+  cp "${PROJECT_ROOT}/src/agentic/playwright/mcp.json" "${SANDBOX_DIR}/src/agentic/playwright/mcp.json"
+}
+
+# _seed_playwright_entry <true|false|"">: a pre-gateway launcher, optionally
+# carrying the user's switch.
+_seed_playwright_entry() {
+  local enabled_line=""
+  [[ -n "${1:-}" ]] && enabled_line=$',\n      "enabled": '"${1}"
+  cat >"${SANDBOX_DIR}/opencode.jsonc" <<JSONC_EOF
+{
+  "mcp": {
+    "playwright": {
+      "type": "local",
+      "command": ["bash", "-c", "exec node .opencode/playwright-mcp-wrapper.js docker run --rm -i mcp/playwright"]${enabled_line}
+    }
+  }
+}
+JSONC_EOF
+}
+
+_playwright_entry() {
+  python3 -c "
+import json, sys
+sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
+from read_jsonc import load_jsonc
+print(json.dumps(load_jsonc('${SANDBOX_DIR}/opencode.jsonc')['mcp']['playwright']))
+"
+}
+
+@test "refresh: a stale module entry is replaced and the user's switch kept" {
+  _setup '{}'
+  _install_playwright_module
+  _seed_playwright_entry true
+
+  run _register_mcp playwright preserve
+  assert_success
+  assert_output --partial "refreshed stale MCP 'playwright'"
+
+  run _playwright_entry
+  assert_output --partial '"url": "http://127.0.0.1:18505/mcp"'
+  assert_output --partial '"enabled": true'
+  refute_output --partial 'playwright-mcp-wrapper'
+}
+
+@test "refresh: a replaced entry gets the module default when it had no switch" {
+  _setup '{}'
+  _install_playwright_module
+  _seed_playwright_entry ""
+
+  run _register_mcp playwright preserve
+  assert_success
+
+  run _playwright_entry
+  assert_output --partial '"url": "http://127.0.0.1:18505/mcp"'
+  assert_output --partial '"enabled": false'
+}
+
+@test "refresh: a current module entry is left alone and stays byte-identical" {
+  _setup '{}'
+  _install_playwright_module
+  _register_mcp playwright >/dev/null
+  local first
+  first="$(cat "${SANDBOX_DIR}/opencode.jsonc")"
+
+  run _register_mcp playwright preserve
+  assert_success
+  refute_output --partial "refreshed stale MCP"
+  assert_equal "$(cat "${SANDBOX_DIR}/opencode.jsonc")" "${first}"
+}
+
+@test "refresh: an entry carrying enabled for a module that declares none heals" {
+  # Re-injecting `enabled` into a definition that does not declare it re-creates
+  # the stale shape, so the entry is removed and re-inserted on EVERY reinit and
+  # the leftover field never heals. The comparison treats an undeclared field as
+  # stale, so the fix is to drop it, not preserve it.
+  _setup '{}'
+  mkdir -p "${SANDBOX_DIR}/src/agentic/mdctx"
+  cp "${PROJECT_ROOT}/src/agentic/mdctx/mcp.json" "${SANDBOX_DIR}/src/agentic/mdctx/mcp.json"
+  cat >"${SANDBOX_DIR}/opencode.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "mdctx": { "type": "local", "command": ["bash", "-c", "old-launcher"], "enabled": true }
+  }
+}
+JSONC_EOF
+
+  run _register_mcp mdctx preserve
+  assert_success
+  assert_output --partial "refreshed stale MCP 'mdctx'"
+
+  run python3 -c "
+import json, sys
+sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
+from read_jsonc import load_jsonc
+entry = load_jsonc('${SANDBOX_DIR}/opencode.jsonc')['mcp']['mdctx']
+assert 'enabled' not in entry, entry
+assert entry['url'] == 'http://127.0.0.1:18501/mcp', entry
+print('MDCTX-HEALED:OK')
+"
+  assert_success
+  grep -qF 'MDCTX-HEALED:OK' <<< "$output" || fail "undeclared enabled was preserved: ${output}"
+
+  # And it converges: the second run has nothing left to refresh.
+  run _register_mcp mdctx preserve
+  assert_success
+  refute_output --partial "refreshed stale MCP"
+}
