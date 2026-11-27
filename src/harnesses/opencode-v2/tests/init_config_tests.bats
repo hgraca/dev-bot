@@ -395,3 +395,113 @@ EOF
   assert_output --partial "some MCP servers could not be registered"
   refute_output --partial "default agent is"
 }
+
+# ── a module whose canonical manifest changed SHAPE ───────────────────────────
+# Registration is insert-only, so without a refresh a stale entry survives every
+# reinit. That is how the pre-gateway playwright launcher outlived the wrapper it
+# spawns: each session logged `MCP server process exited with code 1` and no
+# amount of reinitialising repaired it.
+_seed_playwright_module() {
+  cat >"${PROJECT}/.devbot.project.jsonc" <<'JSONC_EOF'
+{ "harness": "opencode-v2", "modules": { "playwright": true } }
+JSONC_EOF
+}
+
+_seed_stale_playwright() {
+  local switch=""
+  [[ -n "${1:-}" ]] && switch=$',\n        "disabled": '"${1}"
+  cat >"${CONFIG}" <<JSONC_EOF
+{
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "command": ["bash", "-c", "exec node .opencode/playwright-mcp-wrapper.js docker run --rm -i mcp/playwright"]${switch}
+      }
+    }
+  }
+}
+JSONC_EOF
+}
+
+@test "init replaces a stale module MCP entry and keeps the user's switch" {
+  _seed_playwright_module
+  _seed_stale_playwright false
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  run v2 get "${CONFIG}" mcp.servers.playwright
+  assert_success
+  assert_output --partial '"url": "http://127.0.0.1:18505/mcp"'
+  # Removing the key instead of replacing it would hand playwright back to the
+  # module default (`disabled: true`) and silently switch a working server off.
+  assert_output --partial '"disabled": false'
+  refute_output --partial 'playwright-mcp-wrapper'
+}
+
+@test "init gives a refreshed entry the module default when the config had no switch" {
+  _seed_playwright_module
+  _seed_stale_playwright
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  run v2 get "${CONFIG}" mcp.servers.playwright
+  assert_success
+  assert_output --partial '"url": "http://127.0.0.1:18505/mcp"'
+  assert_output --partial '"disabled": true'
+}
+
+@test "a second init does not refresh an entry that is already current" {
+  # A churning refresh reorders the mcp map and rewrites the file on every
+  # reinit; the fix has to converge after the first repair.
+  _seed_playwright_module
+  _seed_stale_playwright false
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  local first
+  first="$(md5sum "${CONFIG}" | cut -d' ' -f1)"
+  run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
+  assert_success
+  refute_output --partial 'refreshed stale MCP'
+  assert_equal "$(md5sum "${CONFIG}" | cut -d' ' -f1)" "${first}"
+}
+
+@test "the v2 refresh list matches the v1 list (a migrated config carries v1 entries)" {
+  # A project that switches harness keeps its entries: migrate_v1.py copies them
+  # into mcp.servers verbatim, and bin/init.sh registers no MCPs for this
+  # harness. So every module the v1 list can refresh must be refreshable here,
+  # or the move strands it (a pre-consolidation mdctx launcher survived every
+  # v2 reinit before this list matched). Comparing the two lists keeps them one
+  # decision without a shared constant; the v1 reset test asserts its contents.
+  local v2_list v1_list
+  v2_list="$(grep -E '^[[:space:]]*local refresh_modules=' "${MODULE_DIR}/init.sh" | sed -E 's/.*="(.*)"/\1/' || true)"
+  v1_list="$(grep -E '^[[:space:]]*local refresh_modules=' "${DEV_BOT_ROOT}/bin/init.sh" | sed -E 's/.*="(.*)"/\1/' || true)"
+  [[ -n "${v2_list}" && -n "${v1_list}" ]] || fail "could not read a refresh list (v2='${v2_list}' v1='${v1_list}')"
+  assert_equal "$(tr ' ' '\n' <<<"${v1_list}" | grep -v '^$' | sort)" \
+               "$(tr ' ' '\n' <<<"${v2_list}" | grep -v '^$' | sort)"
+}
+
+@test "refresh: a listed module that declares no switch heals on v2" {
+  # Four listed modules declare no `enabled`, so `disabled` is a leftover the
+  # comparator reports stale and the refresh gate must drop. Without the gate the
+  # entry is replaced on every reinit and never converges — the same defect class
+  # the v1 heal test covers. `disabled: false` does NOT exercise it:
+  # set-mcp-disabled returns early when the wanted value equals the absent-key
+  # default, so only `true` makes it re-insert the field.
+  cat >"${PROJECT}/.devbot.project.jsonc" <<'JSONC_EOF'
+{ "harness": "opencode-v2", "modules": { "mdctx": true } }
+JSONC_EOF
+  cat >"${CONFIG}" <<'JSONC_EOF'
+{
+  "mcp": {
+    "servers": {
+      "mdctx": { "type": "local", "command": ["bash", "-c", "old-launcher"], "disabled": true }
+    }
+  }
+}
+JSONC_EOF
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  run v2 get "${CONFIG}" mcp.servers.mdctx
+  assert_success
+  assert_output --partial '"url": "http://127.0.0.1:18501/mcp"'
+  refute_output --partial '"disabled"'
+
+  run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
+  assert_success
+  refute_output --partial 'refreshed stale MCP'
+}

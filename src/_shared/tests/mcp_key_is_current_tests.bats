@@ -392,3 +392,192 @@ JSONC_EOF
   run python3 "$TOOL" "$WORK/sentry-stale.jsonc" "$WORK/sentry-module.json" "sentry" opencode
   assert_failure
 }
+
+# ── opencode-v2 shape: servers nested under mcp.servers ──────────────────────
+# A v2 config nests its servers one level deeper than the v1 shape this tool
+# was written for. Reading only the v1 path reports the key ABSENT — "trivially
+# current" — so a stale entry survives every reinit: that is how a project kept
+# launching a playwright wrapper dev-bot no longer ships, and every session
+# logged `MCP server process exited with code 1`.
+_playwright_module() {
+  cat > "$WORK/playwright-module.json" <<'JSON_EOF'
+{
+  "mcp": {
+    "playwright": { "type": "http", "url": "http://127.0.0.1:18505/mcp", "enabled": false }
+  }
+}
+JSON_EOF
+}
+
+@test "v2: exit 1 when mcp.servers holds the pre-gateway local launcher" {
+  _playwright_module
+  cat > "$WORK/v2-stale.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "command": ["bash", "-c", "exec node .opencode/playwright-mcp-wrapper.js docker run --rm -i mcp/playwright"],
+        "disabled": false
+      }
+    }
+  }
+}
+JSONC_EOF
+  run python3 "$TOOL" "$WORK/v2-stale.jsonc" "$WORK/playwright-module.json" "playwright" opencode-v2
+  assert_failure
+}
+
+@test "v2: exit 0 when mcp.servers already holds the gateway entry" {
+  _playwright_module
+  cat > "$WORK/v2-current.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "servers": {
+      "playwright": { "type": "remote", "url": "http://127.0.0.1:18505/mcp", "disabled": true }
+    }
+  }
+}
+JSONC_EOF
+  run python3 "$TOOL" "$WORK/v2-current.jsonc" "$WORK/playwright-module.json" "playwright" opencode-v2
+  assert_success
+}
+
+@test "v2: the user's disabled:false is not staleness" {
+  # V2 inverts enablement, so the user's switch lands on `disabled`. It is as
+  # user-owned as v1's `enabled`: a routine reinit must not undo it.
+  _playwright_module
+  cat > "$WORK/v2-user-on.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "servers": {
+      "playwright": { "type": "remote", "url": "http://127.0.0.1:18505/mcp", "disabled": false }
+    }
+  }
+}
+JSONC_EOF
+  run python3 "$TOOL" "$WORK/v2-user-on.jsonc" "$WORK/playwright-module.json" "playwright" opencode-v2
+  assert_success
+}
+
+@test "v2: exit 1 when the config carries no disabled opinion yet" {
+  _playwright_module
+  cat > "$WORK/v2-no-opinion.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "servers": {
+      "playwright": { "type": "remote", "url": "http://127.0.0.1:18505/mcp" }
+    }
+  }
+}
+JSONC_EOF
+  run python3 "$TOOL" "$WORK/v2-no-opinion.jsonc" "$WORK/playwright-module.json" "playwright" opencode-v2
+  assert_failure
+}
+
+@test "v2: a key still flat under mcp (mid-upgrade) is compared, not ignored" {
+  _playwright_module
+  cat > "$WORK/v2-legacy.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "playwright": { "type": "remote", "url": "http://127.0.0.1:18505/mcp", "disabled": true }
+  }
+}
+JSONC_EOF
+  run python3 "$TOOL" "$WORK/v2-legacy.jsonc" "$WORK/playwright-module.json" "playwright" opencode-v2
+  assert_success
+
+  sed -i 's|http://127.0.0.1:18505/mcp|http://127.0.0.1:18999/mcp|' "$WORK/v2-legacy.jsonc"
+  run python3 "$TOOL" "$WORK/v2-legacy.jsonc" "$WORK/playwright-module.json" "playwright" opencode-v2
+  assert_failure
+}
+
+@test "cwd dev-bot pinned on the config's own directory is not staleness" {
+  # ensure-mcp-cwd writes `cwd` AFTER registration, so no template carries it.
+  # Comparing it makes every refreshed entry stale again on the next reinit —
+  # remove, re-append, forever.
+  _playwright_module
+  cat > "$WORK/v2-pinned.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "command": ["bash", "-c", "exec bash .opencode/playwright-serve.mcp.sh"],
+        "cwd": "@@DIR@@"
+      }
+    }
+  }
+}
+JSONC_EOF
+  sed -i "s|@@DIR@@|${WORK}|" "$WORK/v2-pinned.jsonc"
+  cat > "$WORK/playwright-local-module.json" <<'JSON_EOF'
+{
+  "mcp": {
+    "playwright": {
+      "type": "stdio",
+      "command": ["bash", "-c", "exec bash {harness-dir}/playwright-serve.mcp.sh"]
+    }
+  }
+}
+JSON_EOF
+  run python3 "$TOOL" "$WORK/v2-pinned.jsonc" "$WORK/playwright-local-module.json" "playwright" opencode-v2
+  assert_success
+
+  # A cwd pointing somewhere else is the user's, and stays compared.
+  sed -i "s|\"${WORK}\"|\"/somewhere/else\"|" "$WORK/v2-pinned.jsonc"
+  run python3 "$TOOL" "$WORK/v2-pinned.jsonc" "$WORK/playwright-local-module.json" "playwright" opencode-v2
+  assert_failure
+}
+
+@test "cwd tolerance is v2-only: another harness still reads an undeclared cwd as stale" {
+  # Only opencode-v2 stamps `cwd` itself. On any other harness a cwd is the
+  # user's, so tolerating it would report a divergent entry as current and skip
+  # the refresh for good.
+  cat > "$WORK/v1-cwd.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "playwright": {
+      "type": "local",
+      "command": ["bash", "-c", "exec bash .opencode/playwright-serve.mcp.sh"],
+      "cwd": "@@DIR@@"
+    }
+  }
+}
+JSONC_EOF
+  sed -i "s|@@DIR@@|${WORK}|" "$WORK/v1-cwd.jsonc"
+  cat > "$WORK/playwright-local-module.json" <<'JSON_EOF'
+{
+  "mcp": {
+    "playwright": {
+      "type": "stdio",
+      "command": ["bash", "-c", "exec bash {harness-dir}/playwright-serve.mcp.sh"]
+    }
+  }
+}
+JSON_EOF
+  run python3 "$TOOL" "$WORK/v1-cwd.jsonc" "$WORK/playwright-local-module.json" "playwright" opencode
+  assert_failure
+}
+
+@test "cwd tolerance is local-only: a remote entry carrying one stays stale" {
+  # dev-bot stamps `cwd` only on local servers, so a remote entry with one is
+  # the user's field — tolerating it would report a divergent entry as current.
+  _playwright_module
+  cat > "$WORK/v2-remote-cwd.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "remote",
+        "url": "http://127.0.0.1:18505/mcp",
+        "cwd": "@@DIR@@"
+      }
+    }
+  }
+}
+JSONC_EOF
+  sed -i "s|@@DIR@@|${WORK}|" "$WORK/v2-remote-cwd.jsonc"
+  run python3 "$TOOL" "$WORK/v2-remote-cwd.jsonc" "$WORK/playwright-module.json" "playwright" opencode-v2
+  assert_failure
+}

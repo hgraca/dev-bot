@@ -1,20 +1,32 @@
 #!/usr/bin/env python3
 """Report whether a registered MCP key still matches its module template.
 
-reset.sh runs before init on every reinit. Its job is to drop STALE module-
-managed MCP entries (old env, outdated command) so init re-registers them
-fresh — but removing an entry that already matches its template is pure churn:
-init re-appends it at the end of the mcp map, reordering keys and breaking
-reinit byte-idempotency (audit-32 NOTE). This helper lets reset remove a key
-only when it is actually stale.
+The staleness oracle for module-managed MCP entries, shared by every caller that
+reconciles a config against the canonical manifests:
+
+  bin/init.sh::_register_module_mcp                  (opencode, flat shape)
+  src/harnesses/opencode-v2/init.sh:_register_module_mcps  (opencode-v2, nested)
+  src/harnesses/claudecode/reset.sh                  (.mcp.json)
+
+The opencode callers REPLACE a stale entry — they hold the translated definition
+and carry the entry's own enablement across the replacement, so a reinit repairs
+an outdated server instead of switching it off. Claude Code writes its .mcp.json
+from scratch and only needs the staleness answer. Touching an entry that already
+matches its template is pure churn either way: a replace re-appends it at the end
+of the mcp map, reordering keys and breaking reinit byte-idempotency (audit-32).
 
 The module template is the single canonical manifest (mcp.json, {"mcp": {...}})
 and is translated to the target harness shape before comparison, so config and
 template always speak the same vocabulary:
 
-  config (opencode.jsonc):  {"mcp":         {"<key>": {type: local, ... environment: {...}}}}
-  config (.mcp.json):       {"mcpServers":  {"<key>": {type: stdio, ... env: {...}}}}
-  module (mcp.json):        {"mcp":         {"<key>": {type: stdio|http, command, env: {...}}}}
+  opencode   (opencode.jsonc): {"mcp":        {"<key>": {type: local, ... environment: {...}}}}
+  opencode-v2(opencode.jsonc): {"mcp":        {"servers": {"<key>": {type: local, ...}}}}
+  claudecode (.mcp.json):      {"mcpServers": {"<key>": {type: stdio, ... env: {...}}}}
+  module     (mcp.json):       {"mcp":        {"<key>": {type: stdio|http, command, env: {...}}}}
+
+opencode-v2 nests its servers one level deeper and inverts enablement: the
+template's `enabled` reaches the config as `disabled`. Both are handled here, so
+a caller passes its harness name and nothing else.
 
 Translation runs with placeholders UNRESOLVED (mcp_translate.py --gpu/--root
 omitted): the resolved values are machine-dependent (GPU string, install root,
@@ -44,14 +56,24 @@ when the caller supplies the expected host value (--gpu):
                         declared default reaches existing installs. A config
                         carrying the key for a module that does NOT declare it
                         is a legacy leftover and stays stale.
+  - disabled            the same field on opencode-v2, inverted: `enabled: false`
+                        in the template is `disabled: true` in the config, and the
+                        user-owned rule above applies to it verbatim
+  - cwd                 dev-bot's own pin for a `local` server, stamped at
+                        registration (opencode-v2/init.sh) or by ensure-mcp-cwd.
+                        No template declares it, so a value equal to the config's
+                        own directory is ignored — without that, every v2 entry
+                        reads stale on the next reinit and is replaced forever. A
+                        cwd pointing anywhere else is the user's and is compared.
 
 Usage:
   mcp_key_is_current.py <config_file> <module_mcp.json> <key> <harness> [--gpu VALUE]
 
 Exit codes:
   0 — key absent from config, or registered def matches the template (no
-      removal needed; "absent" is trivially current — nothing to churn)
-  1 — key present but STALE (differs from template) — reset should remove it
+      replacement needed; "absent" is trivially current — nothing to churn)
+  1 — key present but STALE (differs from template) — the caller should replace
+      it (opencode init) or remove it (claudecode reset)
 """
 
 import json
@@ -106,10 +128,22 @@ def _load_jsonc(path):
     return json.loads("".join(out))
 
 
-def _find_entry(data, key):
-    """Locate the entry dict for `key` in any supported map shape."""
+def _find_entry(data, key, harness=""):
+    """Locate the entry dict for `key` in any supported map shape.
+
+    opencode-v2 nests its servers one level deeper, under `mcp.servers`; a
+    config that has not been migrated yet still holds them flat under `mcp`,
+    so both spellings are read. Missing the nested one is not a detail: the key
+    reads as ABSENT, which this tool reports as current, and a stale entry then
+    survives every reinit.
+    """
     if not isinstance(data, dict):
         return None
+    if harness == "opencode-v2":
+        m = data.get("mcp")
+        servers = m.get("servers") if isinstance(m, dict) else None
+        if isinstance(servers, dict) and isinstance(servers.get(key), dict):
+            return servers[key]
     # Key at top level.
     if isinstance(data.get(key), dict):
         return data[key]
@@ -121,7 +155,7 @@ def _find_entry(data, key):
     return None
 
 
-def _normalize(entry, config_entry, gpu=None):
+def _normalize(entry, config_entry, gpu=None, harness="", config_dir=""):
     """Return a comparable copy of the translated template entry.
 
     Placeholders are rewritten to whatever the config resolved — the only
@@ -139,6 +173,33 @@ def _normalize(entry, config_entry, gpu=None):
     """
     entry = json.loads(json.dumps(entry))  # deep copy
 
+    # opencode-v2 inverts enablement: the translator's `enabled` reaches the
+    # config as `disabled`. Mirror that here, so the tolerance below compares
+    # like with like instead of reading every v2 entry as stale.
+    switch = "enabled"
+    if harness == "opencode-v2" and "enabled" in entry:
+        entry["disabled"] = not entry.pop("enabled")
+        switch = "disabled"
+
+    # `cwd` is dev-bot's own pin for a local server, stamped when the entry is
+    # registered (opencode-v2 init) or, for an entry carried over, by
+    # ensure-mcp-cwd — no template declares it. Ignore it only on the harness
+    # that writes it, and only when it points at the config's own directory:
+    # without this every refreshed entry reads stale on the next reinit and is
+    # removed and re-appended forever. A remote entry never gets the pin
+    # (ensure-mcp-cwd and the registration path both skip non-local servers), so
+    # a `cwd` there is the user's and is compared like any other field.
+    if (
+        harness == "opencode-v2"
+        and entry.get("type") == "local"
+        and "cwd" not in entry
+        and "cwd" in config_entry
+        and config_dir
+    ):
+        pinned = str(config_entry.get("cwd") or "")
+        if pinned and os.path.normpath(pinned) == os.path.normpath(config_dir):
+            config_entry.pop("cwd", None)
+
     # `enabled` is user-owned, but only where the module has adopted the field:
     # once the config carries a value, the module's declared default must not
     # make the entry stale, or a routine reinit would silently undo a server the
@@ -147,9 +208,9 @@ def _normalize(entry, config_entry, gpu=None):
     # comparison runs whole, so a release newly declaring `enabled` still lands —
     # and an `enabled` on an entry whose module declares none stays stale (the
     # pre-consolidation leftover this tool already cleans up).
-    if "enabled" in entry and "enabled" in config_entry:
-        entry.pop("enabled", None)
-        config_entry.pop("enabled", None)
+    if switch in entry and switch in config_entry:
+        entry.pop(switch, None)
+        config_entry.pop(switch, None)
 
     # A header may carry an embedded {env:VAR} token — an upstream API scheme
     # prefix plus the secret on one value ("Sentry-Bearer {env:TOKEN}"). Treat it
@@ -248,7 +309,7 @@ def main():
         sys.exit(0)
 
     try:
-        config_entry = _find_entry(_load_jsonc(config_file), key)
+        config_entry = _find_entry(_load_jsonc(config_file), key, harness)
         template_entry = _find_entry(load_canonical(template_file), key)
     except Exception as e:
         print(f"Failed to parse config/template: {e}", file=sys.stderr)
@@ -265,10 +326,15 @@ def main():
         print(f"Failed to translate module template: {e}", file=sys.stderr)
         sys.exit(0)  # fail safe: don't churn on an invalid template
 
-    if json.dumps(_normalize(translated, config_entry, gpu), sort_keys=True) == \
+    if json.dumps(
+        _normalize(
+            translated, config_entry, gpu, harness, os.path.dirname(os.path.abspath(config_file))
+        ),
+        sort_keys=True,
+    ) == \
             json.dumps(config_entry, sort_keys=True):
         sys.exit(0)  # current — skip removal
-    sys.exit(1)  # stale — reset should remove so init re-registers
+    sys.exit(1)  # stale — the caller replaces it (opencode) or removes it
 
 
 if __name__ == "__main__":

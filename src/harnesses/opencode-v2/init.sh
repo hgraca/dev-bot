@@ -800,8 +800,49 @@ _register_module_mcps() {
 
   local batch="" sep="" owners="" owner_mod key def_v2 owner
   local seen=$'\n'
+  # Modules whose canonical manifest changed SHAPE mid-life. Registration is
+  # insert-only, so a stale entry is REPLACED here, keeping its `disabled`;
+  # removing it instead would reset the user's switch. The list matches
+  # bin/init.sh's: a config migrated from the v1 harness carries that harness's
+  # era entries verbatim (migrate-v1 copies them into mcp.servers), so the same
+  # modules must be refreshable here or the move strands them.
+  local refresh_modules=" codebase-memory mdctx signoz svelte tools-mcp playwright chrome-devtools sonarqube "
+  local stale_refresh=""
+  local is_current="${DEV_BOT_ROOT}/src/_shared/mcp_key_is_current.py"
+  local owner_manifest base_dir preserved
   while IFS=$'\t' read -r owner_mod key def_v2; do
     [[ -n "${owner_mod}" && -n "${key}" && -n "${def_v2}" ]] || continue
+    if [[ "${refresh_modules}" == *" ${owner_mod} "* ]]; then
+      owner_manifest=""
+      for base_dir in tools agentic harnesses; do
+        if [[ -f "${DEV_BOT_ROOT}/src/${base_dir}/${owner_mod}/mcp.json" ]]; then
+          owner_manifest="${DEV_BOT_ROOT}/src/${base_dir}/${owner_mod}/mcp.json"
+          break
+        fi
+      done
+      if [[ -n "${owner_manifest}" ]] \
+        && ! python3 "${is_current}" "${CONFIG}" "${owner_manifest}" "${key}" opencode-v2 \
+          --gpu "${gpu}" >/dev/null 2>&1; then
+        # Restore only a switch the definition DECLARES. Writing `disabled` into
+        # one that does not re-creates the stale shape: the comparison treats an
+        # undeclared field as stale, so the entry would be replaced on every
+        # reinit and never converge.
+        preserved=""
+        if jq -e 'has("disabled")' <<<"${def_v2}" >/dev/null 2>&1; then
+          preserved="$(_v2 get "${CONFIG}" "mcp.servers.${key}.disabled" 2>/dev/null || true)"
+        fi
+        if _v2 remove-mcp "${CONFIG}" "${key}" >/dev/null 2>&1; then
+          if [[ -n "${preserved}" ]]; then
+            stale_refresh+="${key}"$'\t'"${preserved}"$'\n'
+          fi
+          _ok "${owner_mod}: refreshed stale MCP '${key}'"
+        else
+          # Registration below is insert-only: a failed removal leaves the stale
+          # entry in place for the rest of the reinit and every one after it.
+          _warn "${owner_mod}: could not remove stale MCP '${key}' — it stays as it is"
+        fi
+      fi
+    fi
     # Two modules can declare the same server name. merge-mcp is insert-only,
     # so the first declaration won; a JSON object would let the later one
     # overwrite it, so drop the duplicate here and keep that behaviour.
@@ -847,6 +888,18 @@ _register_module_mcps() {
     done <<<"${owners}"
     _ok "registered MCP '${key}' from ${owner}"
   done <<<"${added}"
+
+  # Give a refreshed key back its switch. The merge above wrote the module's
+  # default; only the entry's own previous value is the user's intent.
+  local refresh_key refresh_disabled
+  while IFS=$'\t' read -r refresh_key refresh_disabled; do
+    [[ -n "${refresh_key}" && -n "${refresh_disabled}" ]] || continue
+    if _v2 set-mcp-disabled "${CONFIG}" "${refresh_key}" "${refresh_disabled}" >/dev/null 2>&1; then
+      _ok "${refresh_key}: kept disabled=${refresh_disabled} across the refresh"
+    else
+      _warn "${refresh_key}: could not restore its disabled value — the module default stands"
+    fi
+  done <<<"${stale_refresh}"
 }
 
 # ── Register dynamic MCP manifests written by module inits ────────────────────
