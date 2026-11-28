@@ -166,43 +166,10 @@ while IFS= read -r disabled_name; do
   done
 done < <(echo "${_disabled_raw}" | jq -r '.[]' 2>/dev/null || true)
 
-# ── Remove .mcp.json module-managed MCP servers ────────────────────────────
-MCP_CONFIG="${PROJECT_DIR}/.mcp.json"
-if [[ -f "${MCP_CONFIG}" ]]; then
-  # Use remove_mcp_key.py to surgically remove dev-bot MCP servers. Only STALE
-  # servers are dropped: removing one that already matches its module template
-  # makes init re-append it at the end of the map, reordering keys and breaking
-  # reinit byte-idempotency (audit-32 NOTE).
-  REMOVE_MCP_PY="${DEV_BOT_ROOT}/src/_shared/remove_mcp_key.py"
-  IS_CURRENT_PY="${DEV_BOT_ROOT}/src/_shared/mcp_key_is_current.py"
-  # The currently-correct host GPU value — the SAME source init resolves the
-  # __GPU_ENABLED__ placeholder with. A stale/wrong resolved value is then
-  # reported stale and refreshed, instead of trusted forever (audit-03 §4).
-  GPU_VALUE="$(_qmd_gpu_value)"
-  # Scan agentic modules for known MCP keys (canonical mcp.json = { mcp: {...} })
-  for mod_dir in "${DEV_BOT_ROOT}/src/agentic/"*/; do
-    MCP_FILE="${mod_dir}/mcp.json"
-    if [[ -f "${MCP_FILE}" ]]; then
-      # Extract MCP server keys from this module
-      python3 -c "
-import json
-with open('${MCP_FILE}') as f:
-    data = json.load(f)
-for name in data.get('mcp', {}):
-    if not name.startswith('_'):
-        print(name)
-" 2>/dev/null | while IFS= read -r mcp_key; do
-        if [[ -n "${mcp_key}" ]]; then
-          if [[ -f "${REMOVE_MCP_PY}" && -f "${IS_CURRENT_PY}" ]] \
-            && python3 "${IS_CURRENT_PY}" "${MCP_CONFIG}" "${MCP_FILE}" "${mcp_key}" claudecode --gpu "${GPU_VALUE}" 2>/dev/null; then
-            _skip "${mcp_key}: matches module template — no refresh needed"
-          else
-            python3 "${REMOVE_MCP_PY}" "${MCP_CONFIG}" "${mcp_key}" 2>/dev/null || true
-          fi
-        fi
-      done
-    fi
-  done
-fi
-
+# ── .mcp.json needs nothing here ───────────────────────────────────────────
+# Claude Code's init regenerates .mcp.json from the enabled modules' canonical
+# manifests on every run (claudecode/init.sh:_wire_mcp writes the whole file), so
+# any entry removed here would be rewritten a moment later from the same source.
+# Removals this script used to perform were dead work — one staleness check plus
+# one rewrite per agentic module on every reinit — and were dropped.
 _ok "Claude Code reset complete"
