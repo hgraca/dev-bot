@@ -93,7 +93,9 @@ Neither the CLI nor the API sets the review effort. A request inherits the PR's 
 then your personal Copilot setting, then the repository and organization defaults, then the built-in
 default (Balanced). Select Lite before requesting and re-select it for every request. Copilot records
 the level in its review body (`**Review effort:**`); if it reports anything else, ask the user to set
-Lite and re-request before addressing the findings.
+Lite and re-request before addressing the findings. In an unattended run (`devbot:auto-dev`,
+`devbot:full-review-loop`) there is nobody to ask: record the level it reports, carry on with the
+findings, and name the level in the hand-over — the effort is a setting only the user can change.
 
 ### Wait
 

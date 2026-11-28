@@ -65,6 +65,12 @@ setup() {
   run grep -qF 'devbot:auto-dev' "$FLAT"
   assert_success
 
+  # Both drivers that run with nobody to answer skip the check-ins.
+  run grep -qF 'devbot:full-review-loop' "$FLAT"
+  assert_success
+  run grep -qF 'the unattended drivers' "$FLAT"
+  assert_success
+
   # A delegated subagent has no human to answer the check-in.
   run grep -qF 'a delegated subagent reports to its orchestrator' "$FLAT"
   assert_success

@@ -53,6 +53,15 @@ setup() {
   grep -q '\*\*Review effort:\*\*' "${SKILL}"
 }
 
+@test "skill's non-Lite effort ask is answered by the unattended drivers" {
+  # Asking for a Lite change mid-loop is a pause: the drivers that run with
+  # nobody to answer record the level and carry on instead.
+  grep -q 'ask the user to set Lite and re-request' "${SKILL_FLAT}"
+  grep -q 'In an unattended run (`devbot:auto-dev`,' "${SKILL_FLAT}"
+  grep -q 'devbot:full-review-loop' "${SKILL_FLAT}"
+  grep -q 'name the level in the hand-over' "${SKILL_FLAT}"
+}
+
 @test "skill never requests the reviewer on PR creation" {
   grep -qi 'must never go on' "${SKILL_FLAT}"
   ! grep -q 'gh pr create --reviewer' "${SKILL}"

@@ -18,10 +18,11 @@ If no branch is given, use the current branch.
    `gh repo view --json defaultBranchRef --jq .defaultBranchRef.name`, then
    `git log <default>..<branch>` and `git diff <default>...<branch>`.
 3. **Local review gate — the question, not the run.** When no local review of this changeset has been
-   made, include in this round the question whether to run it first (offer yes). In an automatic run
-   (`devbot:auto-dev`) take yes without asking. Nothing is written here: the review runs in step 7,
-   after the plan is approved, so it cannot mutate the branch before the user has seen what will be
-   created.
+   made, include in this round the question whether to run it first (offer yes). An automatic run has
+   nobody to ask, and each answers in its own terms: `devbot:auto-dev` takes yes, while
+   `devbot:full-review-loop` answers **already made** — its step 1 is that review, so step 7 does not
+   repeat it. Nothing is written here: the review runs in step 7, after the plan is approved, so it
+   cannot mutate the branch before the user has seen what will be created.
 4. Ask the user, in one round:
    - **Ticket ID** — the session's resolved Jira ticket when there is one (`devbot:jira-workflow`),
      otherwise ask. When the branch name carries one (e.g. `feature/ABC-123-foo` → `ABC-123`),
@@ -35,8 +36,8 @@ If no branch is given, use the current branch.
 5. Compose the title and body per the `devbot:gh-create-pr` skill.
 6. Show the user exactly what will happen — base branch, head branch, title, body, ready/draft,
    assignee, whether the branch will be pushed, and whether the local review will run first — and
-   **wait for explicit approval**. In an automatic run (`devbot:auto-dev`) there is nobody to wait
-   for: state the plan and continue.
+   **wait for explicit approval**. In an automatic run (`devbot:auto-dev`, `devbot:full-review-loop`)
+   there is nobody to wait for: state the plan and continue.
 7. On approval: run the local review when step 3 answered yes — the review pass
    `devbot:software-development` step 5 defines — addressing every finding as a fixup and squashing
    the fixups into their targets (`devbot:git-fixup-commits`). A review can change what ships: re-read

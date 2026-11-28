@@ -36,9 +36,9 @@ the workflow: `devbot:commit-memories` (the captured memory notes) and `devbot:i
 
 **Check in after every step.** In an interactive session, end each step with a two-line report — what
 you did and what comes next — and ask the user whether to continue or change something. Do not start
-the next step until they answer. Runs with no human to answer are the only exception:
-`devbot:auto-dev` skips the check-ins, and a delegated subagent reports to its orchestrator
-instead.
+the next step until they answer. Runs with no human to answer are the only exception: the unattended
+drivers — `devbot:auto-dev` and `devbot:full-review-loop` — skip the check-ins, and a delegated
+subagent reports to its orchestrator instead.
 
 ### Worktrees workflow
 

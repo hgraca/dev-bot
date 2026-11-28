@@ -135,12 +135,14 @@ body — and the title, when the scope moved — before creating the pull reques
 against the pre-review diff describes code that no longer exists.
 
 In an automatic run (`devbot:auto-dev`) there is nobody to ask: every loop runs by default, so run
-the local review loop and squash, then open the pull request without that gate.
+the local review loop and squash, then open the pull request without that gate. A driving run that
+already made the local review (`devbot:full-review-loop`) opens the pull request without repeating it.
 
 ## Open the PR
 
 **Show the user the full plan and wait for explicit approval before writing anything.** The `gh-create-pr`
-command drives this, but the rule holds whenever this skill is used.
+command drives this, but the rule holds whenever this skill is used. An unattended run has nobody to
+wait for: `devbot:auto-dev` and `devbot:full-review-loop` state the plan and continue.
 
 The `devbot-tools` `pr-open` tool does the commands this section otherwise spells out — push,
 create, the assignee when one was chosen, and (on request) the review — in that order and in one
@@ -230,8 +232,8 @@ should run at that level. Iterating on the review is not this skill's job; the l
 
 ## Must not
 
-- Except the finish-flow publishers above, do not open a pull request without showing the plan and
-  getting explicit approval.
+- Except the finish-flow publishers and the unattended drivers above, do not open a pull request
+  without showing the plan and getting explicit approval.
 - Do not force-push — the guards module blocks it. The pre-merge squash is published by the human
   with `--force-with-lease` (see `devbot:git-fixup-commits`).
 - Do not compose the title or body from the branch name alone — read the commits and the diff.

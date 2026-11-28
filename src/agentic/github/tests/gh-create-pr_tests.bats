@@ -96,6 +96,49 @@ setup() {
   printf '%s\n' "$COPILOT" | grep -qiF 'by default'
 }
 
+@test "the plan-approval rule names both unattended drivers" {
+  OPEN_PR="$(section_flat "$SKILL" 'Open the PR')"
+  printf '%s\n' "$OPEN_PR" | grep -qF 'wait for explicit approval'
+  printf '%s\n' "$OPEN_PR" | grep -qF 'devbot:auto-dev'
+  printf '%s\n' "$OPEN_PR" | grep -qF 'devbot:full-review-loop'
+  printf '%s\n' "$OPEN_PR" | grep -qF 'state the plan and continue'
+
+  # A driving run that already made the local review does not repeat it.
+  LOCAL="$(section_flat "$SKILL" 'Local review first')"
+  printf '%s\n' "$LOCAL" | grep -qF 'devbot:full-review-loop'
+  printf '%s\n' "$LOCAL" | grep -qF 'without repeating it'
+}
+
+@test "the command's automatic-run clauses name both drivers, except step 8" {
+  # The sweep the skill got must reach the command too: it is the file the
+  # driving run actually invokes.
+  local cmd="$MODULE_DIR/commands/gh-create-pr.md" step3 step6
+  step3="$(awk '/^3\. \*\*Local review gate/{on=1} on && /^4\. Ask the user/{exit} on' "$cmd" |
+    tr '\n' ' ' | tr -s ' ')"
+  step6="$(awk '/^6\. Show the user/{on=1} on && /^7\. On approval/{exit} on' "$cmd" |
+    tr '\n' ' ' | tr -s ' ')"
+
+  printf '%s\n' "$step3" | grep -qF 'devbot:auto-dev'
+  printf '%s\n' "$step3" | grep -qF 'devbot:full-review-loop'
+  # Each driver answers in its own terms: "take yes" would re-run the review
+  # this command's step 1 already made, so it must stay scoped to auto-dev.
+  printf '%s\n' "$step3" | grep -qF 'already made'
+  local clause
+  clause="$(printf '%s\n' "$step3" | grep -o '`devbot:full-review-loop`[^.]*' | head -1)"
+  [ -n "$clause" ]
+  printf '%s\n' "$clause" | grep -qF 'already made'
+  run grep -qF 'take yes' <<< "$clause"
+  [ "$status" -ne 0 ]
+
+  printf '%s\n' "$step6" | grep -qF 'devbot:auto-dev'
+  printf '%s\n' "$step6" | grep -qF 'devbot:full-review-loop'
+
+  # Step 8 stays keyed to auto-dev: "run the loop by default" is not an
+  # exemption full-review-loop takes — it answers "not here" itself.
+  run bash -c 'awk "/^8\. Ask the user/{on=1} on && /^9\./{exit} on" "$1" | grep -q full-review-loop' _ "$cmd"
+  [ "$status" -ne 0 ]
+}
+
 @test "skill never requests a reviewer at creation" {
   OPEN_PR="$(section_flat "$SKILL" 'Open the PR')"
   # A rejected reviewer aborts creation, so no reviewer flag belongs on it.
