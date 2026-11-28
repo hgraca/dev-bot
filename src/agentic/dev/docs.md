@@ -16,8 +16,8 @@ The generic craft rules every dev-bot task leans on — independent of language 
 - **`review-loop`** — the reviewer-agnostic review→fix cycle: convergence, one fixup per finding, the
   answer rule and the finish. Driven by `@reviewer` locally, or by a pull-request reviewer through
   its adapter.
-- **`full-review-loop`** (command) — runs it twice: local review, pull request, host review, squash,
-  then the force-push and merge handover to the user.
+- **`full-review-loop`** (command) — runs it twice unattended: local review, pull request (assigned to
+  `@me`), host review, squash — then stops at the force-push, which the user runs before merging.
 - **`makefile`** — running project commands through `make`.
 - **`shell-strategy`** — choosing between a quick shell call and a long-running channel.
 
