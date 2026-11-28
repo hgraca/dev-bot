@@ -5,10 +5,11 @@ description: "Use when reading, debugging, or deploying to a GET-E Kubernetes cl
 
 # Kubernetes Access
 
-How an agent reaches the GET-E clusters: through the `kctl-<key>` MCP
-servers the `k8s` module registers. The kubeconfig is **generated per project**
-by the module's `init.sh`; never hand-edit it, never point `kubectl` at
-`~/.kube/config`, and never run `kubectl` in a shell at all.
+How an agent reaches the GET-E clusters: the `kctl-<key>` MCP servers the `k8s`
+module registers, for reading, and the project's own commands, for changing
+anything. The kubeconfig is **generated per project** by the module's `init.sh`;
+never hand-edit it, never point `kubectl` at `~/.kube/config`, and never type
+`kubectl` (or `k`) in a shell.
 
 ## When to Apply
 
@@ -16,20 +17,27 @@ by the module's `init.sh`; never hand-edit it, never point `kubectl` at
 - Debugging why a workload is crash-looping, unready, evicted or not deployed
 - Confirming a deploy landed (image tag, rollout status, pod start time)
 
-## Never run kubectl in a shell
+## Never type kubectl; change the cluster through the project
 
-The module's always-on memory forbids it in every channel: the bash tool, PTY
-sessions, scripts, Makefiles, `ssh …`, `docker exec … kubectl`,
-`KUBECONFIG=… kubectl`, and the `k` alias. `devbot kctl run|exec` is a shell
-command that runs kubectl too — it is for the human, not a workaround.
+The direct call is the one that picks a cluster by accident, so the module's
+always-on memory forbids it in every channel: the bash tool, PTY sessions,
+`ssh …`, `docker exec … kubectl`, `KUBECONFIG=… kubectl`, and the `k` alias.
+`devbot kctl run|exec` is a shell command that runs kubectl too — it is for the
+human, not a workaround.
+
+What **is** allowed, and expected, is the project's own entry point: its `make`
+targets (`make up`, `make apply`, `make seed`, `make test`, …) and the scripts
+the repository ships. They pass the project's kubeconfig explicitly, or run inside a
+pod, so they reach the right cluster by construction — and they are reviewed,
+tested code.
 
 The shipped guard rules enforce the direct forms (`kubectl`, the `VAR=… kubectl`
 prefix, `kubectl` inside `bash -c`/`xargs`/`ssh`/`docker exec`, and
 `devbot kctl run|exec`). They are a backstop: a hook sees a shell command, not
-what a script or a Makefile recipe does, so the memory's rule is the one that
-binds.
+what a script or a Makefile recipe does — which is exactly why the entry points
+are the allowed path.
 
-Use the MCP server named for the cluster instead. Each selected cluster is its
+Use the MCP server named for the cluster to read it. Each selected cluster is its
 own server with one tool:
 
 ```jsonc

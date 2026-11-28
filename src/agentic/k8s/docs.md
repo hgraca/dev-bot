@@ -1,12 +1,12 @@
 ---
 title: "K8s"
-description: "Kubernetes manifest linting and MCP-only cluster access — one kubectl server per cluster."
+description: "Kubernetes manifest linting, and cluster access — one kubectl MCP server per cluster for reads, the project's own commands for changes."
 skills: ["lint-k8s", "k8s-access"]
 hooks: ["lint-k8s"]
 tools: ["lint-k8s"]
 ---
 
-Audits Kubernetes, Kustomize, and Helm manifests with `kubeconform` (schema validation) and `kube-linter` (best practices), and exposes a project's clusters as `kctl-<key>` MCP servers so an agent never runs `kubectl` itself.
+Audits Kubernetes, Kustomize, and Helm manifests with `kubeconform` (schema validation) and `kube-linter` (best practices), and exposes a project's clusters as `kctl-<key>` MCP servers, so an agent reads a cluster rather than running `kubectl` itself — and changes it through the project's own commands, which carry its kubeconfig.
 
 ## How agents use it
 

@@ -1,23 +1,29 @@
-# Kubernetes access — MCP only
+# Kubernetes access — the project's entry points, or the MCP
 
-**NEVER run `kubectl` in any shell. Not once, not read-only, not "just to check".**
+**Never type `kubectl` (or `k`) in a shell.** Read the cluster through the
+`kctl-<key>` MCP servers, and change it through the project's own commands — its
+`make` targets and the scripts committed to the repository — which run kubectl
+against the project's own kubeconfig themselves.
 
-This project's cluster access exists only through the `kctl-<key>` MCP
-servers this module registers — one per catalogue entry, named after its key. The `kubectl` binary on this machine is off limits to an agent:
+What is forbidden is the **direct** call, because it picks a cluster by accident:
 
-- the bash tool, every PTY session, scripts, Makefiles, CI files, `ssh host …`,
-  `docker exec … kubectl`, `KUBECONFIG=… kubectl` — all prohibited;
-- `k` is the same client, so it is just as prohibited as `kubectl`;
-- `devbot kctl run` and `devbot kctl exec` run kubectl too — they are the
-  human's CLI, not an agent escape hatch, and they are blocked;
-- `~/.kube/config` is not an alternative: its contexts are SSO exec contexts
-  that expire, and they are not this project's access.
+- `kubectl`, and the `VAR=… kubectl` prefix;
+- `kubectl` inside a runner (`bash -c`, `xargs`, `ssh host …`, `docker exec …`);
+- `k` — the same client, so just as prohibited;
+- `devbot kctl run` and `devbot kctl exec` — they run kubectl and are the human's
+  CLI, not an agent escape hatch;
+- `~/.kube/config` — its contexts are SSO exec contexts that expire, and they are
+  not this project's cluster.
 
-The shipped guard rules block the direct forms: `kubectl`, the
-`VAR=… kubectl` prefix, `kubectl` inside a command runner (`bash -c`, `xargs`,
-`ssh`, `docker exec`), and `devbot kctl run|exec`. They are a backstop, not the
-whole rule — a hook sees a shell command, not what a script or a Makefile
-recipe does, so the prohibition above is the one that binds.
+What is allowed, and expected, is the project's own entry point: its `make`
+targets, and the scripts the repository ships. They pass the project's kubeconfig
+explicitly, or run inside a pod, so they reach the right cluster by construction —
+and they are reviewed, tested code. A target is a decision the project made once;
+a hand-typed kubectl is the same decision made again, by hand, without it.
+
+The shipped guard rules still block the direct forms as a backstop. They are a
+backstop, not the rule: a hook sees a shell command, not what a Makefile recipe
+does — which is exactly why the entry points are the allowed path.
 
 The reason is not stylistic. Each project gets its own generated kubeconfig
 (`~/.kube/devbot/<project_name>-<8-hex>.yaml`) holding only the clusters it
@@ -80,9 +86,10 @@ What comes back — **one text string, never a `{ stdout, stderr }` object**:
 Reading `.stdout` off that result yields `undefined`, which reads as silence
 rather than as failure. Parse the string.
 
-If no `kctl-<key>` server is available, this project has no cluster access.
-Report that and ask the human to run `devbot reinit <project>`; never fall back
-to `kubectl`.
+If no `kctl-<key>` server is available, report it and ask the human to run
+`devbot reinit <project>`. For a *change*, the project's own commands still work —
+they carry their own kubeconfig — but never fall back to typing `kubectl` to read
+something.
 
 The `devbot kctl` command exists for the **human** and for maintenance.
 `env` and `contexts` only print the kubeconfig and the cluster list, and an
