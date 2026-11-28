@@ -58,7 +58,7 @@ m = d['mcp']['codebase-memory']
 assert m['type'] == 'http', m
 assert m['url'] == 'http://127.0.0.1:18504/mcp', m
 assert 'command' not in m, m
-assert 'enabled' not in m, m
+assert m['enabled'] is True, m
 print('MCP:OK')
 "
   assert_success

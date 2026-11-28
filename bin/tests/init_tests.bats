@@ -870,8 +870,13 @@ print(json.dumps(load_jsonc('${SANDBOX_DIR}/opencode.jsonc')['mcp']['playwright'
   # the leftover field never heals. The comparison treats an undeclared field as
   # stale, so the fix is to drop it, not preserve it.
   _setup '{}'
+  # Hand-rolled on purpose: every shipped module on the refresh list now declares
+  # `enabled`, so the undeclared case can only be stated by the fixture itself.
+  # It keeps the gate covered for the next module that changes shape.
   mkdir -p "${SANDBOX_DIR}/src/agentic/mdctx"
-  cp "${PROJECT_ROOT}/src/agentic/mdctx/mcp.json" "${SANDBOX_DIR}/src/agentic/mdctx/mcp.json"
+  cat >"${SANDBOX_DIR}/src/agentic/mdctx/mcp.json" <<'JSON_EOF'
+{ "mcp": { "mdctx": { "type": "http", "url": "http://127.0.0.1:18501/mcp" } } }
+JSON_EOF
   cat >"${SANDBOX_DIR}/opencode.jsonc" <<'JSONC_EOF'
 {
   "mcp": {

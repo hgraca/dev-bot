@@ -476,13 +476,12 @@ JSONC_EOF
                "$(tr ' ' '\n' <<<"${v2_list}" | grep -v '^$' | sort)"
 }
 
-@test "refresh: a listed module that declares no switch heals on v2" {
-  # Four listed modules declare no `enabled`, so `disabled` is a leftover the
-  # comparator reports stale and the refresh gate must drop. Without the gate the
-  # entry is replaced on every reinit and never converges — the same defect class
-  # the v1 heal test covers. `disabled: false` does NOT exercise it:
-  # set-mcp-disabled returns early when the wanted value equals the absent-key
-  # default, so only `true` makes it re-insert the field.
+@test "refresh: a runtime-disabled listed module keeps its switch on v2" {
+  # Every listed module now declares `enabled`, so a `disabled` the harness's own
+  # toggle wrote (mcp-sync) is user intent and must survive the replacement: the
+  # entry converges with the switch intact. `disabled: true` is the direction that
+  # exercises the gate — set-mcp-disabled returns early when the wanted value
+  # equals the absent-key default, so `false` never re-inserts the field.
   cat >"${PROJECT}/.devbot.project.jsonc" <<'JSONC_EOF'
 { "harness": "opencode-v2", "modules": { "mdctx": true } }
 JSONC_EOF
@@ -499,7 +498,7 @@ JSONC_EOF
   run v2 get "${CONFIG}" mcp.servers.mdctx
   assert_success
   assert_output --partial '"url": "http://127.0.0.1:18501/mcp"'
-  refute_output --partial '"disabled"'
+  assert_output --partial '"disabled": true'
 
   run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
   assert_success

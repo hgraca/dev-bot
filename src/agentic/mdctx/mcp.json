@@ -2,7 +2,8 @@
   "mcp": {
     "mdctx": {
       "type": "http",
-      "url": "http://127.0.0.1:18501/mcp"
+      "url": "http://127.0.0.1:18501/mcp",
+      "enabled": true
     }
   }
 }
