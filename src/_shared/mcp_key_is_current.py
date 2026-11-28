@@ -6,12 +6,12 @@ reconciles a config against the canonical manifests:
 
   bin/init.sh::_register_module_mcp                  (opencode, flat shape)
   src/harnesses/opencode-v2/init.sh:_register_module_mcps  (opencode-v2, nested)
-  src/harnesses/claudecode/reset.sh                  (.mcp.json)
 
-The opencode callers REPLACE a stale entry — they hold the translated definition
-and carry the entry's own enablement across the replacement, so a reinit repairs
-an outdated server instead of switching it off. Claude Code writes its .mcp.json
-from scratch and only needs the staleness answer. Touching an entry that already
+Both callers REPLACE a stale entry — they hold the translated definition and
+carry the entry's own enablement across the replacement, so a reinit repairs an
+outdated server instead of switching it off. Claude Code is not a caller: its
+init writes `.mcp.json` from the enabled manifests, so nothing there needs the
+staleness answer. Touching an entry that already
 matches its template is pure churn either way: a replace re-appends it at the end
 of the mcp map, reordering keys and breaking reinit byte-idempotency (audit-32).
 
@@ -73,7 +73,7 @@ Exit codes:
   0 — key absent from config, or registered def matches the template (no
       replacement needed; "absent" is trivially current — nothing to churn)
   1 — key present but STALE (differs from template) — the caller should replace
-      it (opencode init) or remove it (claudecode reset)
+      it with the canonical definition
 """
 
 import json
