@@ -481,6 +481,35 @@ _run() {
 }
 
 # ── Classic protection: kept by default, removed on request ─────────────────
+#
+# Every setting classic protection can hold that the ruleset does not model,
+# and which therefore dies with the classic rule. One list, asserted against
+# both the dry-run plan and the skill: a second copy in either place is how the
+# two drifted before review caught it.
+
+_classic_losses() {
+  printf '%s\n' \
+    "the approval count is reset to 1" \
+    "code-owner reviews" \
+    "stale-review dismissal" \
+    "last-push approval" \
+    "dismissal and bypass allowances" \
+    "signed commits" \
+    "linear history" \
+    "admin enforcement" \
+    "push restrictions" \
+    "merge queue" \
+    "required deployments" \
+    "lock branch" \
+    "fork syncing" \
+    "force-push and deletion allowances"
+}
+
+# Phrase matching is line-break independent: both the plan output and the skill
+# wrap their prose, and a wrap is not a claim that the phrase is missing.
+_flatten() {
+  printf '%s' "$1" | tr '\n' ' ' | tr -s ' '
+}
 
 @test "classic protection is kept by default" {
   export GH_CLASSIC="true"
@@ -500,6 +529,33 @@ _run() {
   assert_success
   grep -q "DELETE repos/${GH_REPO}/branches/${GH_BRANCH}/protection" "$GH_LOG"
   assert_output --partial "removed legacy classic protection"
+}
+
+@test "the dry-run plan says what removing classic protection drops" {
+  export GH_CLASSIC="true"
+
+  _run --remove-classic-protection
+
+  assert_success
+  # The ruleset carries the checks only, and hardcodes one approval: the plan
+  # must name every loss before --apply is passed, not after.
+  local flat phrase
+  flat="$(_flatten "$output")"
+  while IFS= read -r phrase; do
+    [[ "$flat" == *"$phrase"* ]] || {
+      echo "the plan does not name: $phrase"
+      return 1
+    }
+  done < <(_classic_losses)
+}
+
+@test "the plan stays quiet about classic removal when classic protection is kept" {
+  export GH_CLASSIC="true"
+
+  _run
+
+  assert_success
+  refute_output --partial "the approval count is reset to 1"
 }
 
 @test "a 404 on the protection endpoint is not mistaken for classic protection" {
@@ -713,4 +769,115 @@ _run() {
 
   assert_success
   assert_output --partial "Allow comments on individual commits"
+}
+
+# ── Skill ────────────────────────────────────────────────────────────────────
+# The tool is useless if nothing reaches for it: before this skill existed the
+# only route to it was grepping tools/. These pin the discovery triggers and
+# the gotchas the 2026-11-29 session paid for, so neither can quietly go.
+#
+# Discovery reads the description and nothing else, so every trigger assertion
+# is made against that line. All of the phrases recur in the body, where
+# deleting one from the description would leave a file-wide grep green.
+
+_skill() { printf '%s' "${TEST_DIR}/../skills/gh-configure-repo/SKILL.md"; }
+
+_skill_description() {
+  sed -n 's/^description: "\(.*\)"$/\1/p' "$(_skill)"
+}
+
+@test "ships a gh-configure-repo skill whose description triggers on branch protection" {
+  local skill
+  skill="$(_skill)"
+  [ -f "$skill" ]
+  run grep -q '^name: devbot:gh-configure-repo$' "$skill"
+  assert_success
+
+  local desc
+  desc="$(_skill_description)"
+  [ -n "$desc" ] || {
+    echo "no single-line quoted description in $skill"
+    return 1
+  }
+  local phrase
+  for phrase in "protect the default branch" "branch protection" \
+    "require a PR on main" "require a status check" "ruleset"; do
+    [[ "$desc" == *"$phrase"* ]] || {
+      echo "description does not trigger on: $phrase"
+      return 1
+    }
+  done
+}
+
+@test "the skill names gh-configure-repo as the action and both run modes" {
+  local skill
+  skill="$(_skill)"
+
+  run grep -qF 'devbot tool gh-configure-repo' "$skill"
+  assert_success
+  run grep -qF -- '--apply' "$skill"
+  assert_success
+  # Dry run is the default, so the skill states it rather than implying it.
+  run grep -qi 'dry run' "$skill"
+  assert_success
+}
+
+@test "the skill carries the plan trap, the check context, and the never-run gate" {
+  local skill
+  skill="$(_skill)"
+
+  run grep -qi 'free plan' "$skill"
+  assert_success
+  run grep -qF '403' "$skill"
+  assert_success
+  # The required check is the check run's context — the job's name:, not the workflow's.
+  run grep -qF "job's \`name:\`" "$skill"
+  assert_success
+  run grep -qi 'never run' "$skill"
+  assert_success
+  run grep -qi 'reopen' "$skill"
+  assert_success
+  # close/reopen only fires a pull_request workflow; the push remedy is the rest.
+  run grep -qF 'git commit --allow-empty' "$skill"
+  assert_success
+}
+
+@test "the skill says what removing classic protection drops" {
+  local skill flat phrase
+  skill="$(_skill)"
+
+  # The same list the plan output is held to: the ruleset carries the checks
+  # only, and hardcodes one approval.
+  flat="$(_flatten "$(cat "$skill")")"
+  while IFS= read -r phrase; do
+    [[ "$flat" == *"$phrase"* ]] || {
+      echo "the skill does not document the loss of: $phrase"
+      return 1
+    }
+  done < <(_classic_losses)
+
+  # The bypassing note is the other half: admins are not restricted by a
+  # classic rule unless it says so.
+  run grep -qF 'Do not allow bypassing' "$skill"
+  assert_success
+}
+
+@test "the skill carries the strict policy, the admin stop, and the solo-maintainer override" {
+  local skill
+  skill="$(_skill)"
+
+  run grep -qF 'strict_required_status_checks_policy' "$skill"
+  assert_success
+  # The tool's first hard stop.
+  run grep -qF 'Admin permission on the repository' "$skill"
+  assert_success
+  # A positive, copy-pasteable recommendation — an inverted "do not pass …"
+  # cannot satisfy it.
+  run grep -qF \
+    'devbot tool gh-configure-repo <owner>/<name> --apply --bypass-role write --bypass pull-request' \
+    "$skill"
+  assert_success
+  # The role set is closed by name; a numeric id is not validated.
+  run grep -qF 'passed to the API unvalidated' "$skill"
+  assert_success
 }

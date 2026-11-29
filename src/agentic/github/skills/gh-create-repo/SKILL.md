@@ -76,42 +76,37 @@ It sets, in one idempotent pass:
 It reads back the effective rules and the override role from the API, so there is no manual
 verification step here — if the configuration did not take effect, the tool fails.
 
-**Choose the override deliberately.** Pass `--bypass` (default `pull-request`) and, if needed,
-`--bypass-role` (default `write`):
-
-| `--bypass`     | Who can skip the review and the CI                                                 |
-| -------------- | ---------------------------------------------------------------------------------- |
-| `pull-request` | a PR is still mandatory, but it can be merged without the approval or green checks |
-| `always`       | the branch can also be pushed to directly                                          |
-| `none`         | nobody — the rule is a hard gate                                                   |
-
-Only `write`, `maintain` and `admin` can be bypass actors; GitHub rejects a role without write
-permission, and the tool refuses rather than guessing.
+**Choose the override deliberately.** The default — `--bypass pull-request
+--bypass-role write` — is what a solo maintainer needs, since GitHub forbids
+approving your own pull request. What the other values give up, and which role
+may bypass, are in `devbot:gh-configure-repo`; this skill does not keep a second
+copy of that table.
 
 ### Step 4 — Add required status checks once CI exists
 
-A brand-new repository has no workflows, so there is no check to require. Once the default branch has
-run CI at least once, add the workflow **job name**:
+A brand-new repository has no workflows, so there is no check to require. Wait until a **pull request**
+has reported the check — a run triggered by pushing the default branch reports on that commit, not on
+the pull request's head. Then add the check run's **context** — the job's `name:` in the workflow, not
+the workflow's own name:
 
 ```bash
-devbot tool gh-configure-repo <owner>/<name> --apply --required-check "<job name>"
+devbot tool gh-configure-repo <owner>/<name> --apply --required-check "<context>"
 ```
 
-The tool merges it with any check it already carries. Do not add a context that never reports — that
-leaves every pull request waiting forever.
+The tool merges it with any check it already carries. Step 5 of
+`devbot:gh-configure-repo` carries the trap: a required context that has never
+reported on a pull request leaves every pull request waiting.
 
 ## Gotchas
 
-- **Rulesets layer with classic protection, and the most restrictive rule wins.** This does not arise
-  for a repository the skill just created, but it does when the tool is pointed at an older repo: the
-  override only takes effect once legacy classic protection is gone.
-- **`--bypass none` is a hard gate.** Nobody can override it, administrators included. The tool accepts
-  only `none`, `pull-request` and `always`, so there is no silent-exemption mode.
-- **The override is a ceiling on enforcement, not the default path.** With a bypass in place, review
-  and green CI are a convention with an audit record — do not describe such a branch as "protected
-  against unreviewed merges".
+- **A fresh repository has no classic protection and no CI.** The first run writes the whole
+  standard, and there is no check to require until the default branch has run a workflow once.
+- **Everything else the tool does** — the override's modes, the strict status-check policy, the
+  order-of-operations traps — belongs to `devbot:gh-configure-repo`. Read it before choosing a
+  non-default `--bypass`.
 
 ## See also
 
+- `devbot:gh-configure-repo` — the tool's whole contract: protecting, resetting, required checks
 - `gh-configure-repo` tool — the whole standard, and how it is applied to an existing repository
 - `devbot:gh-create-pr` — opening the first pull request against the new default branch

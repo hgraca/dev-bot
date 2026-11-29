@@ -394,6 +394,19 @@ print_plan() {
   echo "ruleset:         $RULESET_NAME ($ruleset_action)"
   echo "override:        $BYPASS${BYPASS_ROLE_ID:+ (role id $BYPASS_ROLE_ID)}"
   echo "legacy classic protection: $plan_classic"
+  # Removing classic protection carries only the status checks: the ruleset
+  # models none of the rest, and hardcodes one approval. Say what goes while
+  # the operator can still choose — a dry run is where that decision is made.
+  # One list, shared with devbot:gh-configure-repo, and pinned by the tests:
+  # each phrase stays on one line so the assertion cannot miss a line break.
+  if [[ "$classic_protection" == "true" && "$REMOVE_CLASSIC" == "true" ]]; then
+    echo "classic removal: required status checks carry over; the approval count is reset to 1,"
+    echo "                and these are dropped with it: code-owner reviews, stale-review"
+    echo "                dismissal, last-push approval, dismissal and bypass allowances,"
+    echo "                signed commits, linear history, admin enforcement, push restrictions,"
+    echo "                merge queue, required deployments, lock branch, fork syncing, and the"
+    echo "                force-push and deletion allowances."
+  fi
   while IFS=$'\t' read -r oid otype osource orules; do
     [[ -z "$oid" ]] && continue
     if [[ "$otype" != "Repository" ]]; then

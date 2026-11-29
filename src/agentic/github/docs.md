@@ -1,8 +1,8 @@
 ---
 title: "GitHub"
-description: "Create a repository, open a pull request from a branch or work one locally, and scaffold a GitHub Pages docs site."
+description: "Create a repository, protect or reset its default branch and settings, open a pull request from a branch or work one locally, and scaffold a GitHub Pages docs site."
 commands: ["gh-create-repo", "gh-address-review", "gh-make-review", "gh-create-pr", "gh-review-loop"]
-skills: ["gh-create-repo", "gh-create-pr", "gh-review-loop", "gh-pages"]
+skills: ["gh-create-repo", "gh-configure-repo", "gh-create-pr", "gh-review-loop", "gh-pages"]
 tools: ["gh-configure-repo", "pr-open", "pr-watch", "deploy-wait"]
 ---
 
@@ -14,6 +14,10 @@ review its changeset, or address the comments it already has.
 - **`gh-create-repo`** — creates a repository with a README-only first commit, then protects the default
   branch with a ruleset: a mandatory pull request, with a bypass policy the caller chooses. Merged
   head branches are deleted on merge.
+- **`gh-configure-repo`** — protects the default branch of a repository that already exists, or resets
+  its settings: the ruleset, the required checks, and the merge settings, dry run first. Carries the
+  traps — a free-plan private repository answers 403, and a required check is the job's `name:` that
+  must have reported on a pull request once or it blocks every one of them.
 - **`gh-create-pr`** — opens a pull request from a branch onto the default branch.
 - **`gh-make-review`** — checks out a PR and code-reviews its changeset locally.
 - **`gh-address-review`** — reads a PR's review comments and addresses them locally.
