@@ -34,7 +34,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"project-for-path","description":"Resolve a path to the registered devbot project that owns it (longest registered prefix in .devbot.global.jsonc), and report that project's effective workspace type, commit_memory, workflow, devbot_dir, datasources, modules and configured MCP servers. `atlassian_server` resolves the Atlassian MCP server by endpoint to `{name, state}` (with `candidates` when `name` is null) — a project may register it under a name other than `atlassian` to keep a separate Jira account, so read that key rather than the literal one. Use it in a polyrepo session before any project-scoped action, and before assuming an MCP server is configured. Configuration does not imply reachability: an enabled server may still be offline or unauthenticated.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path> [--json] [--key <name>] [--session-root <dir>] [--global-config <file>]"}},"required":["args"]}}
+{"name":"project-for-path","description":"Resolve a path to the registered devbot project that owns it (longest registered prefix in .devbot.global.jsonc), and report that project's effective workspace type, commit_memory, workflow, allow_force_push, devbot_dir, datasources, modules and configured MCP servers. `atlassian_server` resolves the Atlassian MCP server by endpoint to `{name, state}` (with `candidates` when `name` is null) — a project may register it under a name other than `atlassian` to keep a separate Jira account, so read that key rather than the literal one. Use it in a polyrepo session before any project-scoped action, and before assuming an MCP server is configured. Configuration does not imply reachability: an enabled server may still be offline or unauthenticated.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path> [--json] [--key <name>] [--session-root <dir>] [--global-config <file>]"}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -126,6 +126,7 @@ WORKSPACE_DEFAULTS = {
     "type": "repo",
     "commit_memory": "false",
     "workflow": "worktrees",
+    "allow_force_push": "false",
 }
 
 PROJECT_CONFIG = os.path.join(owner, ".devbot.project.jsonc")
@@ -395,6 +396,7 @@ resolved = {
     "commit_memory": resolve_workspace("commit_memory"),
     "workflow": resolve_workspace("workflow"),
     "type": resolve_workspace("type"),
+    "allow_force_push": resolve_workspace("allow_force_push"),
     "devbot_dir": as_text(resolve_scalar("devbot_dir")),
     "datasources": resolve_datasources(),
     "modules": resolve_modules(),
@@ -441,6 +443,7 @@ report = {
     "config": {
         "commit_memory": as_text(resolved["commit_memory"]),
         "workflow": as_text(resolved["workflow"]),
+        "allow_force_push": as_text(resolved["allow_force_push"]),
         "devbot_dir": as_text(resolved["devbot_dir"]),
         "datasources": resolved["datasources"] or [],
         "modules": resolved["modules"] or {},
@@ -467,6 +470,7 @@ print("| Key | Value |")
 print("| --- | --- |")
 print(f"| commit_memory | {escape_cell(report['config']['commit_memory'])} |")
 print(f"| workflow | {escape_cell(report['config']['workflow'])} |")
+print(f"| allow_force_push | {escape_cell(report['config']['allow_force_push'])} |")
 print(f"| devbot_dir | {escape_cell(report['config']['devbot_dir'])} |")
 print(f"| datasources | {escape_cell(', '.join(datasources) if datasources else '(none)')} |")
 if modules:

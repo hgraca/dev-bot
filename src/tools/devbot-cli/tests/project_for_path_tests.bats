@@ -104,6 +104,26 @@ run_tool() {
   assert_output "true"
 }
 
+@test "project-for-path: reports allow_force_push, false by default" {
+  run_tool "${A}/src/file.ts" --key allow-force-push
+  assert_success
+  assert_output "false"
+}
+
+@test "project-for-path: allow_force_push resolves project-first with a global fallback" {
+  printf '{ "workspace": { "allow_force_push": true }, "projects": ["%s", "%s"] }\n' \
+    "${A}" "${B}" > "${SANDBOX}/global-forced.jsonc"
+  run bash "${TOOL}" "${A}/src/file.ts" --key allow_force_push --global-config "${SANDBOX}/global-forced.jsonc"
+  assert_success
+  assert_output "true"
+
+  # An explicit project false beats a global true — the precedence every key follows.
+  printf '{ "workspace": { "allow_force_push": false } }\n' > "${A}/.devbot.project.jsonc"
+  run bash "${TOOL}" "${A}/src/file.ts" --key allow_force_push --global-config "${SANDBOX}/global-forced.jsonc"
+  assert_success
+  assert_output "false"
+}
+
 @test "project-for-path: the retired worktrees key is no longer read" {
   printf '{ "worktrees": false, "datasources": ["db-b"] }\n' > "${B}/.devbot.project.jsonc"
 
@@ -129,6 +149,7 @@ run_tool() {
   assert_success
   assert_output --partial "## Owning project"
   assert_output --partial "| workflow | trunk |"
+  assert_output --partial "| allow_force_push | false |"
   assert_output --partial "| datasources | db-b |"
 }
 

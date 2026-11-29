@@ -135,24 +135,26 @@ Used by memory init, qmd init, the auto-recover and remember-session plugins, ha
     "type": "repo", // repo | polyrepo
     "commit_memory": false,
     "workflow": "worktrees", // worktrees | trunk
+    "allow_force_push": false,
   },
 }
 ```
 
 **Type:** `object`
 **Default:** the block in `.devbot.global.jsonc` — `type: "repo"`, `commit_memory: false`,
-`workflow: "worktrees"`
+`workflow: "worktrees"`, `allow_force_push: false`
 **Required:** no
 
 Holds the settings that describe how a workspace behaves. The global config carries the documented
 defaults; a project config carries only the keys it overrides. Each key resolves project-first, then
 global, then the default above.
 
-| Key             | Type                   | Selects                                                                |
-| --------------- | ---------------------- | ---------------------------------------------------------------------- |
-| `type`          | `repo` \| `polyrepo`   | whether the project is an ordinary project or a container for siblings |
-| `commit_memory` | `boolean`              | whether the memory vault is published on the memory pull request       |
-| `workflow`      | `worktrees` \| `trunk` | how a task is carried end to end                                       |
+| Key                | Type                   | Selects                                                                |
+| ------------------ | ---------------------- | ---------------------------------------------------------------------- |
+| `type`             | `repo` \| `polyrepo`   | whether the project is an ordinary project or a container for siblings |
+| `commit_memory`    | `boolean`              | whether the memory vault is published on the memory pull request       |
+| `workflow`         | `worktrees` \| `trunk` | how a task is carried end to end                                       |
+| `allow_force_push` | `boolean`              | whether the agent may force-push through the `git-force-push` tool     |
 
 #### `workspace.type`
 
@@ -191,6 +193,42 @@ user's gate before pushing. The workflows themselves are defined in the Workflow
 `software-development` skill. An explicit user instruction overrides the setting for that run.
 
 Used by the `worktree` tool (`enabled` / `create`), `project-for-path`, and the `git-worktrees` skill.
+
+#### `workspace.allow_force_push`
+
+Off by default. While it stays `false`, the `git-force-push` tool refuses and the guards block the
+force-push forms they recognise (`--force`, `-f`, `--force-with-lease`, `--mirror`, a `+<src>:<dst>`
+refspec, and those wrapped in a command runner or an inline push-redirecting config), so the agent
+has no sanctioned route to one. Set it to `true` in the project config to unlock **exactly one**
+route — the `git-force-push` tool of the `git` module — for the pre-merge squash of a pull-request
+branch.
+
+The unlock is narrow by design:
+
+- **The shell guard stays.** A hand-typed force-push is blocked whatever this key says, so the agent
+  cannot step around the tool's checks; the tool is the only route, and it carries its own gates.
+  The guard recognises the force-push forms it knows (`--force`, `-f`, `--force-with-lease`,
+  `--mirror`, `+<src>:<dst>`, and those behind a command runner or an inline `alias.`/`remote.`/
+  `push.` config) — it is a guardrail, not a sandbox, so the tool's own checks are what makes the
+  rewrite safe.
+- **The default branch stays protected.** The tool refuses `main` and `master` by name, asks the
+  push destination for any other default (refusing a remote that pushes to several), and refuses the
+  push when it cannot determine one. This holds whatever the key says.
+- **The push is always leased.** `--expect <sha>` is required — a commit id, never a ref name — and
+  pins `--force-with-lease=<branch>:<sha>` to the head captured before the rewrite; a bare `--force`
+  is never run, and neither is a lease measured against the local remote-tracking ref.
+
+The key belongs to the **owning project**, resolved the way `project-for-path` resolves it: the
+longest registered project in `.devbot.global.jsonc` that contains the path being pushed — an inner
+registered project, not the repository root, and not necessarily the nearest `.devbot.project.jsonc`.
+A repository nested inside a permissive project therefore inherits that project's value; register the
+repository (or its subdirectory) itself when it must have its own.
+
+This is a guardrail, not a sandbox: the agent can read and write the project's own config, so the key
+governs what the agent may do, not what it could remove.
+
+Used by the `git-force-push` tool, which reads it project-first then global, and by
+`project-for-path` (`--key allow-force-push`).
 
 #### Migrating a flat config
 
