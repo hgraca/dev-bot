@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pr-watch — drive the Copilot review cycle for one pull request.
+"""gh-pr-watch — drive the Copilot review cycle for one pull request.
 
 Requests the Copilot review, polls the checks and the reviews until a review
 with findings appears, the checks settle, or the timeout expires, then prints one
@@ -44,12 +44,12 @@ The pull request may be given as a number, `#number`, `owner/repo#number` or a
 PR URL; a URL's repository is used when `--repo` is absent.
 
 Usage:
-    pr-watch.py 172
-    pr-watch.py https://github.com/GET-E/dev-bot/pull/172 --timeout 600
-    pr-watch.py 172 --repo GET-E/dev-bot --interval 30
-    pr-watch.py 172 --no-request --json
-    pr-watch.py 172 --no-request --ignore-check deploy-check
-    pr-watch.py 172 --until green
+    gh-pr-watch.py 172
+    gh-pr-watch.py https://github.com/GET-E/dev-bot/pull/172 --timeout 600
+    gh-pr-watch.py 172 --repo GET-E/dev-bot --interval 30
+    gh-pr-watch.py 172 --no-request --json
+    gh-pr-watch.py 172 --no-request --ignore-check deploy-check
+    gh-pr-watch.py 172 --until green
 """
 
 from __future__ import annotations

@@ -25,7 +25,7 @@ posting/reply mechanics, which are the deliberate exception to its local-only ru
 
 - **Request after the PR exists.** A rejected reviewer on `gh pr create` aborts the whole creation, leaving no PR to repair.
 - **Verify, never trust an exit code.** `gh pr edit` and `gh api graphql` both exit 0 with no review queued.
-- **Wait with one `pr-watch` call per review cycle**, not a hand-rolled loop; its exit code is the answer, and the codes are listed in [Wait](#wait).
+- **Wait with one `gh-pr-watch` call per review cycle**, not a hand-rolled loop; its exit code is the answer, and the codes are listed in [Wait](#wait).
 - **Reply and resolve** every thread, including a false positive — with the same succinct format.
 - **Gate on CI, not just the review.** Green required checks and a mergeable pull request come before
   the history is touched.
@@ -99,7 +99,7 @@ findings, and name the level in the hand-over — the effort is a setting only t
 
 ### Wait
 
-Drive the wait with `pr-watch` — `devbot tool pr-watch <pr>` runs the CLI the `devbot-tools` MCP
+Drive the wait with `gh-pr-watch` — `devbot tool gh-pr-watch <pr>` runs the CLI the `devbot-tools` MCP
 server exposes under the same name. It takes whatever the loop was given — a number, `#number`,
 `owner/repo#number` or a PR URL — polls the reviews and the required checks, prints one digest, and
 answers with its exit code:
@@ -114,7 +114,7 @@ answers with its exit code:
 | `2`  | the arguments were wrong                 | fix the call; the wait never started  |
 
 ```bash
-devbot tool pr-watch <pr> --no-request --timeout 900 --interval 60
+devbot tool gh-pr-watch <pr> --no-request --timeout 900 --interval 60
 ```
 
 `--no-request` because [Request](#request) already queued it; drop the flag to have the tool request
@@ -168,7 +168,7 @@ A review that introduces no new findings is not a mergeable pull request. Ask th
 gate in one call — it already ignores the fixup guard and needs no `jq`:
 
 ```bash
-devbot tool pr-watch <pr> --repo <owner>/<repo> --until green --timeout 900
+devbot tool gh-pr-watch <pr> --repo <owner>/<repo> --until green --timeout 900
 ```
 
 | Exit | Meaning                                                              | What to do                            |

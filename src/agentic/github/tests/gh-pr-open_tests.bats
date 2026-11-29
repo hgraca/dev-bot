@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # =============================================================================
-# src/agentic/github/tests/pr-open_tests.bats
+# src/agentic/github/tests/gh-pr-open_tests.bats
 # Guards the one-call contract: push, create, assign, request; nothing repeats
 # when the PR or the assignment already exists; a failed assignment or review is
 # reported without losing the PR; and a bad body file stops before the remote.
@@ -15,7 +15,7 @@ setup() {
 
     TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
     MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
-    TOOL="$MODULE_DIR/tools/pr-open.mcp.sh"
+    TOOL="$MODULE_DIR/tools/gh-pr-open.mcp.sh"
 
     STUBS="$BATS_TEST_TMPDIR/bin"
     mkdir -p "$STUBS"
@@ -115,7 +115,7 @@ make_dev_bot_root() {
 @test "mcp-meta describes the tool" {
     run bash "$TOOL" mcp-meta
     assert_success
-    assert_output --partial '"name":"pr-open"'
+    assert_output --partial '"name":"gh-pr-open"'
     assert_output --partial 'request the Copilot review'
     assert_output --partial '--assignee <login>'
     assert_output --partial '--type <review-improvement|global-memories|proj-memories>'
@@ -457,12 +457,12 @@ make_dev_bot_root() {
     local toolkit="$BATS_TEST_TMPDIR/toolkit"
     mkdir -p "$toolkit/src/agentic/github/tools" "$toolkit/.git"
     printf 'GET-E/dev-bot\n' >"$toolkit/.stub-slug"
-    cp "$MODULE_DIR/tools/pr-open.py" "$toolkit/src/agentic/github/tools/"
+    cp "$MODULE_DIR/tools/gh-pr-open.py" "$toolkit/src/agentic/github/tools/"
     # A caller repo that is not dev-bot: the fallback would refuse this call.
     export REPO_SLUG="GET-E/consumer"
     export REMOTE_URL="git@github.com:GET-E/dev-bot.git"
 
-    run python3 "$toolkit/src/agentic/github/tools/pr-open.py" --type global-memories --cwd "$BATS_TEST_TMPDIR"
+    run python3 "$toolkit/src/agentic/github/tools/gh-pr-open.py" --type global-memories --cwd "$BATS_TEST_TMPDIR"
     assert_success
     assert_output --partial '"repo": "GET-E/dev-bot"'
 }
@@ -482,7 +482,7 @@ make_dev_bot_root() {
         "chore(improve-reviews): improve review skill" \
         "chore(global-memories): commit global memories and lessons learned" \
         "chore(agents): commit memories and lessons learned"; do
-        grep -qF -- "$title" "$MODULE_DIR/tools/pr-open.py"
+        grep -qF -- "$title" "$MODULE_DIR/tools/gh-pr-open.py"
         grep -qF -- "$title" "$agentic/github/skills/gh-create-pr/SKILL.md"
     done
     grep -qF -- "chore(improve-reviews): improve review skill" \

@@ -44,12 +44,12 @@ If no branch is given, use the current branch.
    `git diff <default>...<branch>` after the squash and refresh the body — and the title, when the
    scope moved — so the description matches the code that lands. Then push the branch if it has no
    upstream (`git push -u origin <branch>`), and create the PR **without a reviewer** — it opens
-   unreviewed by Copilot by design. The `pr-open` tool does the push, the creation and the
-   assignee step 4 chose, in that order and in one call (`devbot tool pr-open …` when the
+   unreviewed by Copilot by design. The `gh-pr-open` tool does the push, the creation and the
+   assignee step 4 chose, in that order and in one call (`devbot tool gh-pr-open …` when the
    harness has not reloaded it):
 
    ```bash
-   pr-open --title '<title>' --body-file <body-file> --base <default> [--draft] [--assignee @me] --no-review
+   gh-pr-open --title '<title>' --body-file <body-file> --base <default> [--draft] [--assignee @me] --no-review
    ```
 
    `--assignee` carries step 4's answer: leave it off when the user said no. The tool assigns after

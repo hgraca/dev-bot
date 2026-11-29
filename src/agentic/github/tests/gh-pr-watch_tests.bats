@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
-# src/agentic/github/tests/pr-watch_tests.bats
-# Guards pr-watch's contract: the metadata block the MCP farm reads, the exit
+# src/agentic/github/tests/gh-pr-watch_tests.bats
+# Guards gh-pr-watch's contract: the metadata block the MCP farm reads, the exit
 # codes that carry the outcome, and the digest lines a caller relies on. gh is
 # stubbed, so no network and no authentication are needed.
 # =============================================================================
@@ -12,7 +12,7 @@ setup() {
 
     TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
     MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
-    TOOL="$MODULE_DIR/tools/pr-watch.mcp.sh"
+    TOOL="$MODULE_DIR/tools/gh-pr-watch.mcp.sh"
 
     STUBS="$BATS_TEST_TMPDIR/bin"
     mkdir -p "$STUBS"
@@ -164,7 +164,7 @@ STUB
 @test "mcp-meta describes the tool" {
     run bash "$TOOL" mcp-meta
     assert_success
-    assert_output --partial '"name":"pr-watch"'
+    assert_output --partial '"name":"gh-pr-watch"'
     assert_output --partial "Exit codes"
     # The two new terminal states are advertised where the agent reads them.
     assert_output --partial "5 a review arrived with findings"
@@ -285,7 +285,7 @@ STUB
     # The bound must stay ahead of the tool's own default, or the server kills
     # a normal call before the tool can report its own timeout. The default is
     # read from the source so a change that skips the help text is still seen.
-    source_default="$(sed -n 's/.*"--timeout"[^)]*default=\([0-9]*\).*/\1/p' "$MODULE_DIR/tools/pr-watch.py")"
+    source_default="$(sed -n 's/.*"--timeout"[^)]*default=\([0-9]*\).*/\1/p' "$MODULE_DIR/tools/gh-pr-watch.py")"
     documented="$(bash "$TOOL" --help 2>&1 | sed -n 's/.*seconds to wait (default \([0-9]*\)).*/\1/p')"
     bound="$(bash "$TOOL" mcp-meta | sed -n 's/.*"timeoutMs":\([0-9]*\).*/\1/p')"
     [ -n "$source_default" ] && [ -n "$documented" ] && [ -n "$bound" ]

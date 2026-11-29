@@ -3,7 +3,7 @@ title: "GitHub"
 description: "Create a repository, protect or reset its default branch and settings, open a pull request from a branch or work one locally, and scaffold a GitHub Pages docs site."
 commands: ["gh-create-repo", "gh-address-review", "gh-make-review", "gh-create-pr", "gh-review-loop"]
 skills: ["gh-create-repo", "gh-configure-repo", "gh-create-pr", "gh-review-loop", "gh-pages"]
-tools: ["gh-configure-repo", "pr-open", "pr-watch", "deploy-wait"]
+tools: ["gh-configure-repo", "gh-pr-open", "gh-pr-watch", "gh-deploy-watch"]
 ---
 
 Create a repository, open a pull request from a branch, or pull one down and work on it locally —
@@ -26,7 +26,7 @@ review its changeset, or address the comments it already has.
   every required check is green with the pull request mergeable.
 - **`gh-pages`** — scaffolds a Jekyll documentation site deployed to GitHub Pages: a project site, or
   the org-level umbrella that indexes every project's docs site.
-- **`deploy-wait`** — waits for a GitHub Actions deploy run to appear and finish: a run id or URL, or
+- **`gh-deploy-watch`** — waits for a GitHub Actions deploy run to appear and finish: a run id or URL, or
   a workflow with a branch or commit, polled until its verdict and printed as one digest. Exit codes
   carry the outcome, so a caller never parses the digest.
 
@@ -42,7 +42,7 @@ repository and its ruleset, reconfiguring an existing one, and creating a pull r
 local — no replies, comments or resolutions are posted back — except in the Copilot loop, where
 marking each finding resolved is the point.
 
-`pr-open` runs those writes as one call, and its `--type` mode is the finish flow's publisher: a
+`gh-pr-open` runs those writes as one call, and its `--type` mode is the finish flow's publisher: a
 `review-improvement`, `global-memories` or `proj-memories` call carries the stream's standing title,
 its repository — the dev-bot one for the global streams, the checkout's own for project memories —
 and, for the memory streams, the standing body. It is told the worktree to publish from (`--cwd`),

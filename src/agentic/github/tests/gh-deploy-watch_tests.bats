@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
-# src/agentic/github/tests/deploy-wait_tests.bats
-# Guards deploy-wait's contract: the metadata the MCP farm reads, the exit
+# src/agentic/github/tests/gh-deploy-watch_tests.bats
+# Guards gh-deploy-watch's contract: the metadata the MCP farm reads, the exit
 # codes that carry the outcome, the run it selects out of a list, and the digest
 # a caller relies on. gh is stubbed, so no network and no authentication are
 # needed.
@@ -13,7 +13,7 @@ setup() {
 
     TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
     MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
-    TOOL="$MODULE_DIR/tools/deploy-wait.mcp.sh"
+    TOOL="$MODULE_DIR/tools/gh-deploy-watch.mcp.sh"
 
     STUBS="$BATS_TEST_TMPDIR/bin"
     mkdir -p "$STUBS"
@@ -37,7 +37,7 @@ run_json() { # id status conclusion sha createdAt
 
 now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-# A run completed before deploy-wait was ever called — it is not this deploy.
+# A run completed before gh-deploy-watch was ever called — it is not this deploy.
 STALE="$(run_json 901 completed success aaaa111122223333 2020-01-01T00:00:00Z)"
 
 if [ "${1:-}" = "repo" ]; then
@@ -215,7 +215,7 @@ STUB
 @test "mcp-meta describes the tool" {
     run bash "$TOOL" mcp-meta
     assert_success
-    assert_output --partial '"name":"deploy-wait"'
+    assert_output --partial '"name":"gh-deploy-watch"'
     assert_output --partial '"timeoutMs":3600000'
     assert_output --partial "Exit codes carry the outcome"
 }

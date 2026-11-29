@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pr-open — push the branch, open the pull request, assign it, request the review.
+"""gh-pr-open — push the branch, open the pull request, assign it, request the review.
 
 The commands that always happen together in the corpus: `git push -u origin
 <branch>`, `gh pr create --title … --body-file …`, `gh pr edit --add-assignee`,
@@ -21,11 +21,11 @@ Exit codes: 0 opened (or already open) with every requested step done,
 1 git/gh failure or a step that did not register, 2 usage.
 
 Usage:
-    pr-open.py --title "feat(x): do the thing" --body-file /tmp/body.md
-    pr-open.py --title "..." --body-file body.md --base main --assignee @me --no-review
-    pr-open.py --type global-memories --cwd /path/to/worktree
-    pr-open.py --type review-improvement --body-file /tmp/body.md --cwd /path
-    pr-open.py --type proj-memories --cwd /path --remote upstream
+    gh-pr-open.py --title "feat(x): do the thing" --body-file /tmp/body.md
+    gh-pr-open.py --title "..." --body-file body.md --base main --assignee @me --no-review
+    gh-pr-open.py --type global-memories --cwd /path/to/worktree
+    gh-pr-open.py --type review-improvement --body-file /tmp/body.md --cwd /path
+    gh-pr-open.py --type proj-memories --cwd /path --remote upstream
 """
 
 from __future__ import annotations

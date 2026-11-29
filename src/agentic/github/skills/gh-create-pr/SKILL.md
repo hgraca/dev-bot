@@ -85,7 +85,7 @@ They use the title and body rules above, but the approval and local-review gates
 their pull request is the review, and they append to their one standing pull request instead of
 opening a second. They never merge it.
 
-The publisher runs as `pr-open --type <stream>`, which fixes everything that would otherwise be
+The publisher runs as `gh-pr-open --type <stream>`, which fixes everything that would otherwise be
 composed per session — the title, the repository and (for the memory streams) the body:
 
 | `--type`             | Title                                                                | Repository                    |
@@ -95,8 +95,8 @@ composed per session — the title, the repository and (for the memory streams) 
 | `proj-memories`      | `chore(agents): commit memories and lessons learned`                 | the checkout's own (`origin`) |
 
 ```bash
-devbot tool pr-open --type global-memories --cwd <checkout>
-devbot tool pr-open --type review-improvement --body-file <body> --cwd <checkout>
+devbot tool gh-pr-open --type global-memories --cwd <checkout>
+devbot tool gh-pr-open --type review-improvement --body-file <body> --cwd <checkout>
 ```
 
 The typed call pushes the branch, opens the standing pull request when none is open, and appends when
@@ -144,12 +144,12 @@ already made the local review (`devbot:full-review-loop`) opens the pull request
 command drives this, but the rule holds whenever this skill is used. An unattended run has nobody to
 wait for: `devbot:auto-dev` and `devbot:full-review-loop` state the plan and continue.
 
-The `devbot-tools` `pr-open` tool does the commands this section otherwise spells out — push,
+The `devbot-tools` `gh-pr-open` tool does the commands this section otherwise spells out — push,
 create, the assignee when one was chosen, and (on request) the review — in that order and in one
 call, and reports the URL:
 
 ```bash
-pr-open --title '<title>' --body-file <body-file> [--base <default-branch>] [--draft] \
+gh-pr-open --title '<title>' --body-file <body-file> [--base <default-branch>] [--draft] \
   [--assignee @me] --no-review
 ```
 
@@ -164,7 +164,7 @@ The finish-flow streams use `--type` in place of `--title` — see
   login already on the pull request, and reports every step that did not register in its output and
   its exit code — the whole sequence, push to review request, in one call.
 - `--draft` when the PR is not ready for review. It takes no `--repo`: it acts on the checkout.
-- Its CLI form is `devbot tool pr-open …` — the same script, for a harness that has not reloaded its
+- Its CLI form is `devbot tool gh-pr-open …` — the same script, for a harness that has not reloaded its
   tools. Fall back to the raw command when neither is available:
 
 ```bash
@@ -191,7 +191,7 @@ that does not exist yet has no URL — name the branch instead.
 
 The pull request is opened **without a reviewer**. Once it exists, ask the user whether to run the
 Copilot review loop (`devbot:gh-review-loop`) — request the review only on a yes, then run that loop.
-`pr-watch <number>` requests and waits in one call, so the shorter path is: on a yes, hand the loop to
+`gh-pr-watch <number>` requests and waits in one call, so the shorter path is: on a yes, hand the loop to
 `devbot:gh-review-loop`, whose [Wait](../gh-review-loop/SKILL.md#wait) step is that tool.
 In an automatic run (`devbot:auto-dev`) there is nobody to ask: request it and run the loop by
 default.

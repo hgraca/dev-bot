@@ -119,8 +119,8 @@ setup() {
   grep -q 'in the same format' "${SKILL_FLAT}"
 }
 
-@test "the wait is one pr-watch call, never a hand-rolled sleep loop" {
-  grep -q 'pr-watch' "${SKILL_FLAT}"
+@test "the wait is one gh-pr-watch call, never a hand-rolled sleep loop" {
+  grep -q 'gh-pr-watch' "${SKILL_FLAT}"
   grep -q -- '--no-request' "${SKILL_FLAT}"
   # The exit code is the answer, so the reader never parses the digest.
   grep -q 'exit code' "${SKILL_FLAT}"
@@ -148,8 +148,8 @@ setup() {
 }
 
 @test "review loop gates on green required checks and mergeability" {
-  # The gate is one pr-watch call, not a hand-rolled poll.
-  grep -q 'pr-watch <pr> .*--until green' "${SKILL_FLAT}"
+  # The gate is one gh-pr-watch call, not a hand-rolled poll.
+  grep -q 'gh-pr-watch <pr> .*--until green' "${SKILL_FLAT}"
   grep -q 'every required check is green' "${SKILL_FLAT}"
   grep -q 'gh pr checks' "${SKILL}"
   grep -q -- '--required' "${SKILL}"

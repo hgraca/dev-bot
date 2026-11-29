@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""deploy-wait — wait for a GitHub Actions deploy run to appear and finish.
+"""gh-deploy-watch — wait for a GitHub Actions deploy run to appear and finish.
 
 Accepts a run id or a workflow plus a ref; polls until the run completes, then
 prints one digest. Exit codes are the result, so a caller never parses it:
@@ -20,10 +20,10 @@ repeated deployment of the same commit waits for its own run rather than
 reporting the previous verdict; `--last` reports the newest existing run.
 
 Usage:
-    deploy-wait.py 1234567
-    deploy-wait.py https://github.com/GET-E/core/actions/runs/1234567
-    deploy-wait.py --workflow deploy-staging.yml --branch main
-    deploy-wait.py --workflow deploy-staging.yml --commit abc1234 --timeout 3600
+    gh-deploy-watch.py 1234567
+    gh-deploy-watch.py https://github.com/GET-E/core/actions/runs/1234567
+    gh-deploy-watch.py --workflow deploy-staging.yml --branch main
+    gh-deploy-watch.py --workflow deploy-staging.yml --commit abc1234 --timeout 3600
 """
 
 from __future__ import annotations
