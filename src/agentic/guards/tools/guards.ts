@@ -79,7 +79,7 @@ const SEGMENT_SPLIT = /\s*(?:;|&&|\|\||\|&?|\n|\(|\)|>>?|<<?)\s*/
 const COMMAND_RUNNERS = new Set([
   "bash", "sh", "dash", "zsh", "ksh", "ash", "eval", "xargs", "find", "env",
   "sudo", "su", "nohup", "timeout", "ssh", "docker", "podman", "unshare",
-  "nsenter", "chroot",
+  "nsenter", "chroot", "command",
 ])
 
 // Shell whitespace only: Bash does not treat a nonbreaking space (or other
@@ -155,22 +155,47 @@ function encodeWord(word: string): string {
   return out
 }
 
-const FORCE_PUSH_MESSAGE = "force push is prohibited"
-const INLINE_ALIAS_MESSAGE = "inline git aliases are prohibited — run the command directly"
+const FORCE_PUSH_MESSAGE =
+  "force push is prohibited — use the devbot-tools git-force-push tool (it needs workspace.allow_force_push: true and refuses the default branch)"
+const INLINE_CONFIG_MESSAGE =
+  "inline git config that redirects a push is prohibited — run the command directly"
+
+// Options whose value is the NEXT token: a `+` there is an option value
+// (`-o +x`), not the refspec that forces.
+const PUSH_VALUE_OPTIONS = new Set([
+  "-o",
+  "--push-option",
+  "--repo",
+  "--receive-pack",
+  "--exec",
+])
 
 // A token scan, not a regex: `push` followed by a force flag is a force-push
 // regardless of options, quoting, expansions or backticks. Quoted prose stays
-// one token (sentinel-encoded), so `-m "… push --force"` is not misread.
+// one token (sentinel-encoded), so `-m "… push --force"` is not misread. The
+// other spellings carry no `--force` at all: `+<src>:<dst>` forces a refspec,
+// `--mirror` forces every ref, and a bundled short flag (`-fu`) hides the `-f`.
 function hasForcePush(words: string[]): boolean {
   for (let i = 0; i < words.length; i++) {
     if (words[i] !== "push") continue
+    let skipValue = false
     for (let j = i + 1; j < words.length; j++) {
       const w = words[j]
+      if (skipValue) {
+        skipValue = false
+        continue
+      }
+      if (PUSH_VALUE_OPTIONS.has(w)) {
+        skipValue = true
+        continue
+      }
       if (
-        w === "-f" ||
-        w === "--force" ||
-        w === "--force-with-lease" ||
-        w.startsWith("--force-with-lease=")
+        w.startsWith("+") ||
+        // `--force`, `--force-with-lease`, `--force-if-includes`, `--mirror` —
+        // and git accepts any unambiguous abbreviation of them.
+        w.startsWith("--forc") ||
+        w.startsWith("--mir") ||
+        /^-[a-zA-Z]*f[a-zA-Z]*$/.test(w)
       ) {
         return true
       }
@@ -179,28 +204,36 @@ function hasForcePush(words: string[]): boolean {
   return false
 }
 
-// Inline aliases are prohibited outright: alias values may be shell bodies or
-// use Git config quoting, so resolving a force-push hidden in one is unsafe.
-// Only global options before the subcommand count — `git grep -c alias.x` is a
-// read-only search, not an alias definition.
-function hasInlineAlias(words: string[]): boolean {
+// Inline config that can redirect a push is prohibited outright: an alias value
+// is a shell body, and `remote.*.push` / `push.*` rewrite what the push does, so
+// resolving a force-push hidden in one is unsafe. Both config spellings count —
+// `-c` and `--config-env`, each with its separated and `=` forms — and the key
+// is case-insensitive, as git treats it. Only global options before the
+// subcommand count — `git grep -c alias.x` is a read-only search.
+function hasInlineConfig(words: string[]): boolean {
   if (words[0] !== "git") return false
+  const redirect = /^(alias|remote|push)\./i
   const valueOptions = new Set([
     "-C",
     "--git-dir",
     "--work-tree",
     "--namespace",
     "--exec-path",
-    "--config-env",
   ])
   for (let i = 1; i < words.length; i++) {
     const w = words[i]
-    if (w === "-c") {
-      if (i + 1 < words.length && /^alias\./i.test(words[i + 1])) return true
-      i++
+    if (w === "-c" || w === "--config-env") {
+      if (i + 1 < words.length && redirect.test(words[i + 1])) return true
+      i++ // the value is not a command, whatever it holds
       continue
     }
-    if (/^-c[Aa][Ll][Ii][Aa][Ss]\./.test(w)) return true
+    // The option letter is case-sensitive (`-C` is a path, `-c` is config); the
+    // key after it is not.
+    if (w.startsWith("-c") && redirect.test(w.slice(2))) return true
+    if (w.startsWith("--config-env=")) {
+      if (redirect.test(w.slice("--config-env=".length))) return true
+      continue
+    }
     if (valueOptions.has(w)) {
       i++
       continue
@@ -211,13 +244,21 @@ function hasInlineAlias(words: string[]): boolean {
   return false
 }
 
-// The word vector starting at the git invocation: the segment itself, or the
-// first `git` argument of a supported runner (`env git …`).
+// The word vector starting at the git invocation: the segment itself, a leading
+// `VAR=value` assignment does not change which command runs, or the first `git`
+// argument of a supported runner (`env git …`).
+function stripAssignments(words: string[]): string[] {
+  let at = 0
+  while (at < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[at])) at++
+  return at ? words.slice(at) : words
+}
+
 function gitWords(words: string[]): string[] | null {
-  if (words[0] === "git") return words
-  if (COMMAND_RUNNERS.has(words[0])) {
-    const at = words.indexOf("git")
-    if (at > 0) return words.slice(at)
+  const rest = stripAssignments(words)
+  if (rest[0] === "git") return rest
+  if (COMMAND_RUNNERS.has(rest[0])) {
+    const found = rest.indexOf("git")
+    if (found > 0) return rest.slice(found)
   }
   return null
 }
@@ -245,7 +286,7 @@ function evaluate(command: string, guards: GuardRule[]): GuardResult {
       raw,
       words,
       canonical: words.map(encodeWord).join(" "),
-      runner: COMMAND_RUNNERS.has(words[0]) || /\$\(|`/.test(raw),
+      runner: COMMAND_RUNNERS.has(stripAssignments(words)[0]) || /\$\(|`/.test(raw),
     })
   }
 
@@ -281,7 +322,7 @@ function evaluate(command: string, guards: GuardRule[]): GuardResult {
   for (const p of parsed) {
     const git = gitWords(p.words)
     if (git) {
-      if (hasInlineAlias(git)) return { blocked: true, message: INLINE_ALIAS_MESSAGE }
+      if (hasInlineConfig(git)) return { blocked: true, message: INLINE_CONFIG_MESSAGE }
       if (hasForcePush(git)) return { blocked: true, message: FORCE_PUSH_MESSAGE }
     }
     // Only a runner's arguments are nested commands; a quoted argument of an
@@ -291,7 +332,7 @@ function evaluate(command: string, guards: GuardRule[]): GuardResult {
         if (!SHELL_SPACE.test(word)) continue
         const innerGit = gitWords(shellWords(word))
         if (!innerGit) continue
-        if (hasInlineAlias(innerGit)) return { blocked: true, message: INLINE_ALIAS_MESSAGE }
+        if (hasInlineConfig(innerGit)) return { blocked: true, message: INLINE_CONFIG_MESSAGE }
         if (hasForcePush(innerGit)) return { blocked: true, message: FORCE_PUSH_MESSAGE }
       }
     }

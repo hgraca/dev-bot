@@ -85,6 +85,78 @@ print('CHANNELS:OK')
   assert_output --partial '"blocked":true'
 }
 
+@test "the force-push refusal names the tool that is allowed to" {
+  run bun run "$TOOL" --command 'git push --force origin main' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+  assert_output --partial "git-force-push"
+  assert_output --partial "allow_force_push"
+}
+
+@test "guards block a force-push written as a + refspec" {
+  run bun run "$TOOL" --command 'git push origin +feat/x:feat/x' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+  assert_output --partial "force push is prohibited"
+}
+
+@test "guards block a force-push hidden in a bundled short flag" {
+  run bun run "$TOOL" --command 'git push -fu origin feat/x' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+}
+
+@test "guards block a mirror push" {
+  run bun run "$TOOL" --command 'git push --mirror origin' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+}
+
+@test "guards block a push refspec smuggled through inline config" {
+  run bun run "$TOOL" --command 'git -c remote.origin.push=+refs/heads/*:refs/heads/* push' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+
+  # The key is case-insensitive in git, and `--config-env` is the other spelling.
+  run bun run "$TOOL" --command 'git -cREMOTE.origin.push=+refs/heads/*:refs/heads/* push' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+
+  run bun run "$TOOL" --command 'PUSH_SPEC=+refs/heads/feat:refs/heads/feat git --config-env=remote.origin.push=PUSH_SPEC push origin' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+}
+
+@test "guards block a force-push behind a leading variable assignment" {
+  run bun run "$TOOL" --command 'FOO=1 git push --force origin main' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+
+  # ...and behind a leading assignment on a runner that carries the command.
+  run bun run "$TOOL" --command 'FOO=1 bash -c "git push --force origin main"' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+}
+
+@test "guards block an abbreviated force flag" {
+  run bun run "$TOOL" --command 'git push --forc origin feat/x' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+
+  run bun run "$TOOL" --command 'git push --mirr origin' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+}
+
+@test "guards allow a push-option value that starts with a plus" {
+  run bun run "$TOOL" --command 'git push -o +x origin feat/x' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":false'
+}
+
+@test "guards block a force-push behind the command builtin" {
+  run bun run "$TOOL" --command 'command git push --force origin main' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":true'
+}
+
+@test "guards allow a command builtin around a read-only git call" {
+  run bun run "$TOOL" --command 'command git status' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":false'
+}
+
+@test "guards allow an ordinary push" {
+  run bun run "$TOOL" --command 'git push origin feat/x' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
+  assert_output --partial '"blocked":false'
+}
+
 @test "guards block a force-push wrapped in env" {
   run bun run "$TOOL" --command 'env FOO=bar git push --force origin main' --global-config "$TEST_DIR/../../../../.devbot.global.dist.jsonc" --project-config "$TEST_DIR/../../../../.devbot.project.dist.jsonc"
   assert_output --partial '"blocked":true'
