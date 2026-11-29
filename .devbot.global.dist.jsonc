@@ -31,6 +31,7 @@
     "netsuite": false,
     "notion": false,
     "ollama": false,
+    "opencodebase-index": false,
     "playwright": false,
     "react": false,
     "rfp": false,

@@ -428,3 +428,130 @@ JSONC
   assert_output "{
   \"modules\": {"
 }
+
+
+# ── 1.26.0: the Ollama engine module becomes opencodebase-index ─────────────
+# The rename is the whole migration. It writes NO module flag: the provider key
+# already disables the unselected engine, and an explicit `false` would beat a
+# later pin of that engine — the contradiction the shipped dist must not create.
+
+@test "the 1.26.0 up migration renames a pinned Ollama config" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  // machine config
+  "codebase_index_provider": "codebase-index",
+  "modules": {
+    "atlassian": false,
+    "codebase-index": true
+  }
+}
+JSONC
+
+  run migration_up-1.26.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" codebase_index_provider
+  assert_output "opencodebase-index"
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"opencodebase-index": true'
+  assert_output --partial '"atlassian": false'
+  refute_output --partial '"codebase-index"'
+
+  # Textual surgery: the comment survives.
+  run grep -c '// machine config' "${CONFIG}"
+  assert_output "1"
+}
+
+@test "the 1.26.0 up migration writes no module flag of its own" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "codebase_index_provider": "codebase-index"
+}
+JSONC
+
+  run migration_up-1.26.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output ""
+
+  # A later pin of the engine is therefore not contradicted by a written false,
+  # and the disabled set carries no codebase engine at all.
+  run env DEV_BOT_ROOT="${SANDBOX}" DEV_BOT_GLOBAL_CONFIG="${CONFIG}" bash -c '
+    source "$1/src/_shared/functions.sh"
+    _devbot_get_disabled_modules ""
+  ' _ "${PROJECT_ROOT:-$(cd "${MODULE_DIR}/../.." && pwd)}"
+  assert_success
+  refute_output --partial "opencodebase-index"
+}
+
+@test "the 1.26.0 up migration leaves the default engine untouched" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "codebase_index_provider": "codebase-memory"
+}
+JSONC
+
+  run migration_up-1.26.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" codebase_index_provider
+  assert_output "codebase-memory"
+}
+
+@test "the 1.26.0 down migration restores the legacy spellings" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "codebase_index_provider": "opencodebase-index",
+  "modules": {
+    "opencodebase-index": true,
+    "atlassian": false
+  }
+}
+JSONC
+
+  run migration_down-1.26.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" codebase_index_provider
+  assert_output "codebase-index"
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"codebase-index": true'
+  refute_output --partial '"opencodebase-index"'
+}
+
+@test "the 1.26.0 down migration drops a default an older install wrote" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": {
+    "atlassian": false,
+    "opencodebase-index": false
+  }
+}
+JSONC
+
+  run migration_down-1.26.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"atlassian": false'
+  refute_output --partial 'codebase-index'
+}
+
+@test "the 1.26.0 migration skips a machine with no global config" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  run migration_up-1.26.0 "${SANDBOX}/absent.jsonc"
+  assert_success
+  assert_output --partial "no global config"
+}

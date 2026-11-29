@@ -396,6 +396,7 @@ _capture_migration_tools() {
   for file in migrations.sh read_jsonc.py reconcile_global_config.py \
     migrate_workflow_config.py migrate_workspace_config.py \
     migrate_kubectl_clusters.py set_module_flags.py \
+    rename_codebase_keys.py \
     ensure_autobot_block.py ensure_autobot_slack_keys.py ensure_guard_rules.py; do
     if [[ -f "${DEV_BOT_ROOT}/src/_shared/${file}" ]]; then
       cp "${DEV_BOT_ROOT}/src/_shared/${file}" "${dir}/${file}"

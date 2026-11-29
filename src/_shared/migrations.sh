@@ -529,6 +529,57 @@ function migration_down-1.25.0 {
   return 0
 }
 
+# 1.26.0 — the Ollama codebase engine module is renamed `opencodebase-index`, and
+# it now ships DISABLED: `codebase-memory` has been the default provider since the
+# engine split, so a machine that never chose an engine should not get the Ollama
+# one wired behind a `false` it never carried.
+#
+# Two edits, in this order. The rename goes first so an explicit
+# `modules."codebase-index": true` — a machine that chose the Ollama engine —
+# arrives as `opencodebase-index: true` and the `--if-absent` write below leaves
+# it alone. The provider value moves with the module name; the legacy spelling
+# stays accepted at runtime for one release, so an update that is interrupted
+# between the two shells still selects the right engine.
+#
+# The down half renames both back, and drops `opencodebase-index: false` rather
+# than carrying it over: below 1.26.0 an absent key means enabled, and that
+# `false` is this migration's default, not the machine's choice.
+function migration_up-1.26.0 {
+  local config="${1:?global config path required}"
+  _migration_rename_codebase "${config}" up || return 1
+  return 0
+}
+
+function migration_down-1.26.0 {
+  local config="${1:?global config path required}"
+  _migration_rename_codebase "${config}" down || return 1
+  return 0
+}
+
+# _migration_rename_codebase <config> <up|down> — move the engine module key and
+# the provider value between their 1.25.0 and 1.26.0 spellings.
+_migration_rename_codebase() {
+  local config="$1" direction="$2" helper out
+  helper="$(_migration_tools_dir)/rename_codebase_keys.py"
+
+  if [[ ! -f "${config}" ]]; then
+    _migration_skip "no global config at ${config} — codebase engine keys not renamed"
+    return 0
+  fi
+  if [[ ! -f "${helper}" ]]; then
+    _migration_warn "missing ${helper} — codebase engine keys not renamed"
+    return 1
+  fi
+
+  if ! out="$(python3 "${helper}" "${config}" "${direction}" 2>&1)"; then
+    _migration_warn "could not rename the codebase engine keys in ${config}: ${out}"
+    return 1
+  fi
+  _migration_ok "codebase engine keys ${direction} in ${config}"
+  return 0
+}
+
+
 # _migration_module_flag <config> <true|false> — write both tool-module defaults.
 _migration_module_flag() {
   local config="$1" value="$2" helper
@@ -552,3 +603,4 @@ _migration_module_flag() {
   _migration_ok "herdr and ghostty modules ${value} in ${config}"
   return 0
 }
+
