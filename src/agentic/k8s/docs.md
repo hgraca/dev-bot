@@ -130,14 +130,15 @@ selection or the global catalogue, run `devbot reinit <path>`.
 ### Always-on instructions
 
 Whenever the module is enabled, `init.sh` copies the module's `k8s.md` to
-`<devbot_dir>/memory/active/modules/k8s.md`. It is an absolute prohibition —
-never run `kubectl` in any shell, always use the `kctl-<key>` MCP — plus the
-RBAC boundaries and the gotchas, so the agent reads the rules without them being
-hand-copied into the project's `project.md`.
+`<devbot_dir>/memory/active/modules/k8s.md`. It states the rule once — never type
+`kubectl` in a shell; read through the `kctl-<key>` MCP servers, change the
+cluster through the project's own commands — plus the RBAC boundaries and the
+gotchas, so the agent reads the rules without them being hand-copied into the
+project's `project.md`.
 
 The file is written before the cluster render, and it survives one: it describes
 the module, not the state of this machine, so a project with no selection, no
-AWS or a stale credential still learns that a shell is off limits. A project
+AWS or a stale credential still learns the rule. A project
 that disables the module gets no file, and `devbot reinit` clears
 `active/modules/` first, so a dropped module loses it. A direct run with the
 module disabled also prunes the project's kubeconfig and the emitted MCP

@@ -87,7 +87,7 @@ Reading `.stdout` off that result yields `undefined`, which reads as silence
 rather than as failure. Parse the string.
 
 If no `kctl-<key>` server is available, report it and ask the human to run
-`devbot reinit <project>`. For a *change*, the project's own commands still work —
+`devbot reinit <project>`. For a _change_, the project's own commands still work —
 they carry their own kubeconfig — but never fall back to typing `kubectl` to read
 something.
 

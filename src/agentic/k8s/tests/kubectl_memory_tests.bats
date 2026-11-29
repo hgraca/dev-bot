@@ -31,7 +31,7 @@ setup() {
   assert_success
   assert [ -f "$(memory_file)" ]
   run cat "$(memory_file)"
-  assert_output --partial "NEVER run \`kubectl\` in any shell"
+  assert_output --partial "Never type \`kubectl\` (or \`k\`) in a shell"
   assert_output --partial "kctl-<key>"
   assert_output --partial "pods/exec"
 }
@@ -45,7 +45,7 @@ setup() {
   assert_success
   assert [ -f "$(memory_file)" ]
   run cat "$(memory_file)"
-  assert_output --partial "NEVER run \`kubectl\` in any shell"
+  assert_output --partial "Never type \`kubectl\` (or \`k\`) in a shell"
 }
 
 @test "an empty selection still gets the prohibition" {
@@ -123,6 +123,6 @@ setup() {
   assert_output "untouched"
   refute [ -L "$(memory_file)" ]
   run cat "$(memory_file)"
-  assert_output --partial "NEVER run \`kubectl\` in any shell"
+  assert_output --partial "Never type \`kubectl\` (or \`k\`) in a shell"
   rm -r "${outside}"
 }
