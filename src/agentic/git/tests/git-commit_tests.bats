@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # =============================================================================
-# src/agentic/git/tests/commit_tests.bats
+# src/agentic/git/tests/git-commit_tests.bats
 # Guards the safety contract: only the named paths land, a foreign staged entry
 # stays out, the message must exist, and --fixup writes git's own marker.
 # =============================================================================
@@ -11,7 +11,7 @@ setup() {
 
     TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
     MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
-    TOOL="$MODULE_DIR/tools/commit.mcp.sh"
+    TOOL="$MODULE_DIR/tools/git-commit.mcp.sh"
 
     command -v python3 >/dev/null || skip "python3 not installed"
 
@@ -33,7 +33,7 @@ setup() {
 @test "mcp-meta describes the tool" {
     run bash "$TOOL" mcp-meta
     assert_success
-    assert_output --partial '"name":"commit"'
+    assert_output --partial '"name":"git-commit"'
     assert_output --partial 'never a whole tree'
 }
 

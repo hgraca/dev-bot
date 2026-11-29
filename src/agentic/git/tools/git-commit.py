@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""commit — stage the named paths and commit, in one call.
+"""git-commit — stage the named paths and commit, in one call.
 
 The corpus showed `git add <paths> → git commit` in 29% of sessions: two calls
 for one act, with the path list typed once and the message the caller's input
@@ -9,9 +9,9 @@ commits, optionally as a fixup against an earlier commit.
 Exit codes: 0 committed, 1 git failed, 2 usage.
 
 Usage:
-    commit.py --message-file /tmp/msg.txt src/a.py src/b.py
-    commit.py -m "fix: tidy the retry loop" -- src/a.py
-    commit.py --fixup 3a3b3313 src/a.py
+    git-commit.py --message-file /tmp/msg.txt src/a.py src/b.py
+    git-commit.py -m "fix: tidy the retry loop" -- src/a.py
+    git-commit.py --fixup 3a3b3313 src/a.py
 """
 
 from __future__ import annotations

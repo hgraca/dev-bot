@@ -3,8 +3,8 @@
 # description: Stage exactly the named paths and commit them in one call — never -A, never a whole tree, with --fixup support for correcting an earlier commit
 # ---
 # =============================================================================
-# src/agentic/git/tools/commit.mcp.sh
-# CLI wrapper for commit.py.
+# src/agentic/git/tools/git-commit.mcp.sh
+# CLI wrapper for git-commit.py.
 #
 # The corpus showed `git add <paths> -> git commit` in 29% of sessions: two calls
 # for one act. The path list and the message are still the caller's input — that
@@ -12,9 +12,9 @@
 # whole tree.
 #
 # Usage:
-#   commit.mcp.sh --message-file /tmp/msg.txt src/a.py src/b.py
-#   commit.mcp.sh -m "fix: tidy the retry loop" -- src/a.py
-#   commit.mcp.sh --fixup 3a3b3313 src/a.py
+#   git-commit.mcp.sh --message-file /tmp/msg.txt src/a.py src/b.py
+#   git-commit.mcp.sh -m "fix: tidy the retry loop" -- src/a.py
+#   git-commit.mcp.sh --fixup 3a3b3313 src/a.py
 #
 # Exit: 0 committed, 1 git failed, 2 usage.
 #
@@ -26,7 +26,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"commit","description":"Stage exactly the named paths and commit them in one call: never a whole tree, a pathspec keeps any foreign staged entry out, and --fixup records a correction for an earlier commit.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [--message-file <path> | -m <message> | --fixup <sha>] [--cwd <dir>] -- <paths...>."}},"required":["args"]}}
+{"name":"git-commit","description":"Stage exactly the named paths and commit them in one call: never a whole tree, a pathspec keeps any foreign staged entry out, and --fixup records a correction for an earlier commit.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [--message-file <path> | -m <message> | --fixup <sha>] [--cwd <dir>] -- <paths...>."}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -40,4 +40,4 @@ while [[ -L "$SOURCE" ]]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 
-exec python3 "${SCRIPT_DIR}/commit.py" "$@"
+exec python3 "${SCRIPT_DIR}/git-commit.py" "$@"
