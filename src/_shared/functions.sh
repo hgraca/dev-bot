@@ -2024,127 +2024,62 @@ _devbot_list_has() {
 # ── Disabled modules (config-driven) ─────────────────────────────────────────────
 #
 # _devbot_get_disabled_modules [project_dir]
-#   Returns a JSON array of disabled module names. The effective state is
-#   computed from the "modules" maps (module → bool): the per-project
+#   Returns a JSON array of disabled module names for one project. The effective
+#   state is computed from the "modules" maps (module -> bool): the per-project
 #   value overrides the global value; a module absent from both is enabled.
 #   The two codebase engine modules (opencodebase-index / codebase-memory) are
 #   mutually exclusive: whichever is NOT selected by codebase_index_provider
 #   is appended to the disabled set, so exactly one engine is ever wired.
-#   The two memory-search engine modules (qmd / mdctx) are mutually exclusive
-#   the same way via memory_search_provider — both pairs are independent and
-#   both non-selected engines are appended.
+#   The two memory-search engine modules are mutually exclusive the same way via
+#   memory_search_provider - both pairs are independent and both non-selected
+#   engines are appended.
 #   Harnesses are selected, never module-toggled: the root `harness` key alone
 #   decides which one is enabled. Every other harness directory is appended to
 #   the disabled set, and a harness name in the modules maps is ignored.
 #   With no project_dir the modules maps come from the global config, while the
 #   harness still resolves against the current directory (its own default).
 #   Handles missing fields gracefully (returns "[]").
+#
+# _devbot_get_shared_disabled_modules [project_dir]
+#   The same answer for the SHARED container stack. Containers are install-level
+#   - one compose project serves every harness and every project - so a module
+#   stays disabled only when EVERY registered project disables it. Selecting
+#   from the invoking project alone left the stack missing a module another
+#   project had enabled, which a session in that project then could not reach.
 
 _devbot_get_disabled_modules() {
+  _devbot_module_gate "$@"
+}
+
+_devbot_get_shared_disabled_modules() {
+  _devbot_module_gate --union "$@"
+}
+
+# _devbot_module_gate [--union] [project_dir]
+#   One interpreter answers the whole question: every input is a key in the two
+#   config documents (plus the memory-search override), and resolving them one
+#   spawn at a time cost ~0.6s per call - paid by every module init, and more
+#   than once by `devbot init`.
+_devbot_module_gate() {
+  local -a union_arg=()
+  if [[ "${1:-}" == "--union" ]]; then
+    union_arg=(--union)
+    shift
+  fi
   local project_dir="${1:-}"
-  # The reader always lives beside this file — not under DEV_BOT_ROOT, which
+  # The gate always lives beside this file - not under DEV_BOT_ROOT, which
   # may be overridden to a sandbox root in tests.
   local shared_dir
   shared_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  local global_config
-  global_config="$(_devbot_global_config)"
+  local -a project_arg=()
+  [[ -n "${project_dir}" ]] && project_arg=(--project "${project_dir}")
 
-  # One interpreter answers the whole question. Every input is a key in the two
-  # config documents (plus the memory-search override), and resolving them one
-  # spawn at a time cost ~0.6s per call — paid by every module init, and more
-  # than once by `devbot init`.
-  python3 - "${shared_dir}" "${global_config}" "${project_dir}" "${DEVBOT_MEMORY_SEARCH_PROVIDER:-}" <<'PY' 2>/dev/null || echo "[]"
-import json, os, sys
-
-shared_dir, global_config, project_dir, mem_override = sys.argv[1:5]
-sys.path.insert(0, shared_dir)
-try:
-    from read_jsonc import load_jsonc
-except Exception:  # pragma: no cover - a broken install still wires something
-    print("[]")
-    raise SystemExit(0)
-
-
-def load(path):
-    try:
-        data = load_jsonc(path)
-    except OSError:
-        return {}
-    except Exception:
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-global_cfg = load(global_config) if global_config else {}
-# Module maps are global-only without a project path, but the harness follows the
-# old helper's contract: an empty path means "the current directory", so
-# `devbot list` still honours a project-level `harness` in the cwd.
-project_cfg = {}
-if project_dir:
-    project_cfg = load(os.path.join(project_dir, ".devbot.project.jsonc"))
-harness_cfg = project_cfg if project_dir else load(os.path.join(os.getcwd(), ".devbot.project.jsonc"))
-
-
-def effective(key):
-    """Project value when non-empty, else the global one — _devbot_get_config."""
-    value = project_cfg.get(key)
-    if value in (None, "", {}, []):
-        value = global_cfg.get(key)
-    return value
-
-
-def harness_setting():
-    value = harness_cfg.get("harness")
-    if value in (None, "", {}, []):
-        value = global_cfg.get("harness")
-    return value
-
-
-harness_names = {"opencode", "opencode-v2", "claudecode"}
-# Beside this library, not under DEV_BOT_ROOT — tests override that to a sandbox.
-harnesses_dir = os.path.join(shared_dir, "..", "harnesses")
-if os.path.isdir(harnesses_dir):
-    harness_names |= {
-        n for n in os.listdir(harnesses_dir)
-        if os.path.isdir(os.path.join(harnesses_dir, n))
-    }
-
-provider = global_cfg.get("codebase_index_provider")
-# The pre-1.26 spelling of the Ollama engine, until the 1.26.0 migration lands.
-if provider == "codebase-index":
-    provider = "opencodebase-index"
-non_selected = "codebase-memory" if provider == "opencodebase-index" else "opencodebase-index"
-
-mem_provider = mem_override or global_cfg.get("memory_search_provider")
-non_selected_mem = "mdctx" if mem_provider == "qmd" else "qmd"
-
-selected_harness = harness_setting()
-if selected_harness not in harness_names:
-    selected_harness = "opencode"
-
-global_states = global_cfg.get("modules") or {}
-project_states = project_cfg.get("modules") or {}
-if not isinstance(global_states, dict):
-    global_states = {}
-if not isinstance(project_states, dict):
-    project_states = {}
-
-disabled = set()
-for m, v in global_states.items():
-    if m in harness_names:
-        continue
-    if project_states.get(m, v) is False:
-        disabled.add(m)
-for m, v in project_states.items():
-    if m in harness_names:
-        continue
-    if m not in global_states and v is False:
-        disabled.add(m)
-disabled |= harness_names - {selected_harness}
-disabled.add(non_selected)
-disabled.add(non_selected_mem)
-print(json.dumps(sorted(disabled)))
-PY
+  python3 "${shared_dir}/module_gate.py" \
+    --shared "${shared_dir}" \
+    --config "$(_devbot_global_config)" \
+    --mem-provider "${DEVBOT_MEMORY_SEARCH_PROVIDER:-}" \
+    ${union_arg[@]+"${union_arg[@]}"} \
+    ${project_arg[@]+"${project_arg[@]}"} 2>/dev/null || echo "[]"
 }
 
 # _devbot_disabled_module_names [project_dir]

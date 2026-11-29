@@ -226,11 +226,14 @@ _compose_opts() {
   # the provider boots even when its own module is disabled). If NO enabled
   # module ships a compose file, docker has nothing to start — skip the whole
   # section silently (no header, no `docker compose` invocation).
-  # Pass the project dir: the effective set is global ∘ per-project, so omitting
-  # it would read the global map alone — silently excluding the compose of any
-  # module that is false globally and enabled by this project (e.g. signoz).
+  #
+  # The set is the SHARED one, not this project's: one compose project serves
+  # every harness and every project, so the containers must cover any module a
+  # registered project enables — a session in that project would otherwise find
+  # its service missing. Selecting from the invoking project alone also meant a
+  # cold boot kept only the module set of whichever project started first.
   local disabled_modules_list
-  disabled_modules_list=$(_devbot_get_disabled_modules "${PROJECT_DIR}")
+  disabled_modules_list=$(_devbot_get_shared_disabled_modules "${PROJECT_DIR}")
   local disabled_lines
   disabled_lines=$(echo "${disabled_modules_list}" | python3 -c "
 import json, sys

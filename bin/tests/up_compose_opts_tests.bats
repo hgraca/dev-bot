@@ -103,8 +103,14 @@ except:
     print('[]')
 " "${config}" 2>/dev/null || echo "[]"
 }
-HEREDOC
 
+# The container stack asks the same question through the shared entry point. The
+# stub reads only the global map, so both answers are identical by construction —
+# the union's own behaviour is covered by the tests that extract the REAL library.
+_devbot_get_shared_disabled_modules() {
+  _devbot_get_disabled_modules "$@"
+}
+HEREDOC
   # The real GPU-overlay marker parser, extracted verbatim from the shared
   # library, so this stub cannot drift from production behaviour.
   awk '/^_gpu_overlay_skip_if\(\) \{/,/^\}/' "${PROJECT_ROOT}/src/_shared/functions.sh" \
@@ -230,6 +236,9 @@ _run_ensure_sources() {
 # whether the caller passed one. Appended after the stub, these definitions win.
 _use_real_disabled_modules() {
   cp "${PROJECT_ROOT}/src/_shared/read_jsonc.py" "${SANDBOX_DIR}/src/_shared/read_jsonc.py"
+  # The gate's own resolver: the extracted functions delegate to it in one
+  # interpreter, so it has to sit beside them or every call answers "[]".
+  cp "${PROJECT_ROOT}/src/_shared/module_gate.py" "${SANDBOX_DIR}/src/_shared/module_gate.py"
   # _devbot_get_config delegates to resolve_project.py --setting (one
   # implementation of the project → global → default rule), so the extracted
   # getter needs the resolver beside it or it silently resolves nothing and the
@@ -244,7 +253,9 @@ _use_real_disabled_modules() {
     awk '/^_devbot_get_harness\(\) \{/,/^\}/' "${PROJECT_ROOT}/src/_shared/functions.sh"
     awk '/^_devbot_get_codebase_provider\(\) \{/,/^\}/' "${PROJECT_ROOT}/src/_shared/functions.sh"
     awk '/^_devbot_get_memory_search_provider\(\) \{/,/^\}/' "${PROJECT_ROOT}/src/_shared/functions.sh"
+    awk '/^_devbot_module_gate\(\) \{/,/^\}/' "${PROJECT_ROOT}/src/_shared/functions.sh"
     awk '/^_devbot_get_disabled_modules\(\) \{/,/^\}/' "${PROJECT_ROOT}/src/_shared/functions.sh"
+    awk '/^_devbot_get_shared_disabled_modules\(\) \{/,/^\}/' "${PROJECT_ROOT}/src/_shared/functions.sh"
   } >> "${SANDBOX_DIR}/src/_shared/functions.sh"
 }
 
@@ -437,6 +448,28 @@ _use_real_disabled_modules() {
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
   [[ "$output" != *"signoz"* ]] || fail "globally-disabled signoz compose was started"
+}
+
+@test "a module another registered project enables is started by the shared stack" {
+  # Regression: the container stack is install-level — ONE compose project for
+  # every harness and every project — so a module that only another registered
+  # project enables must still be started here. Selecting from the invoking
+  # project alone left the stack missing it, and a session in that project then
+  # could not reach its service.
+  local other="${SANDBOX_DIR}/other-project"
+  mkdir -p "${other}" "${SANDBOX_DIR}/src/agentic/signoz"
+  touch "${SANDBOX_DIR}/src/agentic/signoz/docker-compose.yml"
+  printf '%s\n' '{"modules": {"signoz": true}}' >"${other}/.devbot.project.jsonc"
+  _setup_sandbox "{\"modules\": {\"litellm\": false, \"signoz\": false}, \"projects\": [\"${other}\"]}"
+  printf '%s\n' '{}' >"${SANDBOX_DIR}/.devbot.project.jsonc"
+  _use_real_disabled_modules
+  cd "${SANDBOX_DIR}"
+
+  run _run_docker_up
+
+  assert_success
+  run cat "${DOCKER_ARGS_FILE}"
+  assert_output --partial 'src/agentic/signoz/docker-compose.yml'
 }
 
 @test "no enabled module ships a compose file — docker section is skipped entirely" {
