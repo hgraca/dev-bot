@@ -9,7 +9,7 @@ trigger-on: ["mcp-tool-authored"]
 
 The `devbot-tools` server bounds every tool call at 120 s unless the tool's `mcp-meta` JSON declares
 `timeoutMs` (`start-tools-mcp.ts` reads `tool.timeoutMs ?? toolTimeoutMs()`). A tool whose CLI waits
-longer — `pr-watch`'s 900 s review wait, `deploy-wait`'s 1800 s deploy wait — is killed at two minutes
+longer — `gh-pr-watch`'s 900 s review wait, `gh-deploy-watch`'s 1800 s deploy wait — is killed at two minutes
 with the server's "timed out after 120000ms and was killed", so the caller gets a transport death
 instead of the exit code the tool would have returned, and the tool's own `--timeout` is unreachable.
 Declare a bound with headroom over the tool's own default (both tools now declare 3 600 000 ms), and

@@ -87,8 +87,8 @@ setup() {
 @test "each stream has its own fixed title, never composed from the notes" {
   local publish
   publish="$(subsection_flat "$SKILL" '6. Publish')"
-  printf '%s\n' "$publish" | grep -qF 'pr-open --type proj-memories'
-  printf '%s\n' "$publish" | grep -qF 'pr-open --type global-memories'
+  printf '%s\n' "$publish" | grep -qF 'gh-pr-open --type proj-memories'
+  printf '%s\n' "$publish" | grep -qF 'gh-pr-open --type global-memories'
   printf '%s\n' "$publish" | grep -qF 'chore(agents): commit memories and lessons learned'
   printf '%s\n' "$publish" | grep -qF 'chore(global-memories): commit global memories and lessons learned'
   printf '%s\n' "$publish" | grep -qF 'fixed per stream'
@@ -238,7 +238,7 @@ setup() {
 @test "the agent publishes through the tool and never pushes the default branch" {
   local publish
   publish="$(subsection_flat "$SKILL" '6. Publish')"
-  printf '%s\n' "$publish" | grep -qF 'devbot tool pr-open --type'
+  printf '%s\n' "$publish" | grep -qF 'devbot tool gh-pr-open --type'
   printf '%s\n' "$publish" | grep -qF 'never push the default branch'
   printf '%s\n' "$publish" | grep -qF 'never force-push'
   printf '%s\n' "$publish" | grep -qF 'Never merge'

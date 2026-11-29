@@ -33,7 +33,7 @@ setup() {
   # Copilot and GitHub are the shipped example, never the loop itself.
   run grep -q 'requestReviews' "$SKILL"
   assert_failure
-  run grep -q 'pr-watch' "$SKILL"
+  run grep -q 'gh-pr-watch' "$SKILL"
   assert_failure
   run grep -q 'gh pr checks' "$SKILL"
   assert_failure

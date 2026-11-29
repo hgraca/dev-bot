@@ -114,7 +114,7 @@ is 30, and a standing pull request beyond it would read as "none".
 - **Neither `origin/<default>` nor `origin/<headRefName>` resolves after the explicit fetch** — report
   the group and skip it; never revive or guess a base.
 
-Lookup and create are not atomic: two wrap-ups can both see "none". Step 6's `pr-open --type` re-lists
+Lookup and create are not atomic: two wrap-ups can both see "none". Step 6's `gh-pr-open --type` re-lists
 the group's title after creating one and reports a twin in its `twins` field; report both URLs and
 leave both open — never close another session's pull request. The rule is "append when you see one";
 a twin created concurrently belongs to the human.
@@ -178,12 +178,12 @@ commit, and the append path's earlier memory commits are never rewritten.
 
 ### 6. Publish
 
-Publishing is one call — `pr-open --type <stream>` (`devbot-tools pr-open` through MCP, `devbot tool
-pr-open` on the CLI) — naming the worktree it publishes from:
+Publishing is one call — `gh-pr-open --type <stream>` (`devbot-tools gh-pr-open` through MCP, `devbot tool
+gh-pr-open` on the CLI) — naming the worktree it publishes from:
 
 ```bash
-devbot tool pr-open --type proj-memories --cwd "$wt" --branch "$branch"     # vault group
-devbot tool pr-open --type global-memories --cwd "$wt" --branch "$branch"   # global group
+devbot tool gh-pr-open --type proj-memories --cwd "$wt" --branch "$branch"     # vault group
+devbot tool gh-pr-open --type global-memories --cwd "$wt" --branch "$branch"   # global group
 ```
 
 `--cwd` is not optional on a typed call: the tool resolves the branch, the remote and the head from
@@ -303,7 +303,7 @@ request: it is overdue for review, and another append only grows it.
   `chore(global-memories): commit global memories and lessons learned` for a global group; append to
   the open one instead of opening a second.
 - Publish unattended from the finish flow: no permission prompt, no confirmation round.
-- Publish with `devbot-tools pr-open --type proj-memories|global-memories` — the tool owns the push,
+- Publish with `devbot-tools gh-pr-open --type proj-memories|global-memories` — the tool owns the push,
   the creation and the append; never compose the title or open the pull request by hand.
 - Commit only the capture's memory files, staged explicitly, on a branch — never the default branch.
 - **Remove only the new notes this capture published** — a published path is deleted when `HEAD` does

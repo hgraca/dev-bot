@@ -42,13 +42,13 @@ shell(command: "make test", workdir: "/repo", timeout: 600000)
 
 ## Choosing the channel
 
-| Situation                                                                   | opencode v1                                        | opencode v2 / claudecode                           |
-| --------------------------------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------- |
-| Quick, deterministic, non-interactive (`git status`, `ls`, `rg`, `git add`) | `bash` tool                                        | `shell` tool                                       |
-| May outlive the tool's timeout — test suites, builds, migrations, installs  | PTY                                                | `shell` with an explicit `timeout`                 |
-| Prompts for input — REPL, interactive auth, a script that calls `read`      | PTY                                                | not supported; use a terminal the user drives      |
-| Output must be watched while it runs — dev server, watch mode               | PTY                                                | `shell` with `background: true`                    |
-| Waiting on a GitHub run or a pull request                                   | `deploy-wait` / `pr-watch` on a `notifyOnExit` PTY | `deploy-wait` / `pr-watch` with `background: true` |
+| Situation                                                                   | opencode v1                                               | opencode v2 / claudecode                                  |
+| --------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
+| Quick, deterministic, non-interactive (`git status`, `ls`, `rg`, `git add`) | `bash` tool                                               | `shell` tool                                              |
+| May outlive the tool's timeout — test suites, builds, migrations, installs  | PTY                                                       | `shell` with an explicit `timeout`                        |
+| Prompts for input — REPL, interactive auth, a script that calls `read`      | PTY                                                       | not supported; use a terminal the user drives             |
+| Output must be watched while it runs — dev server, watch mode               | PTY                                                       | `shell` with `background: true`                           |
+| Waiting on a GitHub run or a pull request                                   | `gh-deploy-watch` / `gh-pr-watch` on a `notifyOnExit` PTY | `gh-deploy-watch` / `gh-pr-watch` with `background: true` |
 
 The distinction is **time, not command length**. A one-liner that runs for ten minutes is a long-running command; a long command line that returns instantly is not.
 
@@ -77,8 +77,8 @@ The `pty_*` tools are available to the **primary agent only**; a `task` subagent
 
 When something must be verified after a fixed delay — a deploy settling, a CI run finishing, a cache entry expiring — do not block a tool call with `sleep` and do not poll in a loop.
 
-- **A GitHub run or a pull request — use the tool built for it.** `deploy-wait` waits on a GitHub
-  Actions run and `pr-watch` on a pull request: a review arriving, or `--until green` for the merge
+- **A GitHub run or a pull request — use the tool built for it.** `gh-deploy-watch` waits on a GitHub
+  Actions run and `gh-pr-watch` on a pull request: a review arriving, or `--until green` for the merge
   gate. Both belong to the `github` module, so use them when it is installed; both answer by exit
   code, both are also exposed by the `devbot-tools` MCP server under the same names, and both belong
   on the long-running channel. Never assemble `gh run watch`, `gh pr checks` or a `sleep N; gh …` loop

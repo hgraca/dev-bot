@@ -257,7 +257,7 @@ table_cell() {
 }
 
 @test "step 4 recovers a failed assignment instead of dying on it" {
-  # pr-open exits 1 with the PR created when only the assignee failed.
+  # gh-pr-open exits 1 with the PR created when only the assignee failed.
   run grep -Eqi 'retry' "$STEP4"
   assert_success
   run grep -q -- '--add-assignee @me' "$STEP4"

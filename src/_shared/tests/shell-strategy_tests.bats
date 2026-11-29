@@ -140,8 +140,8 @@ _DUPLICATED_PHRASES=(
 
 @test "the shell-strategy skill routes CI and review waits to the tools" {
   # The one documented route, so no agent assembles its own gh polling loop.
-  grep -q "pr-watch" "$SKILL" || fail "a review wait is pr-watch"
-  grep -q "deploy-wait" "$SKILL" || fail "a run wait is deploy-wait"
+  grep -q "gh-pr-watch" "$SKILL" || fail "a review wait is gh-pr-watch"
+  grep -q "gh-deploy-watch" "$SKILL" || fail "a run wait is gh-deploy-watch"
   grep -q -- "--until green" "$SKILL" || fail "skill must name the merge-gate form"
   grep -q "gh run watch" "$SKILL" || fail "skill must name the loop these replace"
 }

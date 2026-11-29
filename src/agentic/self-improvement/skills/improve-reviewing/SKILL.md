@@ -136,7 +136,7 @@ renamed it — and `<slug>` in it is the branch with `/` written as `-`, the too
 
 Bind the worktree this table selected or created to `$worktree`: it is the path `worktree.sh list`
 printed for the branch, or the path `create`/`add` returned. Every later step runs there, and step 6
-hands it to `pr-open --cwd`.
+hands it to `gh-pr-open --cwd`.
 
 Then edit only absolute paths under the worktree, with every git command run as `git -C <worktree>`.
 
@@ -197,7 +197,7 @@ cat >"$body" <<'EOF'
 - gap: why the current instructions miss it
 - covered by: the file that now covers it
 EOF
-devbot tool pr-open --type review-improvement --body-file "$body" --cwd "$worktree"
+devbot tool gh-pr-open --type review-improvement --body-file "$body" --cwd "$worktree"
 ```
 
 `--type review-improvement` fixes the repository (the dev-bot one, resolved from the tool's own
@@ -246,7 +246,7 @@ a valid outcome.
 - Publish without asking when the finish flow invokes the skill: push and open or update the standing pull request directly; ask once only on a standalone invocation.
 - Run the final pass over every touched file before publishing, and keep every property it is tempted
   to delete.
-- Publish with `devbot-tools pr-open --type review-improvement --body-file <body> --cwd <worktree>`:
+- Publish with `devbot-tools gh-pr-open --type review-improvement --body-file <body> --cwd <worktree>`:
   the tool owns the push, the creation and the append; never push, create or title by hand.
 - Title the pull request `chore(improve-reviews): improve review skill`, and append to that open
   standing pull request instead of opening a second.

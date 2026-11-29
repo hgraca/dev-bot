@@ -104,12 +104,12 @@ setup() {
 }
 
 @test "the publish step names the typed call and the checkout it acts on" {
-  printf '%s\n' "$PUBLISH" | grep -qF 'pr-open --type review-improvement'
+  printf '%s\n' "$PUBLISH" | grep -qF 'gh-pr-open --type review-improvement'
   printf '%s\n' "$PUBLISH" | grep -qF -- '--cwd'
 }
 
 @test "MUST publishes through the typed call, never by hand" {
   local must
   must="$(awk '/^## MUST$/{on=1;next} on&&/^## /{exit} on' "$SKILL" | tr '\n' ' ' | tr -s ' ')"
-  printf '%s\n' "$must" | grep -qF 'pr-open --type review-improvement'
+  printf '%s\n' "$must" | grep -qF 'gh-pr-open --type review-improvement'
 }
