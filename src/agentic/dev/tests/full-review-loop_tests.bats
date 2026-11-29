@@ -2,7 +2,7 @@
 # =============================================================================
 # src/agentic/dev/tests/full-review-loop_tests.bats
 # Guards the full-review-loop command: local loop, pull request, host review,
-# squash, then the force-push handover — GitHub Copilot named as the shipped
+# squash, then the publish — GitHub Copilot named as the shipped
 # example, not a requirement, because the git host may be another one.
 #
 # Two rules keep these assertions honest:
@@ -115,7 +115,7 @@ table_cell() {
   squash_line="$(grep -n '\*\*Squash\*\*' "$COMMAND" | cut -d: -f1 | head -1)"
   request_line="$(grep -n '\*\*Pull request\*\*' "$COMMAND" | cut -d: -f1 | head -1)"
   remote_line="$(grep -n 'Remote loop' "$COMMAND" | cut -d: -f1 | head -1)"
-  handback_line="$(grep -n 'Stop at the force-push' "$COMMAND" | cut -d: -f1 | head -1)"
+  handback_line="$(grep -n '\*\*Publish\*\*' "$COMMAND" | cut -d: -f1 | head -1)"
 
   [ -n "$local_line" ] && [ -n "$squash_line" ] && [ -n "$request_line" ]
   [ -n "$remote_line" ] && [ -n "$handback_line" ]
@@ -125,15 +125,17 @@ table_cell() {
   [ "$remote_line" -lt "$handback_line" ]
 }
 
-@test "step 7 ends with the force-push handover and the command never merges" {
+@test "step 7 publishes the squash and the command never merges" {
+  # The tool is the route when the project allows it; the lease and the command
+  # are the fallback. Either way the effort level cannot be set from the CLI, so
+  # the hand-back carries it.
   run grep -q -- '--force-with-lease' "$STEP7"
   assert_success
-  run grep -Eq 'user force-pushes|force-push(es)? and merges|user pushes' "$STEP7"
-  assert_success
-  # The effort level cannot be set from the CLI, so the hand-over carries it.
-  run grep -Eqi 'effort' "$STEP7"
+  run grep -q 'git-force-push' "$STEP7"
   assert_success
   run grep -Eq 'Do not merge|never merge' "$MUST"
+  assert_success
+  run grep -Eqi 'effort' "$STEP7"
   assert_success
 }
 
@@ -229,7 +231,7 @@ table_cell() {
 
 @test "step 4 stops at the URL and starts no Copilot loop" {
   # gh-create-pr's step 8 has two answers: request-and-run-now, or stop at the
-  # URL. Only the second keeps the squash and the handover in this command.
+  # URL. Only the second keeps the squash and the publish in this command.
   run grep -Eqi 'URL' "$STEP4"
   assert_success
   run grep -q 'step 5' "$STEP4"

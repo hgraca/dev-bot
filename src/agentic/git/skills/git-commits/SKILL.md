@@ -115,9 +115,11 @@ protects.
 
 Creating a fixup commit is **not** rewriting — it only adds a commit, so it is safe on a pushed
 feature branch and needs no approval, including a branch with an open pull request. The rewrite is
-the squash that folds it in; on a pull-request branch that squash is the expected pre-merge step, and
-the human publishes it with `git push --force-with-lease` — the guards module blocks force-pushes for
-the agent (see `devbot:git-fixup-commits`).
+the squash that folds it in; on a pull-request branch that squash is the expected pre-merge step,
+published with `git push --force-with-lease`. The agent never types that push: the guards block it
+and continue to. It goes through the `git-force-push` tool, which needs
+`workspace.allow_force_push: true` and refuses the default branch; with the switch off, the human runs
+the command (see `devbot:git-fixup-commits`).
 
 ## Committing from a worktree (MUST)
 

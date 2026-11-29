@@ -96,7 +96,7 @@ setup() {
     'devbot:git-atomic-commits' \
     "the session's code reviewer" \
     'devbot:gh-create-pr' \
-    'you never merge it'; do
+    'never merge it'; do
     run grep -qF "$needle" "$FLAT"
     assert_success
   done

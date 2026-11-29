@@ -317,6 +317,7 @@ request: it is overdue for review, and another append only grows it.
 ## MUST NOT
 
 - Merge a pull request, force-push, push the default branch, or open a second standing pull request.
+  The memory branch is only ever appended to, so the `git-force-push` tool has no place in this flow.
 - Commit through a symlink, or treat a global note as project-vault content.
 - Stage the whole vault, work folders, `thinking/`, or any file the capture did not write.
 - Write memory notes: the capture is the only writer, and this skill runs after it.

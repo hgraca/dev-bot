@@ -49,7 +49,7 @@ against the commit it corrects, and the squash that follows is the same squash e
 
 Creating a fixup is always safe, including on a pushed branch and on one whose pull request is open;
 only the later squash rewrites anything. The mechanics — the exact target, the autosquash, and the
-force-push handoff — are `devbot:git-fixup-commits`'s.
+gated publish — are `devbot:git-fixup-commits`'s.
 
 Choose the type by the _user-visible effect_, not the size of the diff. A one-character change that fixes wrong behaviour is `fix`; a 500-line reorganization that changes nothing observable is `refactor`.
 

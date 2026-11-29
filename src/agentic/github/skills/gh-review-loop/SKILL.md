@@ -229,6 +229,7 @@ gh pr view <pr> --repo <owner>/<repo> --json mergeable,mergeStateStatus
 ### Finish
 
 Once [Gate](#gate) is green, `devbot:review-loop`'s Finish applies: squash the fixups into their
-targets (`devbot:git-fixup-commits`, step 7 owns the lease and the exact command) and hand the user
-the force-push. GitHub-specific: the squash rewrites commits without changing the tree, so the push
-re-runs the checks green. Never merge.
+targets (`devbot:git-fixup-commits`, step 7 owns the lease and the publish) and publish with the
+`git-force-push` tool when the project sets `workspace.allow_force_push`, otherwise hand the user the
+exact `--force-with-lease` command. GitHub-specific: the squash rewrites commits without changing the
+tree, so the push re-runs the checks green. Never merge.

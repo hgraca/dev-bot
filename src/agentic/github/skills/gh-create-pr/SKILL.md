@@ -234,8 +234,9 @@ should run at that level. Iterating on the review is not this skill's job; the l
 
 - Except the finish-flow publishers and the unattended drivers above, do not open a pull request
   without showing the plan and getting explicit approval.
-- Do not force-push — the guards module blocks it. The pre-merge squash is published by the human
-  with `--force-with-lease` (see `devbot:git-fixup-commits`).
+- Do not force-push by hand — the guards module blocks it, permanently. The pre-merge squash is
+  published through the `git-force-push` tool when the project sets `workspace.allow_force_push`,
+  otherwise by the human with `--force-with-lease` (see `devbot:git-fixup-commits`).
 - Do not compose the title or body from the branch name alone — read the commits and the diff.
 - Do not pass `--reviewer` to `gh pr create` — a rejected reviewer aborts creation.
 - Do not pass `--assignee` to `gh pr create` — a host that validates the login first aborts the

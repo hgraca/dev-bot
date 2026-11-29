@@ -92,11 +92,14 @@ approval first. Then the branch's state decides the rest:
 
 - **Pre-push** — the branch has never been pushed, so the squash is local history: nothing to
   force-push. Hand it back for the pull request (`devbot:gh-create-pr`).
-- **Post-push** — an open pull request means the squash rewrites published history: hand the user
-  the exact `git -C <owner> push --force-with-lease=<branch>:<expected-sha> origin
-<new-head>:<branch>` command. `<owner>` is the owning project (`devbot tool project-for-path
-<file>`), and `devbot:git-fixup-commits` owns the lease value. The guards module blocks the
-  agent's force-push; the human publishes it. A squash rewrites commits without changing the tree,
-  so the checks stay green.
+- **Post-push** — an open pull request means the squash rewrites published history. Publish it with
+  the `git-force-push` tool when the owning project sets `workspace.allow_force_push: true`
+  (`devbot tool git-force-push --cwd <worktree> --branch <branch> --expect <expected-sha>`);
+  otherwise hand the user the exact
+  `git -C <owner> push --force-with-lease=<branch>:<expected-sha> origin <new-head>:<branch>`
+  command. `<owner>` is the owning project (`devbot tool project-for-path <file>`), and
+  `devbot:git-fixup-commits` owns the lease value. The guards block a hand-typed force-push either
+  way; the tool is the only route the agent has, and the human publishes it when the switch is off.
+  A squash rewrites commits without changing the tree, so the checks stay green.
 
-Never merge. Never force-push.
+Never merge. Never type a force-push — the tool or the human publishes it.

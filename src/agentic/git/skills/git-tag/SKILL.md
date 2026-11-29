@@ -163,8 +163,15 @@ expected="$(git rev-parse origin/<source-branch>)"
 [ "$(git rev-parse HEAD)" = "$expected" ] \
   || { echo "ERROR: local <source-branch> does not match origin — reconcile before rewriting"; exit 1; }
 # ... run the PR-stage squash ...
-# hand this to the human:
-git push --force-with-lease=<source-branch>:$expected origin "$(git rev-parse HEAD):<source-branch>"
+# Publish the rewrite. The switch decides the route, so the fallback is
+# executable rather than a comment nobody runs.
+if [ "$(devbot tool project-for-path <checkout> --key allow-force-push)" = "true" ]; then
+  devbot tool git-force-push --cwd <checkout> --branch <source-branch> --expect "$expected"
+else
+  echo "hand this to the human:"
+  echo "git push --force-with-lease=<source-branch>:$expected origin \"$(git rev-parse HEAD):<source-branch>\""
+  exit 0                        # nothing landed; the release waits for them
+fi
 # Verify the handoff landed, then only once that push has landed:
 git fetch origin <source-branch>
 [ "$(git rev-parse origin/<source-branch>)" = "$(git rev-parse HEAD)" ] \

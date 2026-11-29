@@ -121,11 +121,11 @@ setup() {
     "$FIXUP" "$COMMITS" "$WORKTREES" "$CREATE_PR" "$CREATE_PR_CMD"
 }
 
-@test "the squash approval shows the push command and leaves it to the human" {
+@test "the squash approval says how the rewritten branch will be published" {
   workflow="$(section "$FIXUP" 'Workflow')"
   step5="$(printf '%s\n' "$workflow" | awk '/^### 5\./,/^### 6\./')"
-  printf '%s\n' "$step5" | grep -qi 'leased push command'
-  printf '%s\n' "$step5" | grep -qi "human's to run"
+  printf '%s\n' "$step5" | grep -qi 'git-force-push'
+  printf '%s\n' "$step5" | grep -qi 'leased command'
 }
 
 @test "the lease is captured before the rewrite and never refreshed after" {
@@ -158,12 +158,13 @@ setup() {
   printf '%s\n' "$step7" | grep -q 'git push -u origin <branch>'
 }
 
-@test "the worktree finish squashes non-interactively, then prepares the push" {
+@test "the worktree finish squashes non-interactively, then publishes through the tool" {
   block="$(subsection "$WORKTREES" 'Squash fixups before merge')"
   printf '%s\n' "$block" | grep -q 'GIT_SEQUENCE_EDITOR=:'
   printf '%s\n' "$block" | grep -q 'origin/<default>'
-  printf '%s\n' "$block" | grep -q 'force-with-lease=<branch>:<expected-sha>'
-  printf '%s\n' "$block" | grep -qi 'hand this to the human'
+  # The publish goes through the gated tool, leased to the captured head.
+  printf '%s\n' "$block" | grep -q 'devbot tool git-force-push'
+  printf '%s\n' "$block" | grep -q -- '--expect "$expected_sha"'
   # Refresh, then capture the lease, then rebase — in that order.
   fetch="$(line_no "$block" 'git -C <worktree> fetch --all --prune')"
   lease="$(line_no "$block" 'expected_sha=')"
@@ -278,10 +279,12 @@ setup() {
   ! printf '%s\n' "$bases" | grep -qE 'autosquash (main|master|<default>)( |$)'
 }
 
-@test "the agent hands the force-push to the human because the guard blocks it" {
+@test "the publish goes through the gated tool, with the human as the fallback" {
   workflow="$(section "$FIXUP" 'Workflow')"
   step7="$(printf '%s\n' "$workflow" | awk '/^### 7\./,/^### 8\./')"
-  printf '%s\n' "$step7" | grep -qi 'do not force-push'
+  # The tool is the agent's only route; the shell guard stays absolute.
+  printf '%s\n' "$step7" | grep -q 'git-force-push'
+  printf '%s\n' "$step7" | grep -qi 'never types one into a shell'
   printf '%s\n' "$step7" | grep -qi 'human'
   grep -qi 'guards module blocks' "$SOFTWARE_DEV_FLAT"
 }
@@ -294,12 +297,15 @@ setup() {
   grep -qi 'squash' "$TAG_FLAT"
 }
 
-@test "the commit protocol hands the pre-merge push to the human" {
+@test "the commit protocol keeps the pre-merge publish gated" {
   grep -qi 'never push' "$SOFTWARE_DEV_FLAT"
   grep -qi 'guards module blocks' "$SOFTWARE_DEV_FLAT"
   grep -qi 'pre-merge squash' "$SOFTWARE_DEV_FLAT"
   grep -qi 'pre-merge squash' "$DEV_AGENT"
   grep -qi 'force-with-lease' "$DEV_AGENT"
+  # The tool is the only route; the switch decides whether the agent may take it.
+  grep -qi 'git-force-push' "$SOFTWARE_DEV_FLAT"
+  grep -qi 'allow_force_push' "$DEV_AGENT"
 }
 
 @test "git-atomic-commits routes a correction on this branch to a fixup" {
@@ -328,9 +334,9 @@ setup() {
   ! printf '%s\n' "$finish" | grep -qE '(PR|pull request) ?#[0-9]+'
 }
 
-@test "the squash hand-over names the pull request by its URL" {
+@test "the squash publish names the pull request by its URL" {
   local step
-  step="$(subsection "$FIXUP" '7. Hand the publish to the human' | tr '\n' ' ' | tr -s ' ')"
+  step="$(subsection "$FIXUP" '7. Publish the squash' | tr '\n' ' ' | tr -s ' ')"
   [ -n "$step" ]
   printf '%s\n' "$step" | grep -qF "the pull request's URL"
   ! printf '%s\n' "$step" | grep -qF "the PR's"
@@ -381,12 +387,13 @@ setup() {
   grep -qi 'commit-memories' "$FIXUP_FLAT"
 }
 
-@test "the hand-off keys the lease on the short branch, not a qualified ref" {
+@test "no publish path keys the lease on a qualified ref" {
   block="$(subsection "$WORKTREES" 'Squash fixups before merge')"
   step7="$(section "$FIXUP" 'Workflow')"
   # A fully-qualified key can leave the push unforced (non-fast-forward).
   ! printf '%s\n' "$block" | grep -q 'force-with-lease=refs/heads/'
   ! printf '%s\n' "$step7" | grep -q 'force-with-lease=refs/heads/'
-  printf '%s\n' "$block" | grep -q 'origin "$head_sha:<branch>"'
+  # The tool receives the captured head, which it keys on the short branch name.
+  printf '%s\n' "$block" | grep -q -- '--expect "$expected_sha"'
   grep -qF 'force-with-lease=<branch>:<expected-sha>' "$FIXUP"
 }

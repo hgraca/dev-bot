@@ -51,7 +51,9 @@ condition below.
    `devbot:gh-review-loop`, through `devbot:review-loop`, owns the request/wait/read cycle, the
    resolve protocol and the required-check gate, and the automatic run in step 4 entered it. See it through until a review
    introduces no new findings and the required checks are green, then stop one step before the merge:
-   squash the fixups and hand the human the exact `git push --force-with-lease` command.
+   squash the fixups and publish through the `git-force-push` tool when the project sets
+   `workspace.allow_force_push`, otherwise hand the human the exact `git push --force-with-lease`
+   command.
 
 **The hand-off names what is still open.** Alongside the pull request and the push command, report
 what the last reports still named that would have warranted another round — the `FAIL` rows verified

@@ -235,27 +235,36 @@ if [ -n "$after" ]; then
   [ "$(git -C <worktree> rev-list --count HEAD..origin/<branch>)" -eq 0 ] \
     || { echo "origin/<branch> is ahead — reconcile before squashing"; exit 1; }
 fi
-expected_sha="$after"                            # the lease the handoff uses
+expected_sha="$after"                            # the lease the publish uses
 GIT_SEQUENCE_EDITOR=: git -C <worktree> rebase -i --autosquash origin/<default>
-# hand this to the human — the agent cannot force-push
-head_sha="$(git -C <worktree> rev-parse HEAD)"
-git -C <worktree> push --force-with-lease=<branch>:<expected-sha> origin "$head_sha:<branch>"
+if [ -n "$expected_sha" ]; then
+  # Publish it through the gated tool — the agent never types a force-push.
+  devbot tool git-force-push --cwd <worktree> --branch <branch> --expect "$expected_sha"
+else
+  # Never pushed: nothing to lease, and a first push needs no force.
+  devbot tool worktree push <branch> "${project[@]}"
+fi
 ```
 
 The lease key is the **short** branch name, identical to the refspec destination; a fully-qualified
 `refs/heads/<branch>` key can end up not associated with the pushed ref, and git then runs the push
-unforced — the human sees a plain `non-fast-forward` rejection instead of the rewrite landing. Pass
+unforced — the agent sees a plain `non-fast-forward` rejection instead of the rewrite landing. Pass
 the new head as a sha so the refspec cannot resolve to a different local ref either.
 
-On a branch that has never been pushed there is no lease: the human publishes it with an ordinary
-`git -C <worktree> push -u origin <branch>` after the squash. A checkout behind `origin/<branch>`
-stops before the lease is captured — another checkout pushed commits this one never incorporated.
+On a branch that has never been pushed there is no lease: publish it deliberately with an ordinary
+push after the squash — `worktree.sh push <branch>` (it sets upstream) or `git -C <worktree> push -u
+origin <branch>` — no force involved.
+
+A checkout behind `origin/<branch>` stops before the lease is captured — another checkout pushed
+commits this one never incorporated.
 
 Base on **`origin/<default>`, never the local default**: local may hold stranded commits, and
 rebasing onto it would make them ancestors and publish them. `GIT_SEQUENCE_EDITOR=:` applies the plan
 you showed non-interactively; agents have no editor to drive it. Do **not** fetch `<branch>` before
 the push — that would adopt a colleague's new tip as the lease and overwrite it; fetch only
-`<default>`. The agent prepares the push and hands it over — the guards module denies force-push. See
+`<default>`. The tool refuses unless the project sets `workspace.allow_force_push: true` and always
+refuses the default branch; with the switch off, hand the human
+`git -C <worktree> push --force-with-lease=<branch>:<expected-sha> origin <head>:<branch>`. See
 steps 5–7 of `devbot:git-fixup-commits`.
 
 **Keep the worktree while the pull request is open.** Review feedback is fixed in it, on the same

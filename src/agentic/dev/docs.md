@@ -17,7 +17,8 @@ The generic craft rules every dev-bot task leans on — independent of language 
   answer rule and the finish. Driven by `@reviewer` locally, or by a pull-request reviewer through
   its adapter.
 - **`full-review-loop`** (command) — runs it twice unattended: local review, pull request (assigned to
-  `@me`), host review, squash — then stops at the force-push, which the user runs before merging.
+  `@me`), host review, squash — then publishes the squash, through the `git-force-push` tool when the
+  project allows it, before the user merges.
 - **`makefile`** — running project commands through `make`.
 - **`shell-strategy`** — choosing between a quick shell call and a long-running channel.
 

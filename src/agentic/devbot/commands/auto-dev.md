@@ -76,5 +76,6 @@ Task: $ARGUMENTS
 The loop is `devbot:review-loop` with `devbot:gh-review-loop` as the Copilot adapter: load both and
 run until a round introduces no new findings and the pull request's required checks are green and it
 is mergeable. The adapter carries the request/verify mechanics, the wait and the CI gate; the loop
-carries convergence, the fixup discipline and the finish. Finish where it says — squash the fixups
-and hand the user the force-push command. Never merge.
+carries convergence, the fixup discipline and the finish. Finish where it says — squash the fixups and
+publish them: with the `git-force-push` tool when the project sets `workspace.allow_force_push`,
+otherwise hand the user the force-push command. Never merge.

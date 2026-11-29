@@ -75,8 +75,10 @@ request; nothing is merged.
    every required check is green with the pull request mergeable. `devbot:review-loop` carries the
    loop's mechanics — convergence, the fixup discipline, the answer rule and the finish;
    `devbot:gh-review-loop` adds Copilot's request, wait, review effort and CI gate.
-7. **Hand back** — stop and report the pull request and its URL (`devbot:gh-create-pr`). The reviewer
-   squashes the fixups and merges; you never merge it.
+7. **Hand back** — stop and report the pull request and its URL (`devbot:gh-create-pr`). Publishing the
+   pre-merge squash needs a force-push: use the `git-force-push` tool when the project sets
+   `workspace.allow_force_push` to `true`, otherwise hand the user the exact command. You never merge
+   it.
 
 ### Trunk workflow
 
@@ -231,9 +233,10 @@ else. This section does not restate them, so following it alone is not following
 
 Commit after every completed, verifiable unit of work. Never push the default branch; push a task
 branch only where the selected workflow directs (see [Workflows](#workflows)), and the human decides
-when — the guards module blocks force-pushes for the agent. After a pre-merge squash of a
-pull-request branch, hand the human the exact `git push --force-with-lease` command to run (see
-`devbot:git-fixup-commits`).
+when — the guards module blocks a hand-typed force-push for the agent. After a pre-merge squash of a
+pull-request branch the rewrite needs a force-push: use the `git-force-push` tool when the project
+sets `workspace.allow_force_push` to `true`, and otherwise hand the human the exact
+`git push --force-with-lease` command to run (see `devbot:git-fixup-commits`).
 
 Before committing, run the following **in parallel**; all of them must pass before the commit is made:
 

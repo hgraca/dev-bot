@@ -81,7 +81,8 @@ If no branch is given, use the current branch.
 - Do not create the PR before the user approves the plan.
 - Do not create the PR while a local review has neither been made nor offered, or while fixups are
   still unsquashed.
-- Do not force-push — it is blocked, and the pre-merge squash is published by the human
+- Do not force-push by hand — it is blocked. The pre-merge squash is published through the
+  `git-force-push` tool when the project sets `workspace.allow_force_push`, otherwise by the human
   (`devbot:git-fixup-commits`).
 - Do not pass `--reviewer` to `gh pr create` — a rejected reviewer aborts creation.
 - Do not use `gh pr edit --add-reviewer @copilot` — it registers nobody; use the GraphQL mutation.

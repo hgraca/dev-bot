@@ -108,9 +108,9 @@ GIT_SEQUENCE_EDITOR='grep -v "^#" "$1"; false' \
 
 That prints the `pick`/`fixup` lines showing precisely which commit folds into which, exits non-zero, and leaves history unchanged. There is no `git rebase --dry-run`; this is the substitute. (Using bare `cat` here hangs — it reads stdin — so keep the `"$1"`.)
 
-State the base, how many commits are affected, which fixups fold into which targets, and whether any of them have been pushed. When the branch is published, include the exact leased push command from step 7. Then wait for a yes.
+State the base, how many commits are affected, which fixups fold into which targets, and whether any of them have been pushed. When the branch is published, say how the push will be published — the `git-force-push` tool when the project allows it, otherwise the exact leased command from step 7. Then wait for a yes.
 
-That yes covers the squash only. The push is the human's to run — see step 7.
+That yes covers the squash. The publish follows step 7: the tool when `workspace.allow_force_push` is on, the human's command otherwise.
 
 ### 6. Apply the squash
 
@@ -120,28 +120,45 @@ GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/<default>
 
 `GIT_SEQUENCE_EDITOR=:` replaces the todo-list editor with a no-op (`:` is a shell builtin that succeeds silently), accepting the pre-arranged list without opening an editor. This is safe _only because_ the plan was reviewed in step 5 — never combine it with an unreviewed rebase.
 
-### 7. Hand the publish to the human
+### 7. Publish the squash
 
-Do not force-push. The guards module denies every force-push form, including `--force-with-lease`, on
-every shell channel — it is deny-only by design, and the publish stays the human's decision.
-
-Hand over the command with the sha captured in step 5:
+The push is a force-push, and the agent never types one into a shell — the guards deny the force-push
+forms they know, `--force-with-lease` and `+<refspec>` among them, on every shell channel, and
+continue to. There are two ways to publish, and the project's switch picks the first one:
 
 ```bash
-git push --force-with-lease=<branch>:<expected-sha> origin <new-head>:<branch>
+devbot tool project-for-path <file> --key allow-force-push    # true → the tool, false → the human
 ```
 
-`--force-with-lease=<branch>:<expected-sha>` refuses the push unless the remote branch still points
-at `<expected-sha>`. The key must be the **short** branch name, identical to the refspec
-destination: a fully-qualified `refs/heads/<branch>` key can end up not associated with the pushed
-ref, and git then runs the push unforced — reported as a plain `non-fast-forward` rejection. The
-bare form compares against the local remote-tracking ref instead, so fetching `<branch>` first would
-adopt a colleague's new tip as the expected value and overwrite it silently — never fetch `<branch>`
-between capturing the sha and the push, and never use bare `--force`. Tell the
-human the new head and the pull request's URL; its checks re-run when they push.
+- **The project sets `workspace.allow_force_push: true`** — run the `git-force-push` tool of the
+  `git` module (MCP: `git-force-push`; CLI: `devbot tool git-force-push`), passing the sha captured
+  in step 5 as the lease. The lease is required: the tool refuses to push without it, because a
+  lease compared against the local remote-tracking ref is a plain `--force` once anyone has fetched
+  the branch.
 
-A branch that has never been pushed has no `origin/<branch>` and no lease to capture: the human
-publishes it after the squash with an ordinary `git push -u origin <branch>`.
+  ```bash
+  # The tool refuses the default branch and needs the config switch; it never runs a bare --force.
+  devbot tool git-force-push --cwd <worktree> --branch <branch> --expect <expected-sha>
+  ```
+
+- **Otherwise** — hand the human the command, as the publish is their decision:
+
+  ```bash
+  git push --force-with-lease=<branch>:<expected-sha> origin <new-head>:<branch>
+  ```
+
+Either form leases the push: `--force-with-lease=<branch>:<expected-sha>` refuses it unless the remote
+branch still points at `<expected-sha>`. The key must be the **short** branch name, identical to the
+refspec destination: a fully-qualified `refs/heads/<branch>` key can end up not associated with the
+pushed ref, and git then runs the push unforced — reported as a plain `non-fast-forward` rejection.
+The bare form compares against the local remote-tracking ref instead, so fetching `<branch>` first
+would adopt a colleague's new tip as the expected value and overwrite it silently — never fetch
+`<branch>` between capturing the sha and the push, and never use bare `--force`. Tell the
+human the new head and the pull request's URL; its checks re-run when it lands.
+
+A branch that has never been pushed has no `origin/<branch>` and no lease to capture: publishing it
+after the squash needs no force at all — the `worktree` tool's `push` does it with `-u`, or the human
+runs an ordinary `git push -u origin <branch>`.
 
 ### 8. Never rewrite shared history outside this flow
 
@@ -169,7 +186,7 @@ Just before merge:
 
    `<vault-path>` is `<devbot_dir>/memory` — or plain `memory/` when `<devbot_dir>` is `.`. Vault commits are ordinary commits, so the subject check cannot see them. Anything listed publishes with the branch — confirm the human wants that before merging.
 
-4. **Publish** — hand `git push --force-with-lease=<branch>:<expected-sha> origin <new-head>:<branch>` to the human (step 7).
+4. **Publish** — through the `git-force-push` tool when the project sets `workspace.allow_force_push`, otherwise hand `git push --force-with-lease=<branch>:<expected-sha> origin <new-head>:<branch>` to the human (step 7).
 
 Do not merge the pull request while fixup subjects are still on the branch.
 
