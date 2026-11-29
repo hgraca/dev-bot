@@ -137,6 +137,9 @@ PY
   grep -qF "mcp-runtime" "$exclude"
   # Session locks the plugins create on demand.
   grep -qF "locks" "$exclude"
+  # The record of what dev-bot wrote into opencode.jsonc, rewritten on every
+  # init: it is dev-bot's state, not project state to commit.
+  grep -qF ".opencode/.devbot-managed-mcps" "$exclude"
 
   # ── Verify .opencode directory created by opencode init ────────────────
   [ -d "$test_project/.opencode" ]

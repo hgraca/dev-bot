@@ -204,6 +204,9 @@ _ensure_gitignore() {
     # Canonical runtime MCP manifests (and their ownership record): generated on
     # every init from what the modules report, so never project state to commit.
     "${devbot_dir}/mcp-runtime"
+    # The record of what dev-bot wrote into the harness config, rewritten on
+    # every init. The directory comes from the selected harness, never a literal.
+    "$(_devbot_harness_dir "${project_dir}")/.devbot-managed-mcps"
     # Session locks (mcp-sync). Created on demand by the plugins, never removed.
     "${devbot_dir}/locks"
   )

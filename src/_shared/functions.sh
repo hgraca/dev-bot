@@ -4395,6 +4395,93 @@ _devbot_prune_runtime_mcp() {
   done
 }
 
+# ── The MCP ownership record ──────────────────────────────────────────────────
+# Only proof of what dev-bot wrote into the config:
+# a name proves nothing — a project may reuse one.
+_DEV_BOT_MANAGED_MCPS_FILE=".devbot-managed-mcps"
+
+_devbot_managed_mcps_path() {
+  printf '%s/.opencode/%s' "${1%/}" "${_DEV_BOT_MANAGED_MCPS_FILE}"
+}
+
+# <project_dir> <kind> <name> — `mcp` and `plugin` are separate namespaces.
+_devbot_record_managed_entry() {
+  local path entry
+  path="$(_devbot_managed_mcps_path "$1")"
+  entry="$2:$3"
+  if [[ -f "${path}" ]] && grep -qxF "${entry}" "${path}" 2>/dev/null; then
+    return 0
+  fi
+  mkdir -p "${path%/*}"
+  printf '%s\n' "${entry}" >>"${path}"
+}
+
+_devbot_managed_entry_is_recorded() {
+  local path
+  path="$(_devbot_managed_mcps_path "$1")"
+  [[ -f "${path}" ]] || return 1
+  grep -qxF "${2}:${3}" "${path}" 2>/dev/null
+}
+
+# The names the record holds for one kind, one per line.
+_devbot_managed_entry_names() {
+  local path
+  path="$(_devbot_managed_mcps_path "$1")"
+  [[ -f "${path}" ]] || return 0
+  sed -n "s/^${2}://p" "${path}" 2>/dev/null || true
+}
+
+_devbot_forget_managed_entry() {
+  local path rc=0
+  path="$(_devbot_managed_mcps_path "$1")"
+  [[ -f "${path}" ]] || return 0
+  # temp + rename, so an interrupted write cannot truncate the record.
+  grep -vxF "${2}:${3}" "${path}" >"${path}.tmp" 2>/dev/null || rc=$?
+  # A redirection that never opened leaves no temp file; a read error exits 2.
+  # Neither may be mistaken for "every line matched", which is exit 1.
+  if [[ ! -e "${path}.tmp" || "${rc}" -gt 1 ]]; then
+    _warn "could not rewrite the MCP ownership record at ${path} — left as it is"
+    rm -f "${path}.tmp"
+    return 1
+  fi
+  if [[ -s "${path}.tmp" ]]; then
+    mv "${path}.tmp" "${path}"
+  else
+    rm -f "${path}" "${path}.tmp"
+  fi
+}
+
+# A declared entry the config no longer holds: drop a record that outlived it,
+# so a project entry created later under that name is not claimed by it.
+_devbot_forget_stale_managed_entry() {
+  _devbot_managed_entry_is_recorded "$1" "$2" "$3" || return 0
+  _devbot_forget_managed_entry "$1" "$2" "$3"
+}
+
+# Nothing recorded means nothing proved: the entry stays, with a notice.
+# Usage: _devbot_prune_managed_entry <project> <kind> <label> <module> <name> <remove-fn>
+_devbot_prune_managed_entry() {
+  local project_dir="$1" kind="$2" label="$3" module="$4" name="$5" remove_fn="$6"
+  local noun="MCP"
+  [[ "${kind}" == "plugin" ]] && noun="plugin"
+
+  if ! _devbot_managed_entry_is_recorded "${project_dir}" "${kind}" "${name}"; then
+    _notice "${module}: left ${noun} '${name}' in ${label} in place — dev-bot did not register it"
+    return 0
+  fi
+  if ! "${remove_fn}" "${name}"; then
+    _warn "${module}: ${noun} '${name}' still present in ${label} — removal failed"
+    return 1
+  fi
+  # A record left naming an entry that is gone would claim a project entry
+  # created later under the same name, so an unrewritten record fails the prune.
+  if ! _devbot_forget_managed_entry "${project_dir}" "${kind}" "${name}"; then
+    _warn "${module}: removed ${noun} '${name}' but the record still names it — fix the record by hand"
+    return 1
+  fi
+  _ok "${module}: removed ${noun} '${name}' (module disabled)"
+}
+
 # Apply every published group for the project's selected harness. Writes the
 # harness's own per-server manifest, retires those whose canonical source is
 # gone, and (opencode) drops the config key left behind by a retired group —
