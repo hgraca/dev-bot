@@ -218,6 +218,69 @@ teardown() {
   assert_failure
 }
 
+@test "audit spec: exercises the codebase-index facade, not just its wiring" {
+  # A code engine that is configured, enabled and reachable but answering
+  # nothing looks identical to a healthy one, so the audit must round-trip the
+  # facade's own verbs rather than inspect the MCP palette (ARC-1124).
+  local spec="${REPO_ROOT}/src/tools/devbot-cli/commands/audit.md"
+  local probe="${BATS_TEST_TMPDIR}/probe.md"
+
+  # Scoped to the probe itself: a file-wide grep stays green when the rules move
+  # out of §4 or are gutted in place (ARC-1124 review, finding 4).
+  sed -n '/^- \*\*Codebase index/,/^## /p' "$spec" >"$probe"
+  [ -s "$probe" ]
+
+  local verb
+  for verb in report-codebase-status search-codebase read-codebase-symbol; do
+    run grep -qF -- "$verb" "$probe"
+    assert_success
+  done
+  # reindex-codebase is the single retry before a cold index becomes a FAIL.
+  run grep -qF -- 'reindex-codebase' "$probe"
+  assert_success
+  # The audit never controls its cwd, and a polyrepo must hit the owning project.
+  run grep -qF -- '--project' "$probe"
+  assert_success
+  # Engine-agnostic by construction: the provider is read, never named as the
+  # thing to call.
+  run grep -qF -- 'codebase_index_provider' "$probe"
+  assert_success
+
+  # The clauses the probe exists for, not just the verb names: a rewording that
+  # drops one of them turns the probe back into a palette check.
+  local clause
+  for clause in \
+    'indexed and non-empty' \
+    'node or chunk count above zero' \
+    'naming a file under the audited project' \
+    "the symbol's source body" \
+    'retry once before FAILing' \
+    'codebase-index answered 0 results for' \
+    'status: "ready"' \
+    'root_path' \
+    'indexPath' \
+    'ERROR: gateway unreachable' \
+    'ERROR: the codebase engine failed'; do
+    run grep -qF -- "$clause" "$probe"
+    assert_success
+  done
+  # Neither engine's payload may crowd out the other's: both are named.
+  for clause in 'codebase-memory' 'opencodebase-index'; do
+    run grep -qF -- "$clause" "$probe"
+    assert_success
+  done
+  # Proof the extraction stops at §4 rather than running on into §5.
+  run grep -qF -- 'Vault cold-start protocol' "$probe"
+  assert_failure
+
+  # One verdict per case: a verb the engine cannot serve is N-A, but every verb
+  # this probe calls exists on both engines, so here it is a facade defect.
+  run grep -qF -- 'capability answer, recorded N-A' "$probe"
+  assert_success
+  run grep -qF -- 'is a facade defect: record it **FAIL**' "$probe"
+  assert_success
+}
+
 # ── run_dir_create / codebase_gateway_mount ──────────────────────────────────
 
 @test "run_dir_create: builds the run copy under \$DEV_BOT_TEST_RUN_ROOT" {
