@@ -15,4 +15,4 @@ No project configuration is required.
 
 ## See also
 
-- [Codebase Index](/modules/agentic/codebase-index) — semantic code search
+- [Codebase Index](/modules/agentic/opencodebase-index) — semantic code search

@@ -4,10 +4,10 @@
 # Tests for the e2e launchers' host-ollama gate.
 #
 # The launchers (test-oc.sh / test-cc.sh) previously required host ollama
-# unconditionally. Only the codebase-index engine embeds via the host ollama at
+# unconditionally. Only the opencodebase-index engine embeds via the host ollama at
 # :18434 — codebase-memory bundles its embeddings, mdctx is zero-ML, and qmd
 # uses its own llama.cpp models — so the gate must fire only when the installed
-# dev-bot's effective codebase_index_provider is codebase-index.
+# dev-bot's effective codebase_index_provider is opencodebase-index.
 #
 # The gate lives in tests/test-project/test-lib.sh and is invoked inside the
 # container by test-reinit.sh; here it runs against a minimal fake install root.
@@ -70,21 +70,21 @@ _set_provider() {
   assert_output --partial "host ollama not required"
 }
 
-@test "gate: codebase-index warns (does not abort) when host ollama is unreachable" {
-  # The self-contained fixture runs no host ollama; selecting codebase-index
+@test "gate: opencodebase-index warns (does not abort) when host ollama is unreachable" {
+  # The self-contained fixture runs no host ollama; selecting opencodebase-index
   # degrades the run rather than aborting it.
-  _set_provider codebase-index
+  _set_provider opencodebase-index
 
   export MOCK_CURL=fail
   run require_host_ollama_for_codebase_engine "${INSTALL_ROOT}"
 
   assert_success
   assert_output --partial "WARN"
-  assert_output --partial "codebase_index_provider=codebase-index"
+  assert_output --partial "codebase_index_provider=opencodebase-index"
 }
 
-@test "gate: codebase-index passes when host ollama is reachable" {
-  _set_provider codebase-index
+@test "gate: opencodebase-index passes when host ollama is reachable" {
+  _set_provider opencodebase-index
 
   export MOCK_CURL=ok
   run require_host_ollama_for_codebase_engine "${INSTALL_ROOT}"

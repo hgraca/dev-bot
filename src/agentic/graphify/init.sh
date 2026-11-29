@@ -205,9 +205,9 @@ _upsert_gitignore_section "$(_devbot_git_exclude_path "${PROJECT_DIR}")" \
   "graphify-out/"
 _log ".git/info/exclude updated with graphify patterns"
 
-# ── .gitignore section (shared, required by codebase-index watcher) ──────────
+# ── .gitignore section (shared, required by opencodebase-index watcher) ──────────
 # graphify-out/ MUST also be written to .gitignore, not only .git/info/exclude:
-# the codebase-index file watcher (chokidar) reads .gitignore to decide which
+# the opencodebase-index file watcher (chokidar) reads .gitignore to decide which
 # paths to skip watching, but never reads .git/info/exclude. Without this entry
 # it watches every AST cache file under graphify-out/cache/ast/ (~80K files),
 # exhausting inotify watches (ENOSPC: no space left on device).
@@ -215,7 +215,7 @@ _upsert_gitignore_section "${PROJECT_DIR}/.gitignore" \
   "# >>> DEVBOT - graphify" \
   "# <<< DEVBOT - graphify" \
   "# graphify-out/ must be in .gitignore (not only .git/info/exclude): the" \
-  "# codebase-index file watcher (chokidar) reads .gitignore to skip paths," \
+  "# opencodebase-index file watcher (chokidar) reads .gitignore to skip paths," \
   "# but never reads .git/info/exclude. Without this it watches all ~80K AST" \
   "# cache files under graphify-out/cache/ast/ and exhausts inotify watches" \
   "# (ENOSPC: no space left on device)." \

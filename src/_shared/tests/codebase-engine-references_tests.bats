@@ -3,12 +3,12 @@
 # src/_shared/tests/codebase-engine-references_tests.bats
 #
 # The codebase engine is chosen at runtime by `codebase_index_provider` — either
-# `codebase-index` (Ollama semantic index) or `codebase-memory` (tree-sitter
-# graph). The two engines share ONE skill slot, `devbot:codebase-index`, and each
+# `opencodebase-index` (Ollama semantic index) or `codebase-memory` (tree-sitter
+# graph). The two engines share ONE skill slot, `devbot:opencodebase-index`, and each
 # engine's own skill documents that engine's MCP tools. Instructions that name
 # one engine's tools are therefore wrong on half the flips.
 #
-# This bit, hard: `gather-context` told scout to "use the `codebase-index` MCP
+# This bit, hard: `gather-context` told scout to "use the `opencodebase-index` MCP
 # tools" while the default provider had already moved to `codebase-memory`, so
 # every scout run reached a semantic index with no embedding provider and
 # errored. The route must stay the shared slot; tool names belong in the engine
@@ -38,7 +38,7 @@ setup() {
   )
 }
 
-# MCP tool names belonging to exactly ONE engine — codebase-index (semantic
+# MCP tool names belonging to exactly ONE engine — opencodebase-index (semantic
 # index) or codebase-memory (graph). Matched in backticks so prose like "call
 # graph" or "search graph" cannot trip the scan.
 _ENGINE_TOOLS=(
@@ -48,18 +48,18 @@ _ENGINE_TOOLS=(
   query_graph detect_changes get_graph_schema
 )
 
-@test "gather-context, search-code and scout route to the shared devbot:codebase-index slot" {
+@test "gather-context, search-code and scout route to the shared devbot:opencodebase-index slot" {
   local missing="" rel
   for rel in "${SLOT_REFERENCING_FILES[@]}"; do
     if [[ ! -f "${PROJECT_ROOT}/${rel}" ]]; then
       missing+="${rel} (absent)\n"
       continue
     fi
-    grep -qF 'devbot:codebase-index' "${PROJECT_ROOT}/${rel}" || missing+="${rel}\n"
+    grep -qF 'devbot:opencodebase-index' "${PROJECT_ROOT}/${rel}" || missing+="${rel}\n"
   done
   if [[ -n "${missing}" ]]; then
     printf 'Not routing through the shared codebase slot:\n%b' "${missing}" >&2
-    fail "codebase-engine instructions must reference devbot:codebase-index"
+    fail "codebase-engine instructions must reference devbot:opencodebase-index"
   fi
 }
 

@@ -1,10 +1,10 @@
 ---
 title: "Codebase Index"
 description: "Semantic code search via Ollama embeddings."
-skills: ["codebase-index"]
+skills: ["opencodebase-index"]
 plugins: ["opencode-codebase-index"]
 mcps:
-  codebase-index: "Semantic code search, implementation lookup, call graph"
+  opencodebase-index: "Semantic code search, implementation lookup, call graph"
 ---
 
 Find code by describing what it does, not by guessing function names.

@@ -1,7 +1,7 @@
 ---
 title: "Codebase Memory"
 description: "Fast structural code intelligence via a persistent tree-sitter knowledge graph — no Ollama, no API key."
-skills: ["codebase-index"]
+skills: ["opencodebase-index"]
 hooks: ["codebase-memory-commit-refresh"]
 tools: ["index-project", "mcp-index"]
 mcps:
@@ -62,10 +62,10 @@ Confirm which one the container mounts before touching either — `docker inspec
 
 This module is one of two interchangeable codebase engines. Which one is active is set by `codebase_index_provider` in `.devbot.global.jsonc` (see [Configuration](/configuration)):
 
-| Provider          | Engine                                                  |
-| ----------------- | ------------------------------------------------------- |
-| `codebase-index`  | Ollama-based semantic index (`opencode-codebase-index`) |
-| `codebase-memory` | Tree-sitter knowledge graph (`codebase-memory-mcp`)     |
+| Provider             | Engine                                                  |
+| -------------------- | ------------------------------------------------------- |
+| `opencodebase-index` | Ollama-based semantic index (`opencode-codebase-index`) |
+| `codebase-memory`    | Tree-sitter knowledge graph (`codebase-memory-mcp`)     |
 
 The two are mutually exclusive — flip the key, run `devbot reinit`, and only the selected engine is wired.
 
@@ -76,7 +76,7 @@ No project configuration is required.
 ## See also
 
 - [Polyrepo sessions](/polyrepo-sessions) — how this module scopes itself to the owning project
-- [Codebase Index](/modules/agentic/codebase-index) — the sibling Ollama-based engine
+- [Codebase Index](/modules/agentic/opencodebase-index) — the sibling Ollama-based engine
 - [Graphify](/modules/agentic/graphify) — structural knowledge graph
 - [QMD](/modules/agentic/qmd) — knowledge vault search
 - [Configuration](/configuration) — `codebase_index_provider` key

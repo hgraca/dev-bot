@@ -1,10 +1,10 @@
-# GPU passthrough overlay for codebase-index. This module runs no container of
+# GPU passthrough overlay for opencodebase-index. This module runs no container of
 
 # its own — it needs ollama (for embeddings) — so its GPU overlay simply
 
 # `include:`s ollama's, mirroring how its docker-compose.yml includes ollama's
 
-# compose. That way a project using codebase-index gets GPU ollama even when the
+# compose. That way a project using opencodebase-index gets GPU ollama even when the
 
 # ollama module itself is disabled.
 
@@ -28,7 +28,7 @@
 
 # ollama's own overlay is then absent, and including it here is what gives the
 
-# ollama that codebase-index pulls in its GPU. When ollama's module IS enabled
+# ollama that opencodebase-index pulls in its GPU. When ollama's module IS enabled
 
 # its overlay is applied directly, and applying this one as well merges the same
 

@@ -36,15 +36,15 @@ _reader_value() {
   python3 "${SANDBOX_DIR}/src/_shared/read_jsonc.py" "${SANDBOX_DIR}/.devbot.global.jsonc" "$1"
 }
 
-@test "adds an absent key with the legacy value (codebase-index)" {
+@test "adds an absent key with the legacy value (opencodebase-index)" {
   _write_global_cfg '{ "gpu_enabled": true }'
 
-  run _devbot_ensure_global_default codebase_index_provider codebase-index
+  run _devbot_ensure_global_default codebase_index_provider opencodebase-index
   assert_success
 
   run _reader_value codebase_index_provider
   assert_success
-  assert_output "codebase-index"
+  assert_output "opencodebase-index"
 }
 
 @test "adds an absent key with the legacy value (qmd)" {
@@ -61,7 +61,7 @@ _reader_value() {
 @test "leaves an existing key untouched (any value)" {
   _write_global_cfg '{ "codebase_index_provider": "codebase-memory", "memory_search_provider": "mdctx" }'
 
-  run _devbot_ensure_global_default codebase_index_provider codebase-index
+  run _devbot_ensure_global_default codebase_index_provider opencodebase-index
   assert_success
   run _devbot_ensure_global_default memory_search_provider qmd
   assert_success
@@ -73,7 +73,7 @@ _reader_value() {
 }
 
 @test "no-op when the file is missing" {
-  run _devbot_ensure_global_default codebase_index_provider codebase-index
+  run _devbot_ensure_global_default codebase_index_provider opencodebase-index
   assert_failure
 }
 
@@ -86,7 +86,7 @@ _reader_value() {
 
   run _devbot_ensure_global_default memory_search_provider qmd
   assert_success
-  run _devbot_ensure_global_default codebase_index_provider codebase-index
+  run _devbot_ensure_global_default codebase_index_provider opencodebase-index
   assert_success
 
   # The comment + original keys survive, and both new keys resolve.
@@ -95,5 +95,5 @@ _reader_value() {
   run _reader_value memory_search_provider
   assert_output "qmd"
   run _reader_value codebase_index_provider
-  assert_output "codebase-index"
+  assert_output "opencodebase-index"
 }

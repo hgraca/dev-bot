@@ -7,10 +7,10 @@ description: "Use when finding code by meaning rather than keywords. Triggers on
 
 Semantic code search powered by Ollama embeddings (`nomic-embed-text`). Provides 5 MCP tools for searching, peeking, and tracing code.
 
-> **Shared slot.** This skill declares the name `devbot:codebase-index` — the same
+> **Shared slot.** This skill declares the name `devbot:opencodebase-index` — the same
 > slot the `codebase-memory` module fills. The two engines are mutually exclusive:
 > `codebase_index_provider` selects one and disables the other, so exactly one is
-> wired, and every reference to `devbot:codebase-index` resolves to whichever
+> wired, and every reference to `devbot:opencodebase-index` resolves to whichever
 > engine is active. The duplicated `name:` is deliberate, not a collision.
 
 ## Polyrepo sessions
@@ -22,15 +22,15 @@ querying it, and attribute results to the project they came from.
 
 ## When to Use
 
-| Situation                                               | Tool                           |
-| ------------------------------------------------------- | ------------------------------ |
-| First session or after large changes, before any search | `index_codebase`               |
-| Find code by meaning, not keywords                      | `codebase_search`              |
-| Quick metadata lookup (file, line, name, type)          | `codebase_peek`                |
-| Find where a function/method is defined                 | `implementation_lookup`        |
-| Understand callers or callees of a function             | `call_graph`                   |
-| Find duplicate or similar code                          | `find_similar`                 |
-| Manual index health check                               | Run `codebase-index.sh status` |
+| Situation                                               | Tool                               |
+| ------------------------------------------------------- | ---------------------------------- |
+| First session or after large changes, before any search | `index_codebase`                   |
+| Find code by meaning, not keywords                      | `codebase_search`                  |
+| Quick metadata lookup (file, line, name, type)          | `codebase_peek`                    |
+| Find where a function/method is defined                 | `implementation_lookup`            |
+| Understand callers or callees of a function             | `call_graph`                       |
+| Find duplicate or similar code                          | `find_similar`                     |
+| Manual index health check                               | Run `opencodebase-index.sh status` |
 
 ## MCP Tools
 
@@ -76,22 +76,22 @@ querying it, and attribute results to the project they came from.
 1. **Session start**: The index auto-indexes on startup (`autoIndex: true`) — incremental, only changed files re-embedded.
 2. **During session**: Search with `codebase_search`/`codebase_peek`. When the index is stale (e.g. after a branch switch or merge), a search triggers an incremental rebuild automatically.
 3. **After large edits**: Call `index_codebase` to re-embed changed files immediately.
-4. **Manual health check**: `bash src/agentic/codebase-index/tools/codebase-index.sh status`.
+4. **Manual health check**: `bash src/agentic/opencodebase-index/tools/opencodebase-index.sh status`.
 
 ## CLI Manual Fallback
 
 ```bash
 # Status
-bash src/agentic/codebase-index/tools/codebase-index.sh status
+bash src/agentic/opencodebase-index/tools/opencodebase-index.sh status
 
 # Index (full rebuild)
-bash src/agentic/codebase-index/tools/codebase-index.sh index
+bash src/agentic/opencodebase-index/tools/opencodebase-index.sh index
 
 # Search
-bash src/agentic/codebase-index/tools/codebase-index.sh search "your query"
+bash src/agentic/opencodebase-index/tools/opencodebase-index.sh search "your query"
 
 # Peek
-bash src/agentic/codebase-index/tools/codebase-index.sh peek "your query"
+bash src/agentic/opencodebase-index/tools/opencodebase-index.sh peek "your query"
 ```
 
 ## Notes

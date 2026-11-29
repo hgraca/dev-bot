@@ -167,7 +167,7 @@ if [[ -f "${OPENCODE_CONFIG}" ]]; then
   # ── Prune plugin/MCP entries declared by now-DISABLED modules ─────────────
   # Registration into opencode.jsonc is append-only (_upsert_opencode_plugin,
   # merge_mcp_jsonc.py SKIP_EXISTS), so a module that became disabled — e.g.
-  # codebase-index after a codebase_index_provider flip to codebase-memory —
+  # opencodebase-index after a codebase_index_provider flip to codebase-memory —
   # keeps its plugin/MCP entries unless reset drops them. init never re-adds
   # disabled modules, so removal is unconditional (unlike init's stale-entry
   # replacement, which is scoped to genuinely outdated entries) and

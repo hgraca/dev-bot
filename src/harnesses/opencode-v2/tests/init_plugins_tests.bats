@@ -55,17 +55,17 @@ load 'init_test_helper'
 }
 
 @test "a v1-only plugin does not suppress the module's MCP under v2" {
-  # codebase-index ships plugin.opencode.json only; that plugin does not load
+  # opencodebase-index ships plugin.opencode.json only; that plugin does not load
   # under 2.x, so its canonical MCP must be registered instead.
   local cfg
   cfg="$(mktemp)"
-  printf '{"codebase_index_provider": "codebase-index"}\n' > "${cfg}"
+  printf '{"codebase_index_provider": "opencodebase-index"}\n' > "${cfg}"
 
   DEV_BOT_GLOBAL_CONFIG="${cfg}" bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
 
   run v2 get "${CONFIG}" mcp
   assert_success
-  assert_output --partial '"codebase-index"'
+  assert_output --partial '"opencodebase-index"'
   rm -f "${cfg}"
 }
 

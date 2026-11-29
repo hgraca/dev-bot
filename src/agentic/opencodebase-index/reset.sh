@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/codebase-index/reset.sh
-# Removes codebase-index files for a project: config files by default,
+# src/agentic/opencodebase-index/reset.sh
+# Removes opencodebase-index files for a project: config files by default,
 # or index data only when --full is passed (config preserved).
 #
 # The default also reclaims the index store when this module is disabled — which
@@ -68,13 +68,13 @@ _codebase_index_is_disabled() {
 
   if [[ -f "${global_config}" ]] &&
     ! python3 "${_SHARED_DIR}/read_jsonc.py" "${global_config}" codebase_index_provider >/dev/null 2>&1; then
-    _warn "codebase-index — ${global_config} is unreadable; keeping the index store"
+    _warn "opencodebase-index — ${global_config} is unreadable; keeping the index store"
     return 1
   fi
 
   # The disabled list is JSON; an exact quoted token cannot match a longer module
   # name. Same idiom as _devbot_prune_memories_detached in functions.sh.
-  _devbot_get_disabled_modules "${project_dir}" | grep -q '"codebase-index"'
+  _devbot_get_disabled_modules "${project_dir}" | grep -q '"opencodebase-index"'
 }
 
 # Index data is rebuildable, so removing it never loses work — the engine

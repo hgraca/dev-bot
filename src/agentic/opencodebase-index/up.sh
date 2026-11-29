@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/codebase-index/up.sh
+# src/agentic/opencodebase-index/up.sh
 # Removes stale indexing.lock artifacts, then pulls the nomic-embed-text model
 # for codebase indexing.
 # Runs on `devbot up` — after docker services (including Ollama) are started.
@@ -39,7 +39,7 @@ _remove_stale_indexing_locks() {
 main() {
   _remove_stale_indexing_locks
 
-  _info "codebase-index — up"
+  _info "opencodebase-index — up"
 
   if ! command -v curl >/dev/null 2>&1; then
     _skip "curl not available — skipping model pull"
@@ -68,7 +68,7 @@ main() {
     _ok "Model '${MODEL}' pulled"
   fi
 
-  _ok "codebase-index up complete"
+  _ok "opencodebase-index up complete"
 }
 
 main "$@"

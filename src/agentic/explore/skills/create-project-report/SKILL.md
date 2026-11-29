@@ -217,7 +217,7 @@ Prefer these tools for efficient exploration:
 - `devbot:graphify` — query codebase knowledge graph for architecture, core abstractions, and concept paths.
   Use first when available; see `devbot:graphify`.
 - `repomix` — bulk-pack folder when needing broad context across many files in one area.
-- `devbot:codebase-index` (`codebase_peek`, `codebase_search`) — locate concepts and definitions semantically.
+- `devbot:opencodebase-index` (`codebase_peek`, `codebase_search`) — locate concepts and definitions semantically.
 - `glob` / `grep` — exact filename and pattern lookup.
 - `ast-grep` — structural code search when prose grep ambiguous.
 

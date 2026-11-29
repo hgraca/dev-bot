@@ -213,13 +213,13 @@ Any other key (e.g. a leftover `environment`) fails translation loudly — a mig
 
 Resolved at translation time by `mcp_translate.py`:
 
-| Token              | Resolves to                                       | Used by                                                  |
-| ------------------ | ------------------------------------------------- | -------------------------------------------------------- |
-| `{harness-dir}`    | `.opencode` \| `.claude`                          | wrapper/serve-script paths in commands                   |
-| `{host}`           | `opencode` \| `claude` (product name)             | servers with a `--host` config selector (codebase-index) |
-| `__GPU_ENABLED__`  | `metal`\|`cuda`\|`vulkan`\|`false` (registration) | reserved — no shipped module uses it                     |
-| `__DEV_BOT_ROOT__` | the dev-bot install root (registration)           | mdctx index paths                                        |
-| `{env:VAR}`        | see below                                         | secrets / per-machine config                             |
+| Token              | Resolves to                                       | Used by                                                      |
+| ------------------ | ------------------------------------------------- | ------------------------------------------------------------ |
+| `{harness-dir}`    | `.opencode` \| `.claude`                          | wrapper/serve-script paths in commands                       |
+| `{host}`           | `opencode` \| `claude` (product name)             | servers with a `--host` config selector (opencodebase-index) |
+| `__GPU_ENABLED__`  | `metal`\|`cuda`\|`vulkan`\|`false` (registration) | reserved — no shipped module uses it                         |
+| `__DEV_BOT_ROOT__` | the dev-bot install root (registration)           | mdctx index paths                                            |
+| `{env:VAR}`        | see below                                         | secrets / per-machine config                                 |
 
 `{env:VAR}` is an env indirection resolved by **each client natively at launch** — the shared translator maps it to the harness's native spelling, so the value is never resolved into a config file:
 
@@ -278,7 +278,7 @@ Every other module's entry is user-owned and never replaced, only pruned when it
 
 ## Special cases
 
-- **codebase-index — plugin-provided on opencode.** opencode integrates it via `plugin.opencode.json` (the plugin spawns the server), so the opencode registration adapter skips modules that declare a plugin manifest — registering the server as an MCP too would double-load it. Its canonical `mcp.json` (using `{harness-dir}` + `--host {host}`) serves claudecode.
+- **opencodebase-index — plugin-provided on opencode.** opencode integrates it via `plugin.opencode.json` (the plugin spawns the server), so the opencode registration adapter skips modules that declare a plugin manifest — registering the server as an MCP too would double-load it. Its canonical `mcp.json` (using `{harness-dir}` + `--host {host}`) serves claudecode.
 - **Dynamic runtime manifests** (a server known only at runtime, e.g. jetbrains' IDE port) are published canonically to `<devbot_dir>/mcp-runtime/<group>.json` and applied to the selected harness — modules never write a harness manifest. A dynamic emitter declares the server-key prefixes it owns in **`mcp.dynamic.json`** (`{"prefixes": ["aws"]}`); opencode reset prunes `<prefix>` / `<prefix>-<detail>` keys for a disabled module that ships that declaration, so a key left behind by an older install does not keep its server live. A module without the declaration is never swept by name — absence of a manifest does not establish ownership, and a user's own `mcp.<module>` entry (e.g. `mcp.git`) must survive disabling a module that ships no MCP server. opencode registration **upserts**: a def that differs from the registered entry replaces it, so a release can change what a module emits (e.g. flipping `enabled`) and existing configs pick it up on reinit — while a def that already matches is left untouched, keeping reinit byte-idempotent.
 - **Docker-only servers** — skipped when no docker daemon is available. A hybrid definition (docker plus a non-docker fallback its own launcher picks — playwright) is kept: it declares `"_hybrid": true` in its canonical manifest, which is what the guard reads, never the fallback's command text.
 

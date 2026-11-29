@@ -16,7 +16,7 @@ main() {
   _ok "ollama image updated."
 
   # Note: Model updates are handled by each tools/module's update.sh
-  # (continue, litellm, codebase-index, etc.) via _pull_ollama_models().
+  # (continue, litellm, opencodebase-index, etc.) via _pull_ollama_models().
 }
 
 main

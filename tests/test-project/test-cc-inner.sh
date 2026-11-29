@@ -115,7 +115,7 @@ _phase "apt prereqs"
 # needed here.
 
 # Make /app a real git repo for the duration of the test so git-dependent
-# features work (git-report, branch-aware codebase-index) and git discovery
+# features work (git-report, branch-aware opencodebase-index) and git discovery
 # doesn't emit "fatal: not a git repository" noise at the mount boundary.
 # A stale .git from an aborted run is dropped first; the repo is removed on
 # exit (see the EXIT trap at the end) so the host tree stays untouched.

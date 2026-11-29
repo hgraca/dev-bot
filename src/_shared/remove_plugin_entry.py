@@ -3,7 +3,7 @@
 
 Registration of module plugins into opencode.jsonc is append-only
 (_upsert_opencode_plugin), so a module that becomes disabled — e.g.
-codebase-index after a codebase_index_provider flip to codebase-memory — would
+opencodebase-index after a codebase_index_provider flip to codebase-memory — would
 leave its plugin string in the array unless something removes it. reset.sh calls
 this helper for every disabled module that declares plugin.opencode.json.
 

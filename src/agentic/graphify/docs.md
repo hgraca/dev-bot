@@ -60,5 +60,5 @@ the `GRAPHIFY_CACHE_MAX_AGE_DAYS` environment variable (e.g.
 
 ## See also
 
-- [Codebase Index](/modules/agentic/codebase-index) — semantic code search
+- [Codebase Index](/modules/agentic/opencodebase-index) — semantic code search
 - [QMD](/modules/agentic/qmd) — knowledge vault search

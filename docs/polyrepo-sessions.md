@@ -101,7 +101,7 @@ in for it.
 
 | Module                                                          | Contract                                                                                                                                                                                         |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **codebase-memory / codebase-index**                            | Index and query **one project at a time**, using the owner path. An index root that does not cover the owner is a configuration problem to surface, not to work around by indexing the polyrepo. |
+| **codebase-memory / opencodebase-index**                        | Index and query **one project at a time**, using the owner path. An index root that does not cover the owner is a configuration problem to surface, not to work around by indexing the polyrepo. |
 | **explore / create-project-report**                             | A project description describes **one project**. In a polyrepo, generate the owner's description on demand; do not write a child's description into the polyrepo's vault.                        |
 | **forensics, docs/use-case-map, docs/impact-diagram, refactor** | The repo / project-root argument is the **owner** derived from the files in play. `forensics` takes `<repo>`; the diagram tools and `refactor` take `--project-root`.                            |
 | **k8s, tree, search-code**                                      | Path arguments are resolved inside the **owner**; a `--changed`/diff mode runs with `git -C <owner>`.                                                                                            |
@@ -150,7 +150,7 @@ Each code change that implements a contract above carries a test:
 
 Instruction-only contracts are stated in the module's skill file. The documentation pages of the
 modules named in the tables above — git, github, datasources, devteam, dev, codebase-memory,
-codebase-index, explore, forensics, docs, refactor, k8s, tree and memory — link back to this page.
+opencodebase-index, explore, forensics, docs, refactor, k8s, tree and memory — link back to this page.
 Modules outside those tables are unaffected and do not carry the contract.
 
 ## See also

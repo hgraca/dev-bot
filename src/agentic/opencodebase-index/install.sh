@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install codebase-index module dependencies and hooks.
+# Install opencodebase-index module dependencies and hooks.
 # - Verifies python3
 # - Registers MCP server config
 # - Git hooks are handled by init.sh (per-project setup)
@@ -19,13 +19,13 @@ source "${MODULE_DIR}/functions.sh"
 # ── main ─────────────────────────────────────────────────────────────────────
 
 main() {
-  _info "codebase-index — install"
+  _info "opencodebase-index — install"
 
   # No model ensure here: up.sh pulls nomic-embed-text on every `devbot up`, and
   # the shared ensure helper falls back to booting the ollama container when the
   # API is down — which pulls the 4.8 GB image at install time, the exact
   # download this module stopped doing.
-  _ok "codebase-index installation complete"
+  _ok "opencodebase-index installation complete"
 }
 
 main

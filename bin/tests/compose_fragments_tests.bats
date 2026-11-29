@@ -4,13 +4,13 @@
 # Real-docker verification that the consumer compose fragments resolve the
 # provider services they include — the up.sh discovery only -f's the fragment;
 # docker compose itself resolves the `include:`. These tests exercise the REAL
-# repo compose files (src/tools/ollama, src/agentic/codebase-index,
+# repo compose files (src/tools/ollama, src/agentic/opencodebase-index,
 # src/tools/litellm) with `docker compose config` (parse/merge only — no
 # daemon services started, no containers touched). SKIPPED when docker or
 # docker compose is unavailable.
 #
 # Covers (verified against docker compose v2+ include semantics):
-#   - codebase-index's fragment (pure include) resolves the ollama service
+#   - opencodebase-index's fragment (pure include) resolves the ollama service
 #   - litellm's compose + its include resolves BOTH ollama and litellm
 #     (its depends_on: ollama does not dangle)
 #   - merging several fragments that include the same provider does NOT
@@ -48,8 +48,8 @@ _require_env_file() {
     || skip "${PROJECT_ROOT}/.env is missing (gitignored): cp .env.dist .env"
 }
 
-@test "codebase-index fragment resolves ollama (provider boots on demand)" {
-  run docker compose -f "${PROJECT_ROOT}/src/agentic/codebase-index/docker-compose.yml" \
+@test "opencodebase-index fragment resolves ollama (provider boots on demand)" {
+  run docker compose -f "${PROJECT_ROOT}/src/agentic/opencodebase-index/docker-compose.yml" \
     config --services
   assert_success
   assert_output "ollama"
@@ -64,20 +64,20 @@ _require_env_file() {
 }
 
 @test "merging several fragments including the same provider does not duplicate it, in EITHER order" {
-  # Simulate up.sh -f'ing both consumer fragments (codebase-index + litellm):
+  # Simulate up.sh -f'ing both consumer fragments (opencodebase-index + litellm):
   # ollama is included by both — compose must dedupe to a single service.
   # Regression guard: docker compose resolves a relative include: in a
   # non-first -f file against the FIRST file's directory, so two relative
-  # includes broke when codebase-index was -f'd first. The absolute
+  # includes broke when opencodebase-index was -f'd first. The absolute
   # ${DEV_BOT_ROOT} paths make both orders work.
   local first second
   for first in \
-    "${PROJECT_ROOT}/src/agentic/codebase-index/docker-compose.yml" \
+    "${PROJECT_ROOT}/src/agentic/opencodebase-index/docker-compose.yml" \
     "${PROJECT_ROOT}/src/tools/litellm/docker-compose.yml"; do
-    if [[ "${first}" == *codebase-index* ]]; then
+    if [[ "${first}" == *opencodebase-index* ]]; then
       second="${PROJECT_ROOT}/src/tools/litellm/docker-compose.yml"
     else
-      second="${PROJECT_ROOT}/src/agentic/codebase-index/docker-compose.yml"
+      second="${PROJECT_ROOT}/src/agentic/opencodebase-index/docker-compose.yml"
     fi
     run docker compose -f "${first}" -f "${second}" config --services
     assert_success
@@ -92,9 +92,9 @@ _require_env_file() {
 
 # ── Compose project name: every service boots under `devbot` ─────────────────
 # The compose `name:` field is only read from the FIRST -f file. A consumer
-# fragment (codebase-index, litellm) can be first, so EVERY compose file that
+# fragment (opencodebase-index, litellm) can be first, so EVERY compose file that
 # can be first must declare the same project name — otherwise ollama boots
-# under the fragment's directory name (codebase-index / litellm), different
+# under the fragment's directory name (opencodebase-index / litellm), different
 # invocations target different projects, and down/orphan management breaks.
 # Convention: all dev-bot compose files declare `name: devbot`.
 
@@ -125,7 +125,7 @@ _require_env_file() {
 
   local first resolved
   for first in \
-    "${PROJECT_ROOT}/src/agentic/codebase-index/docker-compose.yml" \
+    "${PROJECT_ROOT}/src/agentic/opencodebase-index/docker-compose.yml" \
     "${PROJECT_ROOT}/src/tools/litellm/docker-compose.yml"; do
     resolved="$(docker compose -f "${first}" config 2>/dev/null | grep -m1 '^name:' | sed 's/^name:[[:space:]]*//')"
     [ "${resolved}" = "devbot" ] \
@@ -139,15 +139,15 @@ _require_env_file() {
   local resolved
   resolved="$(docker compose \
     -f "${PROJECT_ROOT}/src/tools/litellm/docker-compose.yml" \
-    -f "${PROJECT_ROOT}/src/agentic/codebase-index/docker-compose.yml" \
+    -f "${PROJECT_ROOT}/src/agentic/opencodebase-index/docker-compose.yml" \
     config 2>/dev/null | grep -m1 '^name:' | sed 's/^name:[[:space:]]*//')"
   [ "${resolved}" = "devbot" ] || fail "merged (litellm first) project name was '${resolved}'"
 
   resolved="$(docker compose \
-    -f "${PROJECT_ROOT}/src/agentic/codebase-index/docker-compose.yml" \
+    -f "${PROJECT_ROOT}/src/agentic/opencodebase-index/docker-compose.yml" \
     -f "${PROJECT_ROOT}/src/tools/litellm/docker-compose.yml" \
     config 2>/dev/null | grep -m1 '^name:' | sed 's/^name:[[:space:]]*//')"
-  [ "${resolved}" = "devbot" ] || fail "merged (codebase-index first) project name was '${resolved}'"
+  [ "${resolved}" = "devbot" ] || fail "merged (opencodebase-index first) project name was '${resolved}'"
 }
 
 # ── Container names: the `dev-bot-*` reclaim namespace ───────────────────────

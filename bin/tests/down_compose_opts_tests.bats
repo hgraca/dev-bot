@@ -41,7 +41,7 @@ _setup_sandbox() {
   mkdir -p "${SANDBOX_DIR}/bin"
   mkdir -p "${SANDBOX_DIR}/src/_shared"
   mkdir -p "${SANDBOX_DIR}/src/tools/litellm"
-  mkdir -p "${SANDBOX_DIR}/src/agentic/codebase-index"
+  mkdir -p "${SANDBOX_DIR}/src/agentic/opencodebase-index"
   mkdir -p "${SANDBOX_DIR}/mockbin"
 
   # Copy production down.sh, strip the `main "$@"` INVOCATION (the `main()`
@@ -147,7 +147,7 @@ services:
 YAML
   touch "${SANDBOX_DIR}/docker-compose.gpu.yml"
   touch "${SANDBOX_DIR}/src/tools/litellm/docker-compose.yml"
-  touch "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml"
+  touch "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml"
 
   # Mock docker
   cat > "${SANDBOX_DIR}/mockbin/docker" <<'MOCK'
@@ -200,14 +200,14 @@ _run_down_script() {
 @test "down selects every module compose, including disabled ones" {
   # The disabled set is a PER-PROJECT view; removal is machine-wide, so a
   # module disabled here may still own a container (signoz enabled elsewhere).
-  _setup_sandbox '{"modules": {"litellm": false, "codebase-index": false}}'
+  _setup_sandbox '{"modules": {"litellm": false, "opencodebase-index": false}}'
 
   run _run_docker_down
 
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
   # Root compose first, then tools, then agentic.
-  assert_output --regexp 'compose -f docker-compose\.yml -f src/tools/litellm/docker-compose\.yml -f src/agentic/codebase-index/docker-compose\.yml down --remove-orphans'
+  assert_output --regexp 'compose -f docker-compose\.yml -f src/tools/litellm/docker-compose\.yml -f src/agentic/opencodebase-index/docker-compose\.yml down --remove-orphans'
 }
 
 @test "down never appends a GPU overlay" {
@@ -229,7 +229,7 @@ _run_down_script() {
   _setup_sandbox '{}'
   rm -f "${SANDBOX_DIR}/docker-compose.yml" "${SANDBOX_DIR}/docker-compose.gpu.yml" \
     "${SANDBOX_DIR}/src/tools/litellm/docker-compose.yml" \
-    "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml"
+    "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml"
 
   run _run_docker_down
 
@@ -638,7 +638,7 @@ EOF
   _setup_sandbox '{}'
   rm -f "${SANDBOX_DIR}/docker-compose.yml" "${SANDBOX_DIR}/docker-compose.gpu.yml" \
     "${SANDBOX_DIR}/src/tools/litellm/docker-compose.yml" \
-    "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml"
+    "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml"
 
   run _run_down_main
 
@@ -671,7 +671,7 @@ MOCK
   rm -f "${SANDBOX_DIR}/.devbot.global.jsonc"
   rm -f "${SANDBOX_DIR}/docker-compose.yml"
   rm -f "${SANDBOX_DIR}/src/tools/litellm/docker-compose.yml"
-  rm -f "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml"
+  rm -f "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml"
 
   run _run_docker_down
   assert_failure

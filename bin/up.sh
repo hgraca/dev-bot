@@ -277,7 +277,7 @@ for m in json.loads(sys.stdin.read()):
   for f in "${compose_files[@]}"; do
     local mod_dir mod_name
     mod_dir="$(dirname "${f}")"
-    mod_name="$(basename "${mod_dir}")"    # e.g. "ollama", "codebase-index"
+    mod_name="$(basename "${mod_dir}")"    # e.g. "ollama", "opencodebase-index"
 
     if echo "${disabled_lines}" | grep -Fxq "${mod_name}" 2>/dev/null; then
       _skip "${mod_name}: disabled per config — skipping ${mod_dir}/docker-compose.yml"
@@ -293,7 +293,7 @@ for m in json.loads(sys.stdin.read()):
     # overlay may declare `devbot:gpu-overlay-skip-if-included <compose>` to say
     # "I exist only to stand in for that compose — skip me when it is already
     # in the set". Without it a consumer fragment and its provider would both
-    # apply the same device reservation (codebase-index's overlay include:s
+    # apply the same device reservation (opencodebase-index's overlay include:s
     # ollama's).
     local gpu_rel="${rel%docker-compose.yml}docker-compose.gpu.yml"
     if [[ ${gpu_ok} -eq 1 && -f "${DEV_BOT_ROOT}/${gpu_rel}" ]]; then

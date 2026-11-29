@@ -168,23 +168,23 @@ PYEOF
   assert_output "#!/bin/sh"
 }
 
-@test "the codebase-index EPIPE wrapper is linked and survives the sweep" {
+@test "the opencodebase-index EPIPE wrapper is linked and survives the sweep" {
   # Declared by the module, created by the harness, and spared by the
   # stale-link sweep because the declaration is what that sweep reads.
   # The module is only enabled when the codebase engine selects it, and the
   # developer's own config usually selects the other engine.
   local cfg
   cfg="$(mktemp)"
-  printf '{"codebase_index_provider": "codebase-index"}\n' > "${cfg}"
+  printf '{"codebase_index_provider": "opencodebase-index"}\n' > "${cfg}"
 
   DEV_BOT_GLOBAL_CONFIG="${cfg}" bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
-  assert [ -L "${PROJECT}/.opencode/codebase-index-mcp-wrapper.js" ]
+  assert [ -L "${PROJECT}/.opencode/opencodebase-index-mcp-wrapper.js" ]
 
-  run readlink "${PROJECT}/.opencode/codebase-index-mcp-wrapper.js"
+  run readlink "${PROJECT}/.opencode/opencodebase-index-mcp-wrapper.js"
   assert_output "${DEV_BOT_ROOT}/src/_shared/mcp-stdio-wrapper.js"
 
   DEV_BOT_GLOBAL_CONFIG="${cfg}" bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
-  assert [ -L "${PROJECT}/.opencode/codebase-index-mcp-wrapper.js" ]
+  assert [ -L "${PROJECT}/.opencode/opencodebase-index-mcp-wrapper.js" ]
   rm -f "${cfg}"
 }
 

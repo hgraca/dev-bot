@@ -446,7 +446,7 @@ EOF
   local proj="${TEST_TEMP}/proj"
   mkdir -p "${proj}/.agents/logs"
   printf 'ERROR: old boom\n' > "${proj}/.agents/logs/hooks.log"
-  printf '[codebase-index] old warning\n' > "${proj}/.agents/logs/codebase-index-mcp.log"
+  printf '[opencodebase-index] old warning\n' > "${proj}/.agents/logs/opencodebase-index-mcp.log"
 
   run _devbot_rotate_session_logs "${proj}"
   assert_success
@@ -454,7 +454,7 @@ EOF
   local date_stamp
   date_stamp="$(date +%Y%m%d)"
   assert [ -f "${proj}/.agents/logs/rotated/${date_stamp}-hooks-001.log" ]
-  assert [ -f "${proj}/.agents/logs/rotated/${date_stamp}-codebase-index-mcp-001.log" ]
+  assert [ -f "${proj}/.agents/logs/rotated/${date_stamp}-opencodebase-index-mcp-001.log" ]
   # Content preserved in the rotated copy.
   run grep -q 'ERROR: old boom' "${proj}/.agents/logs/rotated/${date_stamp}-hooks-001.log"
   assert_success
@@ -503,12 +503,12 @@ EOF
   local proj="${TEST_TEMP}/proj3"
   mkdir -p "${proj}/.agents/logs"
   printf '[ts] lint-k8s\nERROR: nginx has no memory limit\n\n' > "${proj}/.agents/logs/hooks.log"
-  printf '[codebase-index] Watcher error: EMFILE\n' >> "${proj}/.agents/logs/codebase-index-mcp.log"
+  printf '[opencodebase-index] Watcher error: EMFILE\n' >> "${proj}/.agents/logs/opencodebase-index-mcp.log"
 
   run _devbot_check_session_logs "${proj}"
   assert_success
   assert_output --partial "hooks.log"
-  assert_output --partial "codebase-index-mcp.log"
+  assert_output --partial "opencodebase-index-mcp.log"
   assert_output --partial "ERROR: nginx has no memory limit"
   assert_output --partial "Watcher error"
 }
@@ -758,11 +758,11 @@ LOG
 }
 
 # ── _ensure_ollama_models_detached engine gate ───────────────────────────────
-# Ollama backs exactly one engine (codebase-index). When it is not the active
+# Ollama backs exactly one engine (opencodebase-index). When it is not the active
 # provider, the helper must not read ollama_local_api or probe an endpoint that
 # is expected to be dead (audit-69 NOTE-5).
 
-@test "_ensure_ollama_models_detached: no-op unless codebase-index is the provider" {
+@test "_ensure_ollama_models_detached: no-op unless opencodebase-index is the provider" {
   local sb="${TEST_TEMP}/gate-cbm"
   mkdir -p "${sb}/bin"
   printf '#!/usr/bin/env bash\ntouch "%s/called"\n' "${sb}" > "${sb}/bin/curl"
@@ -776,12 +776,12 @@ LOG
   [[ ! -e "${sb}/called" ]]
 }
 
-@test "_ensure_ollama_models_detached: probes when codebase-index is the provider" {
+@test "_ensure_ollama_models_detached: probes when opencodebase-index is the provider" {
   local sb="${TEST_TEMP}/gate-cbi"
   mkdir -p "${sb}/bin"
   printf '#!/usr/bin/env bash\ntouch "%s/called"\nexit 1\n' "${sb}" > "${sb}/bin/curl"
   chmod +x "${sb}/bin/curl"
-  printf '{"codebase_index_provider": "codebase-index"}\n' > "${TEST_TEMP}/.devbot.global.jsonc"
+  printf '{"codebase_index_provider": "opencodebase-index"}\n' > "${TEST_TEMP}/.devbot.global.jsonc"
 
   run env -u OLLAMA_API_URL DEV_BOT_ROOT="${TEST_TEMP}" PATH="${sb}/bin:${PATH}" \
     bash -c "source '${PROJECT_ROOT}/src/_shared/functions.sh'; _ensure_ollama_models_detached some-model"

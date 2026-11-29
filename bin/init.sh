@@ -43,7 +43,7 @@ _register_module_mcp() {
   local translate_script="${DEV_BOT_ROOT}/src/_shared/mcp_translate.py"
 
   # Plugin-provided servers are NOT also registered as MCPs: opencode loads
-  # them from the module's plugin.opencode.json (codebase-index), and
+  # them from the module's plugin.opencode.json (opencodebase-index), and
   # registering the server as an MCP too would double-load it.
   if [[ -f "${mod_dir}plugin.opencode.json" ]]; then
     _skip "${mod_name}: MCP provided via opencode plugin — skipping MCP registration" >&2

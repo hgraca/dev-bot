@@ -5,7 +5,7 @@
 #
 # The module wraps the codebase-memory-mcp native binary (npm package
 # codebase-memory-mcp) as the opencode/claudecode codebase engine. Unlike its
-# sibling codebase-index (opencode PLUGIN integration), codebase-memory is a
+# sibling opencodebase-index (opencode PLUGIN integration), codebase-memory is a
 # plain MCP server registered on both harnesses — hence a single canonical
 # mcp.json EXISTS and plugin.opencode.json MUST NOT.
 #
@@ -37,7 +37,7 @@ teardown() {
 
 @test "MCP integration is a single canonical mcp.json, not a plugin" {
   # codebase-memory is registered as a plain MCP server on both harnesses
-  # (upstream ships no opencode plugin). Inverse of codebase-index, which
+  # (upstream ships no opencode plugin). Inverse of opencodebase-index, which
   # registers as a plugin and deliberately has no MCP registration on opencode.
   # The manifest's transport is http (shared gateway) — asserted in its own test.
   local mcp_config="$MODULE_DIR/mcp.json"
@@ -66,7 +66,7 @@ print('MCP:OK')
 }
 
 @test "functions.sh sources the shared library (no Ollama models declared)" {
-  # Unlike codebase-index (LOCAL_MODELS=(nomic-embed-text)), this module
+  # Unlike opencodebase-index (LOCAL_MODELS=(nomic-embed-text)), this module
   # bundles its embeddings in the native binary — nothing to pull from Ollama.
   run grep -c 'LOCAL_MODELS' "$MODULE_DIR/functions.sh"
   assert_equal "$output" "0"
@@ -669,9 +669,9 @@ print('HOOK:OK')
   [ ! -f "${PROJ}/.agents/logs/codebase-memory-index.log" ]
 }
 
-@test "index-project.sh: skips when codebase-index is the active engine" {
+@test "index-project.sh: skips when opencodebase-index is the active engine" {
   _setup_idx_sandbox
-  echo '{"codebase_index_provider": "codebase-index"}' > "${SANDBOX}/.devbot.global.jsonc"
+  echo '{"codebase_index_provider": "opencodebase-index"}' > "${SANDBOX}/.devbot.global.jsonc"
   mkdir -p "${PROJ}/src"
 
   run bash "$MODULE_DIR/tools/index-project.sh" "${PROJ}"

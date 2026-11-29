@@ -235,10 +235,10 @@ Disabling a module also removes its MCP servers from the selected harness's conf
 ### `codebase_index_provider`
 
 ```jsonc
-{ "codebase_index_provider": "codebase-index" }
+{ "codebase_index_provider": "opencodebase-index" }
 ```
 
-**Type:** `string` (`"codebase-index"` \| `"codebase-memory"`)
+**Type:** `string` (`"opencodebase-index"` \| `"codebase-memory"`)
 **Default:** `"codebase-memory"`
 **Required:** no
 **Scope:** global only
@@ -247,10 +247,10 @@ Selects which codebase-understanding engine is active. The two engines are
 interchangeable — the same slot in the agent toolkit, swapped by flipping this
 one key (then running `devbot reinit`):
 
-| Value               | Engine                                                                  | Integration           |
-| ------------------- | ----------------------------------------------------------------------- | --------------------- |
-| `"codebase-index"`  | `opencode-codebase-index` (Ollama `nomic-embed-text` embeddings)        | opencode plugin + MCP |
-| `"codebase-memory"` | `codebase-memory-mcp` (DeusData — bundled native embeddings, no Ollama) | MCP server            |
+| Value                  | Engine                                                                  | Integration           |
+| ---------------------- | ----------------------------------------------------------------------- | --------------------- |
+| `"opencodebase-index"` | `opencode-codebase-index` (Ollama `nomic-embed-text` embeddings)        | opencode plugin + MCP |
+| `"codebase-memory"`    | `codebase-memory-mcp` (DeusData — bundled native embeddings, no Ollama) | MCP server            |
 
 The two modules are **mutually exclusive**: `_devbot_get_disabled_modules`
 auto-appends the non-selected engine to the disabled set, so exactly one is
@@ -259,8 +259,8 @@ hard-disables it (no codebase engine); enabling the _non-selected_ one via
 `modules` is ignored.
 
 **Upgrade note:** existing installs that do not set this key get the
-`codebase-memory` default and will stop registering `codebase-index` on the
-next reinit. Pin `"codebase_index_provider": "codebase-index"` _before_
+`codebase-memory` default and will stop registering `opencodebase-index` on the
+next reinit. Pin `"codebase_index_provider": "opencodebase-index"` _before_
 updating dev-bot to keep the previous engine.
 
 **Behaviour on disable (read before flipping):** disabling a module — via this
@@ -483,7 +483,7 @@ Used by the **auto-recover** plugin (`on-session_error-auto-recover.ts`).
 
 Enables GPU acceleration for local inference (QMD/Ollama). Set automatically by `devbot install` / `devbot update` (devbot-level detection, not the ollama module install); never by a bare start.
 
-A module that needs GPU passthrough ships a `docker-compose.gpu.yml` beside its compose (ollama's is `src/tools/ollama/docker-compose.gpu.yml`; codebase-index ships one that `include:`s it). It is appended only when this is `true` **and** a live container-passthrough probe (`_has_docker_gpu`) succeeds — on Docker Desktop (macOS/Windows) passthrough is unavailable, so a stray `true` cannot break `devbot up`. Because the overlay follows the compose it overrides, it can never be applied without the service it targets. qmd's own GPU selection is independent of this flag: it probes the host directly.
+A module that needs GPU passthrough ships a `docker-compose.gpu.yml` beside its compose (ollama's is `src/tools/ollama/docker-compose.gpu.yml`; opencodebase-index ships one that `include:`s it). It is appended only when this is `true` **and** a live container-passthrough probe (`_has_docker_gpu`) succeeds — on Docker Desktop (macOS/Windows) passthrough is unavailable, so a stray `true` cannot break `devbot up`. Because the overlay follows the compose it overrides, it can never be applied without the service it targets. qmd's own GPU selection is independent of this flag: it probes the host directly.
 
 ---
 
@@ -498,7 +498,7 @@ A module that needs GPU passthrough ships a `docker-compose.gpu.yml` beside its 
 **Required:** no
 **Scope:** global only
 
-Local Ollama API endpoint, read by the ollama model-pull helper (`_ensure_ollama_models_detached` in `src/_shared/functions.sh`) when it fetches missing models; the `OLLAMA_API_URL` environment variable overrides it for a single run. It is dormant unless the codebase-index engine is enabled.
+Local Ollama API endpoint, read by the ollama model-pull helper (`_ensure_ollama_models_detached` in `src/_shared/functions.sh`) when it fetches missing models; the `OLLAMA_API_URL` environment variable overrides it for a single run. It is dormant unless the opencodebase-index engine is enabled.
 
 ---
 

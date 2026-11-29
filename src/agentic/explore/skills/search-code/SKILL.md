@@ -24,7 +24,7 @@ from.
 
 | Question type                                          | Tool                        | Why                                                                             |
 | ------------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------- |
-| Meaning-based search ("where is auth logic?")          | codebase engine             | The active engine's semantic search tool — see `devbot:codebase-index`          |
+| Meaning-based search ("where is auth logic?")          | codebase engine             | The active engine's semantic search tool — see `devbot:opencodebase-index`      |
 | Quick metadata lookup ("find payment handler")         | codebase engine             | Location-only variant when the engine has one — cheaper than full search        |
 | Jump to definition ("where is validateToken defined?") | codebase engine             | Finds authoritative source, skips tests/docs/examples                           |
 | Who calls this? / What does this call?                 | codebase engine             | Traces callers or callees by function name                                      |
@@ -39,11 +39,11 @@ from.
 
 ## Detailed Guidance
 
-### Codebase engine (`devbot:codebase-index`)
+### Codebase engine (`devbot:opencodebase-index`)
 
 The project's active codebase engine, selected by `codebase_index_provider` —
 meaning-based search, definition lookup, call-graph tracing, and similarity
-search. The two engines (`codebase-index`, `codebase-memory`) are mutually
+search. The two engines (`opencodebase-index`, `codebase-memory`) are mutually
 exclusive, so exactly one is wired.
 
 **Use when:**
@@ -53,9 +53,9 @@ exclusive, so exactly one is wired.
 - "How is event bus configured?"
 
 **Engine specifics** — each engine's MCP tools and usage are documented in the
-ACTIVE engine's own skill: `devbot:codebase-index` resolves to whichever engine
+ACTIVE engine's own skill: `devbot:opencodebase-index` resolves to whichever engine
 is wired, so load it for the current tool set. Representative tools: the
-`codebase-index` engine provides `codebase_search`, `codebase_peek`,
+`opencodebase-index` engine provides `codebase_search`, `codebase_peek`,
 `implementation_lookup`, `call_graph`, `find_similar`; `codebase-memory`
 provides `search_graph`, `search_code`, `trace_path`, `get_code_snippet`,
 `get_architecture`.
@@ -213,8 +213,8 @@ AST-based structural pattern matching.
 3. **Know file name pattern?** → `Glob`
 4. **Know exact string to find?** → `Grep`
 5. **Need structural code pattern?** → `ast-grep`
-6. **Need to find code by meaning?** → the codebase engine (`devbot:codebase-index` skill)
-7. **Need to find definition?** → the codebase engine (`devbot:codebase-index` skill)
-8. **Need callers/callees?** → the codebase engine (`devbot:codebase-index` skill)
+6. **Need to find code by meaning?** → the codebase engine (`devbot:opencodebase-index` skill)
+7. **Need to find definition?** → the codebase engine (`devbot:opencodebase-index` skill)
+8. **Need callers/callees?** → the codebase engine (`devbot:opencodebase-index` skill)
 9. **Need cross-file architecture?** → `graphify query` / MCP tools (`graphify_god_nodes`, `graphify_graph_stats`)
 10. **Need full directory context?** → `repomix pack`

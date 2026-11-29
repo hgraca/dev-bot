@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
 # src/_shared/tests/codebase_provider_tests.bats
-# Tests for _devbot_get_codebase_provider and the codebase-index/codebase-memory
+# Tests for _devbot_get_codebase_provider and the opencodebase-index/codebase-memory
 # mutual exclusion added to _devbot_get_disabled_modules.
 #
 # The two codebase engine modules are interchangeable: which one is active is
@@ -75,12 +75,12 @@ _write_project_cfg() {
   assert_output "codebase-memory"
 }
 
-@test "_devbot_get_codebase_provider passes through codebase-index" {
-  _write_global_cfg '{ "codebase_index_provider": "codebase-index", "memory_search_provider": "qmd" }'
+@test "_devbot_get_codebase_provider passes through opencodebase-index" {
+  _write_global_cfg '{ "codebase_index_provider": "opencodebase-index", "memory_search_provider": "qmd" }'
 
   run _devbot_get_codebase_provider "${PROJECT_DIR}"
   assert_success
-  assert_output "codebase-index"
+  assert_output "opencodebase-index"
 }
 
 @test "_devbot_get_codebase_provider passes through codebase-memory" {
@@ -89,6 +89,14 @@ _write_project_cfg() {
   run _devbot_get_codebase_provider "${PROJECT_DIR}"
   assert_success
   assert_output "codebase-memory"
+}
+
+@test "_devbot_get_codebase_provider accepts the pre-1.26 codebase-index alias" {
+  _write_global_cfg '{ "codebase_index_provider": "codebase-index" }'
+
+  run _devbot_get_codebase_provider "${PROJECT_DIR}"
+  assert_success
+  assert_output "opencodebase-index"
 }
 
 @test "_devbot_get_codebase_provider defaults to codebase-memory for an invalid value" {
@@ -101,7 +109,15 @@ _write_project_cfg() {
 
 # ── _devbot_get_disabled_modules: mutual exclusion ───────────────────────────
 
-@test "disabled set auto-disables codebase-memory when provider is codebase-index" {
+@test "disabled set auto-disables codebase-memory when provider is opencodebase-index" {
+  _write_global_cfg '{ "codebase_index_provider": "opencodebase-index", "memory_search_provider": "qmd" }'
+
+  run _engine_disabled_set
+  assert_success
+  assert_output '["codebase-memory", "mdctx"]'
+}
+
+@test "the pre-1.26 alias selects opencodebase-index and disables codebase-memory" {
   _write_global_cfg '{ "codebase_index_provider": "codebase-index", "memory_search_provider": "qmd" }'
 
   run _engine_disabled_set
@@ -109,12 +125,12 @@ _write_project_cfg() {
   assert_output '["codebase-memory", "mdctx"]'
 }
 
-@test "disabled set auto-disables codebase-index when provider defaults to codebase-memory" {
+@test "disabled set auto-disables opencodebase-index when provider defaults to codebase-memory" {
   _write_global_cfg '{ "modules": {}, "memory_search_provider": "qmd" }'
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-index", "mdctx"]'
+  assert_output '["mdctx", "opencodebase-index"]'
 }
 
 @test "disabled set keeps explicit modules-map disables alongside the auto-disable" {
@@ -122,7 +138,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-index", "graphify", "mdctx"]'
+  assert_output '["graphify", "mdctx", "opencodebase-index"]'
 }
 
 @test "explicit false on the selected engine still disables it (no codebase engine)" {
@@ -130,7 +146,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-index", "codebase-memory", "mdctx"]'
+  assert_output '["codebase-memory", "mdctx", "opencodebase-index"]'
 }
 
 @test "both engines explicitly false => both disabled (no codebase engine)" {
@@ -139,19 +155,19 @@ _write_project_cfg() {
   _write_global_cfg '{
     "codebase_index_provider": "codebase-memory",
     "memory_search_provider": "qmd",
-    "modules": { "codebase-index": false, "codebase-memory": false }
+    "modules": { "opencodebase-index": false, "codebase-memory": false }
   }'
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-index", "codebase-memory", "mdctx"]'
+  assert_output '["codebase-memory", "mdctx", "opencodebase-index"]'
 }
 
 @test "project modules-map disable of the selected engine wins over global provider" {
-  _write_global_cfg '{ "codebase_index_provider": "codebase-index", "memory_search_provider": "qmd" }'
-  _write_project_cfg '{ "modules": { "codebase-index": false } }'
+  _write_global_cfg '{ "codebase_index_provider": "opencodebase-index", "memory_search_provider": "qmd" }'
+  _write_project_cfg '{ "modules": { "opencodebase-index": false } }'
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-index", "codebase-memory", "mdctx"]'
+  assert_output '["codebase-memory", "mdctx", "opencodebase-index"]'
 }

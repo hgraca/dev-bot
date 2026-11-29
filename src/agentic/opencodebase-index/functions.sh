@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/codebase-index/functions.sh
-# Shared helpers for codebase-index module scripts (install.sh, update.sh, init.sh).
+# src/agentic/opencodebase-index/functions.sh
+# Shared helpers for opencodebase-index module scripts (install.sh, update.sh, init.sh).
 # Source this file, then call the functions.
 # =============================================================================
 
@@ -9,7 +9,7 @@ MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../_shared/functions.sh
 source "${MODULE_DIR}/../../_shared/functions.sh"
 
-# Ollama models required by codebase-index.
+# Ollama models required by opencodebase-index.
 # Shared between install.sh and update.sh.
 # shellcheck disable=SC2034  # consumed by the scripts that source this file
 LOCAL_MODELS=(
@@ -167,7 +167,7 @@ _codebase_index_reindex_if_stale() {
   fi
 
   local log_dir="${project_dir}/.agents/logs"
-  local log="${log_dir}/codebase-index-reindex.log"
+  local log="${log_dir}/opencodebase-index-reindex.log"
   # A log-dir problem must not abort init — the whole helper is non-fatal.
   mkdir -p "${log_dir}" 2>/dev/null || return 0
 

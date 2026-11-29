@@ -67,13 +67,13 @@ JSON_EOF
 }
 JSON_EOF
 
-  # Host token (codebase-index --host) + a GPU placeholder in env.
+  # Host token (opencodebase-index --host) + a GPU placeholder in env.
   cat > "$WORK/tokens.json" <<'JSON_EOF'
 {
   "mcp": {
-    "codebase-index": {
+    "opencodebase-index": {
       "type": "stdio",
-      "command": ["bash", "-c", "exec node {harness-dir}/codebase-index-mcp-wrapper.js npx opencode-codebase-index-mcp --project . --host {host}"],
+      "command": ["bash", "-c", "exec node {harness-dir}/opencodebase-index-mcp-wrapper.js npx opencode-codebase-index-mcp --project . --host {host}"],
       "env": { "QMD_LLAMA_GPU": "__GPU_ENABLED__", "MDCTX_ROOT": "__DEV_BOT_ROOT__/storage/global-memories" }
     }
   }
@@ -350,13 +350,13 @@ assert_json_eq() {
   # "claudecode" resolution cannot false-pass on the "claude" substring).
   run python3 "$TOOL" "$WORK/tokens.json" claudecode
   assert_success
-  assert_output --partial "exec node .claude/codebase-index-mcp-wrapper.js"
+  assert_output --partial "exec node .claude/opencodebase-index-mcp-wrapper.js"
   assert_output --regexp -- '--host claude[" ]'
   refute_output --partial 'claudecode'
 
   run python3 "$TOOL" "$WORK/tokens.json" opencode
   assert_success
-  assert_output --partial "exec node .opencode/codebase-index-mcp-wrapper.js"
+  assert_output --partial "exec node .opencode/opencodebase-index-mcp-wrapper.js"
   assert_output --regexp -- '--host opencode[" ]'
 }
 

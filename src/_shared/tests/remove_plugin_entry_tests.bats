@@ -5,7 +5,7 @@
 # "plugin" array of an opencode.jsonc config (text surgery, byte-preserving).
 #
 # Context (D7): opencode plugin registration is append-only (_upsert_opencode_plugin).
-# When a module becomes disabled — e.g. codebase-index after a
+# When a module becomes disabled — e.g. opencodebase-index after a
 # codebase_index_provider flip to codebase-memory — reset.sh must drop the
 # module's plugin entries so the losing engine is not left half-registered.
 # Only the targeted element disappears; comments, layout, and sibling entries

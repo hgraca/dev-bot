@@ -28,7 +28,7 @@
 #                                            gateway (best-effort; see below)
 #   require_host_ollama_for_codebase_engine [install_root] — container-side gate:
 #                                            fail only when the installed dev-bot
-#                                            selects the codebase-index engine
+#                                            selects the opencodebase-index engine
 #                                            (see below)
 #   byte_idempotency_report <snap> <live> <log> <files...> — container-side:
 #                                            record the double-reinit
@@ -464,11 +464,11 @@ byte_idempotency_report() {
 }
 
 # ── Host ollama gate (container side) ─────────────────────────────────────────
-# Only the codebase-index engine embeds via the host ollama at :18434 —
+# Only the opencodebase-index engine embeds via the host ollama at :18434 —
 # codebase-memory bundles its embeddings, and both mdctx and qmd are zero-ML
 # (qmd is BM25-only). The launchers must therefore NOT require host ollama
 # unconditionally (the shipped default is codebase-memory + mdctx); this gate
-# fires only when the INSTALLED dev-bot selects codebase-index. Invoked from
+# fires only when the INSTALLED dev-bot selects opencodebase-index. Invoked from
 # test-reinit.sh after install (config exists) and before reinit (which would
 # wire the engine). Returns non-zero with a clear message only when the engine
 # needs ollama and the API is unreachable.
@@ -482,7 +482,7 @@ require_host_ollama_for_codebase_engine() {
   fi
   [[ -n "${provider}" ]] || provider="codebase-memory"
 
-  if [[ "${provider}" != "codebase-index" ]]; then
+  if [[ "${provider}" != "opencodebase-index" ]]; then
     echo "codebase engine: ${provider} — host ollama not required"
     return 0
   fi
@@ -493,10 +493,10 @@ require_host_ollama_for_codebase_engine() {
   fi
 
   # Self-contained fixture: no --network host and no GPU/ollama (the shipped
-  # default engine is codebase-memory). Selecting codebase-index degrades this
+  # default engine is codebase-memory). Selecting opencodebase-index degrades this
   # run rather than aborting it — the audit records the engine as unavailable.
-  echo "WARN: codebase_index_provider=codebase-index, but the self-contained test" >&2
-  echo "      fixture runs no host ollama — the codebase-index engine will be" >&2
+  echo "WARN: codebase_index_provider=opencodebase-index, but the self-contained test" >&2
+  echo "      fixture runs no host ollama — the opencodebase-index engine will be" >&2
   echo "      unavailable for this run. The shipped default is codebase-memory." >&2
   return 0
 }

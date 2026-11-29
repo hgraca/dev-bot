@@ -168,18 +168,18 @@ print('MCP-CLEAN:OK')
 
 # ── D7: prune plugin/MCP entries declared by now-DISABLED modules ────────────
 # Registration is append-only, so a module that became disabled (e.g.
-# codebase-index after a codebase_index_provider flip to codebase-memory) keeps
+# opencodebase-index after a codebase_index_provider flip to codebase-memory) keeps
 # its plugin/MCP entries unless reset drops them — from BOTH plugin surfaces:
 # the root opencode.jsonc (dev-bot-managed) and the opencode-owned
 # .opencode/opencode.json (unioned with it). Fixture:
-#   - codebase-index disabled via project modules override (module declares
+#   - opencodebase-index disabled via project modules override (module declares
 #     plugin.opencode.json = ["opencode-codebase-index"])
 #   - react globally disabled (canonical mcp.json declares "react-nextjs-devtools")
 #   - enabled modules' entries (on-hooks.ts plugin, chrome-devtools MCP) survive
 #   - a user's own plugin entry on the second surface survives
 
 _write_d7_fixture() {
-  # opencode enabled; codebase-index (plugin) and react (mcp.json key
+  # opencode enabled; opencodebase-index (plugin) and react (mcp.json key
   # "react-nextjs-devtools") disabled at project level. chrome-devtools is
   # force-ENABLED at project level too (its MCP entry must survive the prune):
   # the project modules map overrides the real global config, so the test is
@@ -189,7 +189,7 @@ _write_d7_fixture() {
 {
   "harness": "opencode",
   "modules": {
-    "codebase-index": false,
+    "opencodebase-index": false,
     "react": false,
     "chrome-devtools": true
   }
@@ -225,7 +225,7 @@ with open(sys.argv[3] + "/opencode.jsonc", "w") as f:
 # The opencode-owned second plugin surface. Its plugin array UNIONS with
 # opencode.jsonc's, so a disabled module's entry left here keeps the plugin
 # loaded even after the root config is pruned — the exact shape of the
-# codebase-index flip bug (audit-56). A user's own entry must survive.
+# opencodebase-index flip bug (audit-56). A user's own entry must survive.
 project_config = {
     "$schema": "https://opencode.ai/config.json",
     "plugin": ["opencode-codebase-index", "a-user-installed-plugin"],

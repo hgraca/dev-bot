@@ -375,8 +375,8 @@ _use_real_disabled_modules() {
 # skipped entirely (no `docker compose` invocation).
 
 @test "agentic module compose fragment is discovered and added" {
-  mkdir -p "${SANDBOX_DIR}/src/agentic/codebase-index"
-  touch "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml"
+  mkdir -p "${SANDBOX_DIR}/src/agentic/opencodebase-index"
+  touch "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml"
 
   _setup_sandbox '{}'
 
@@ -384,21 +384,21 @@ _use_real_disabled_modules() {
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
   # Discovery order is tools → agentic, so litellm (tools) precedes the
-  # codebase-index fragment (agentic).
-  assert_output --regexp 'compose -f docker-compose\.yml -f src/tools/litellm/docker-compose\.yml -f src/agentic/codebase-index/docker-compose\.yml up -d --no-recreate'
+  # opencodebase-index fragment (agentic).
+  assert_output --regexp 'compose -f docker-compose\.yml -f src/tools/litellm/docker-compose\.yml -f src/agentic/opencodebase-index/docker-compose\.yml up -d --no-recreate'
 }
 
 @test "disabled agentic module compose is excluded" {
-  mkdir -p "${SANDBOX_DIR}/src/agentic/codebase-index"
-  touch "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml"
+  mkdir -p "${SANDBOX_DIR}/src/agentic/opencodebase-index"
+  touch "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml"
 
-  _setup_sandbox '{"modules": {"codebase-index": false}}'
+  _setup_sandbox '{"modules": {"opencodebase-index": false}}'
 
   run _run_docker_up
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
   assert_output --regexp 'compose -f docker-compose\.yml -f src/tools/litellm/docker-compose\.yml up -d --no-recreate'
-  [[ "$output" != *"codebase-index"* ]]
+  [[ "$output" != *"opencodebase-index"* ]]
 }
 
 @test "per-project module enable overrides a global disable — compose is started" {
@@ -473,18 +473,18 @@ _use_real_disabled_modules() {
 }
 
 @test "GPU overlay follows a consumer fragment that ships its own" {
-  # codebase-index runs no container of its own — it needs ollama — so it ships
+  # opencodebase-index runs no container of its own — it needs ollama — so it ships
   # a docker-compose.gpu.yml that `include:`s ollama's. The overlay is appended
   # right after the fragment it belongs to, and only when GPU is available.
   _setup_sandbox '{"gpu_enabled": true, "modules": {"litellm": false, "ollama": false}}'
   rm -f "${SANDBOX_DIR}/docker-compose.yml"
-  mkdir -p "${SANDBOX_DIR}/src/agentic/codebase-index"
-  cat > "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml" <<'YAML'
+  mkdir -p "${SANDBOX_DIR}/src/agentic/opencodebase-index"
+  cat > "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml" <<'YAML'
 name: devbot
 include:
   - ${DEV_BOT_ROOT}/src/tools/ollama/docker-compose.yml
 YAML
-  cat > "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.gpu.yml" <<'YAML'
+  cat > "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.gpu.yml" <<'YAML'
 name: devbot
 include:
   - ${DEV_BOT_ROOT}/src/tools/ollama/docker-compose.gpu.yml
@@ -495,7 +495,7 @@ YAML
 
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
-  assert_output --regexp 'compose -f src/agentic/codebase-index/docker-compose\.yml -f src/agentic/codebase-index/docker-compose\.gpu\.yml up -d --no-recreate'
+  assert_output --regexp 'compose -f src/agentic/opencodebase-index/docker-compose\.yml -f src/agentic/opencodebase-index/docker-compose\.gpu\.yml up -d --no-recreate'
 }
 
 @test "a module's GPU overlay is omitted when the module ships none" {
@@ -539,13 +539,13 @@ services:
             - capabilities: [gpu]
 YAML
 
-  mkdir -p "${SANDBOX_DIR}/src/agentic/codebase-index"
-  cat > "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.yml" <<'YAML'
+  mkdir -p "${SANDBOX_DIR}/src/agentic/opencodebase-index"
+  cat > "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.yml" <<'YAML'
 name: devbot
 include:
   - ${DEV_BOT_ROOT}/src/tools/ollama/docker-compose.yml
 YAML
-  cat > "${SANDBOX_DIR}/src/agentic/codebase-index/docker-compose.gpu.yml" <<'YAML'
+  cat > "${SANDBOX_DIR}/src/agentic/opencodebase-index/docker-compose.gpu.yml" <<'YAML'
 # devbot:gpu-overlay-skip-if-included src/tools/ollama/docker-compose.yml
 name: devbot
 include:
@@ -554,7 +554,7 @@ YAML
 }
 
 @test "GPU: consumer overlay is skipped when the compose it stands in for is already in the set" {
-  # Review F10. codebase-index's GPU overlay exists only to cover the case where
+  # Review F10. opencodebase-index's GPU overlay exists only to cover the case where
   # the ollama MODULE is disabled. With ollama enabled its own overlay is
   # applied directly and the consumer's would merge the same device reservation
   # twice (docker compose config then shows two identical capabilities: [gpu]).
@@ -569,7 +569,7 @@ YAML
   # The provider's overlay IS applied...
   assert_output --partial '-f src/tools/ollama/docker-compose.gpu.yml'
   # ...and the consumer's is skipped.
-  [[ "$output" != *"src/agentic/codebase-index/docker-compose.gpu.yml"* ]] \
+  [[ "$output" != *"src/agentic/opencodebase-index/docker-compose.gpu.yml"* ]] \
     || fail "consumer GPU overlay was applied on top of the provider's"
 }
 
@@ -585,7 +585,7 @@ YAML
 
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
-  assert_output --partial '-f src/agentic/codebase-index/docker-compose.gpu.yml'
+  assert_output --partial '-f src/agentic/opencodebase-index/docker-compose.gpu.yml'
 }
 
 @test "GPU: _gpu_overlay_skip_if reads the marker and ignores unmarked overlays" {

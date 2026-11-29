@@ -182,7 +182,7 @@ title: DevBot
         <p>Structural knowledge graph auto-built from your codebase. Query file relationships, trace call graphs, detect community boundaries.</p>
       </div>
       <div class="feature-card">
-        <h3><a href="{{ '/modules/agentic/codebase-index' | relative_url }}">Codebase Index</a></h3>
+        <h3><a href="{{ '/modules/agentic/opencodebase-index' | relative_url }}">Codebase Index</a></h3>
         <p>Semantic code search &mdash; find functions, classes, and patterns by describing what they do. Embeddings via Ollama.</p>
       </div>
       <div class="feature-card">

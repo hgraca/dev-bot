@@ -398,7 +398,7 @@ setup_init() {
   STORAGE_ROOT="$tmpdir/graphify-storage" run bash "$INIT_TOOL" "$tmpdir"
 
   assert_success
-  # .gitignore is required by the codebase-index watcher; .git/info/exclude is not read by it.
+  # .gitignore is required by the opencodebase-index watcher; .git/info/exclude is not read by it.
   run grep -q '^graphify-out/$' "$tmpdir/.gitignore"
   assert_success
   run grep -q '^graphify-out/$' "$tmpdir/.git/info/exclude"

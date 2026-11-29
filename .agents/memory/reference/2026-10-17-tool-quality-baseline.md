@@ -62,7 +62,7 @@ The changes described here are on PR **GET-E/dev-bot#2** (`feat/devbot-tool-qual
 | `devbot:make-adr`                 | 2.50 |    8 |   1 | 0.71 | Hardcoded `.ai/local/ADRs/ADR-NNN` instead of the vault layout      |
 | `codebase-memory`                 | 2.75 |   65 |   1 | 0.91 | Project-id discovery, stale index, narrow scope, dead semantic path |
 | `devbot:makefile`                 | 2.76 |   75 |   1 | 0.94 | Assumed an app container; wrong for host-run BATS and worktrees     |
-| `devbot:codebase-index`           | 2.85 |   13 |   1 | 0.95 | Engine-selection confusion; MCP often unavailable                   |
+| `devbot:opencodebase-index`       | 2.85 |   13 |   1 | 0.95 | Engine-selection confusion; MCP often unavailable                   |
 | `devbot:make-tests`               | 2.91 |   58 |   1 | 0.97 | PHP-shaped `tests/Unit` + `tests/Integration`; preloaded            |
 | `devbot:architecture-rules`       | 3.00 |   24 |   2 | 0.71 | DDD/PHP-shaped; off-target for TS/shell/config                      |
 | `devbot-tools:lint-k8s`           | 3.00 |   14 |   2 | 0.76 | CRD schema gaps, pre-existing noise, no changed-only mode           |
@@ -160,7 +160,7 @@ The changes described here are on PR **GET-E/dev-bot#2** (`feat/devbot-tool-qual
 | `make-adr`                | 2.50 / 8 / 1              |                         |       |                         |                  |         |
 | `codebase-memory`         | 2.75 / 65 / 1             |                         |       |                         |                  |         |
 | `makefile`                | 2.76 / 75 / 1             |                         |       |                         |                  |         |
-| `codebase-index`          | 2.85 / 13 / 1             |                         |       |                         |                  |         |
+| `opencodebase-index`      | 2.85 / 13 / 1             |                         |       |                         |                  |         |
 | `make-tests`              | 2.91 / 58 / 1             |                         |       |                         |                  |         |
 | `architecture-rules`      | 3.00 / 24 / 2             |                         |       |                         |                  |         |
 | `lint-k8s`                | 3.00 / 14 / 2             |                         |       |                         |                  |         |

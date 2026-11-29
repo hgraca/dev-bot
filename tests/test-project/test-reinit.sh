@@ -30,7 +30,7 @@ if ! command -v devbot >/dev/null 2>&1; then
 fi
 
 # The self-contained fixture runs no host ollama (no --network host). The gate
-# warns (never aborts) when the installed dev-bot selects codebase-index; the
+# warns (never aborts) when the installed dev-bot selects opencodebase-index; the
 # shipped default (codebase-memory + mdctx) needs no ollama. See
 # require_host_ollama_for_codebase_engine in test-lib.sh.
 # shellcheck source=./test-lib.sh

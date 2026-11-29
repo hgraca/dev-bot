@@ -5,7 +5,7 @@
 # session-start index hook's tooling). Source this file, then call the
 # functions.
 #
-# NOTE: unlike codebase-index, this module needs NO Ollama model pulls —
+# NOTE: unlike opencodebase-index, this module needs NO Ollama model pulls —
 # codebase-memory-mcp bundles its nomic embeddings inside the native binary.
 # =============================================================================
 

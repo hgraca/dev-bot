@@ -3,7 +3,7 @@
 # src/_shared/tests/mcp-stdio-wrapper_tests.bats
 # Tests for mcp-stdio-wrapper.js (the MCP stdio EPIPE swallow).
 #
-# npx-launched stdio MCP servers (playwright, chrome-devtools, codebase-index)
+# npx-launched stdio MCP servers (playwright, chrome-devtools, opencodebase-index)
 # crash with an unhandled EPIPE when the MCP client closes the stdio pipe at
 # session teardown (audit-18/19 NOTEs). The wrapper bridges stdio and swallows
 # that teardown EPIPE. Tests use fake child commands — no playwright, no
@@ -95,7 +95,7 @@ printf "node=%s\n" "${PIPESTATUS[0]}"
 
 # ── Child-process EPIPE guard (audit-35 FAIL) ─────────────────────────────────
 # npx/node-launched MCP servers (chrome-devtools-mcp, @playwright/mcp,
-# codebase-index-mcp) crash with an unhandled EPIPE when the client tears the
+# opencodebase-index-mcp) crash with an unhandled EPIPE when the client tears the
 # wrapper down mid-handshake (e.g. a 30s CONNECT_TIMEOUT at session start): the
 # wrapper's own stdout 'error' listener cannot cover the child, which lives in
 # a separate process. The wrapper preloads a guard (NODE_OPTIONS=--require=<

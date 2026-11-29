@@ -9,7 +9,7 @@
 # (.devbot.global.jsonc), absent => mdctx. The non-selected engine module is
 # auto-appended to the disabled set, so every lifecycle/registration consumer
 # honours the swap. The qmd/mdctx pair is independent of (and orthogonal to)
-# the codebase-index/codebase-memory pair — both unions apply.
+# the opencodebase-index/codebase-memory pair — both unions apply.
 #
 # Run from project root:
 #   bats src/_shared/tests/memory_search_provider_tests.bats
@@ -118,7 +118,7 @@ _write_project_cfg() {
 
 @test "disabled set auto-disables mdctx when provider is qmd" {
   _write_global_cfg '{
-    "codebase_index_provider": "codebase-index",
+    "codebase_index_provider": "opencodebase-index",
     "memory_search_provider": "qmd"
   }'
 
@@ -129,7 +129,7 @@ _write_project_cfg() {
 
 @test "disabled set auto-disables qmd when provider is mdctx" {
   _write_global_cfg '{
-    "codebase_index_provider": "codebase-index",
+    "codebase_index_provider": "opencodebase-index",
     "memory_search_provider": "mdctx"
   }'
 
@@ -139,7 +139,7 @@ _write_project_cfg() {
 }
 
 @test "disabled set auto-disables qmd when memory_search_provider absent (default mdctx)" {
-  _write_global_cfg '{ "codebase_index_provider": "codebase-index" }'
+  _write_global_cfg '{ "codebase_index_provider": "opencodebase-index" }'
 
   run _engine_disabled_set
   assert_success
@@ -148,7 +148,7 @@ _write_project_cfg() {
 
 @test "disabled set keeps explicit modules-map disables alongside both auto-disables" {
   _write_global_cfg '{
-    "codebase_index_provider": "codebase-index",
+    "codebase_index_provider": "opencodebase-index",
     "memory_search_provider": "qmd",
     "modules": { "graphify": false }
   }'
@@ -160,7 +160,7 @@ _write_project_cfg() {
 
 @test "explicit false on the selected memory engine still disables it (no memory engine)" {
   _write_global_cfg '{
-    "codebase_index_provider": "codebase-index",
+    "codebase_index_provider": "opencodebase-index",
     "memory_search_provider": "qmd",
     "modules": { "qmd": false }
   }'
@@ -172,7 +172,7 @@ _write_project_cfg() {
 
 @test "both memory engines explicitly false => both disabled (no memory engine)" {
   _write_global_cfg '{
-    "codebase_index_provider": "codebase-index",
+    "codebase_index_provider": "opencodebase-index",
     "memory_search_provider": "qmd",
     "modules": { "qmd": false, "mdctx": false }
   }'
@@ -184,7 +184,7 @@ _write_project_cfg() {
 
 @test "project modules-map disable of the selected memory engine wins over global provider" {
   _write_global_cfg '{
-    "codebase_index_provider": "codebase-index",
+    "codebase_index_provider": "opencodebase-index",
     "memory_search_provider": "qmd"
   }'
   _write_project_cfg '{ "modules": { "qmd": false } }'
@@ -197,19 +197,19 @@ _write_project_cfg() {
 # ── Orthogonality with the codebase pair ─────────────────────────────────────
 
 @test "memory pair and codebase pair auto-disable independently" {
-  # codebase_index_provider absent => codebase-memory (adds codebase-index);
+  # codebase_index_provider absent => codebase-memory (adds opencodebase-index);
   # memory_search_provider qmd => adds mdctx. Both unions apply.
   _write_global_cfg '{ "memory_search_provider": "qmd" }'
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-index", "mdctx"]'
+  assert_output '["mdctx", "opencodebase-index"]'
 }
 
 @test "codebase pair resolves independently when only codebase_index_provider is set" {
-  # memory_search_provider absent => mdctx (adds qmd); codebase-index => adds
+  # memory_search_provider absent => mdctx (adds qmd); opencodebase-index => adds
   # codebase-memory. Both unions apply.
-  _write_global_cfg '{ "codebase_index_provider": "codebase-index" }'
+  _write_global_cfg '{ "codebase_index_provider": "opencodebase-index" }'
 
   run _engine_disabled_set
   assert_success

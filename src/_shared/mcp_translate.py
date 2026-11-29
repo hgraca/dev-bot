@@ -91,7 +91,7 @@ HARNESS_DIRS = {"opencode": ".opencode", "claudecode": ".claude"}
 # {host} resolves to the PRODUCT name each harness is known by — opencode, and
 # Claude Code = "claude" (module dir is .claude, module name claudecode).
 # Needed by servers whose --host arg selects their config location (e.g.
-# codebase-index reads .opencode/codebase-index.json vs .claude/codebase-index.json).
+# opencodebase-index reads .opencode/codebase-index.json vs .claude/codebase-index.json).
 HOST_NAMES = {"opencode": "opencode", "claudecode": "claude"}
 
 

@@ -42,7 +42,7 @@ fi
 # gateways run against it, so nothing depends on the host daemon or host ollama.
 # The anonymous /var/lib/docker volume moves the inner data-root off the image's
 # overlayfs — nested overlay2 cannot create containers on an overlay backing.
-# The codebase-index engine is not exercised (no host network); the shipped
+# The opencodebase-index engine is not exercised (no host network); the shipped
 # default is codebase-memory + mdctx.
 #
 # --privileged and the in-container daemon are a deliberate exception to the

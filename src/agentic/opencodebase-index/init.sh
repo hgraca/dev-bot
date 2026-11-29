@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/codebase-index/init.sh
-# Copies codebase-index.dist.json to the project's .opencode/ as the
+# src/agentic/opencodebase-index/init.sh
+# Copies opencodebase-index.dist.json to the project's .opencode/ as the
 # per-project config. Idempotent — skips if already exists.
 #
 # Usage:
@@ -33,7 +33,7 @@ fi
 # recreated.
 _disabled_raw="$(_devbot_get_disabled_modules "${PROJECT_DIR}" 2>/dev/null || echo '[]')"
 
-DIST_CONFIG="${MODULE_DIR}/codebase-index.dist.json"
+DIST_CONFIG="${MODULE_DIR}/opencodebase-index.dist.json"
 if [[ ! -f "${DIST_CONFIG}" ]]; then
   echo "  ${TEXT_BOLD}${TEXT_YELLOW}⚠${TEXT_CLEAR}  Dist config not found at ${DIST_CONFIG}" >&2
   exit 1
@@ -45,7 +45,7 @@ ollama_api="${OLLAMA_API_URL:-http://localhost:18434}"
 
 for harness in opencode claudecode; do
   if echo "${_disabled_raw}" | jq -e --arg h "${harness}" 'index($h) != null' >/dev/null 2>&1; then
-    _skip "${harness} disabled — skipping its codebase-index config"
+    _skip "${harness} disabled — skipping its opencodebase-index config"
     continue
   fi
 

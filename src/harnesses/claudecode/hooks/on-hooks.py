@@ -273,8 +273,12 @@ def disabled_modules(project_dir):
     if selected not in harnesses:
         selected = "opencode"
     disabled |= harnesses - {selected}
+    # The pre-1.26 spelling of the Ollama engine, until the 1.26.0 migration lands.
+    codebase_provider = global_cfg.get("codebase_index_provider")
+    if codebase_provider == "codebase-index":
+        codebase_provider = "opencodebase-index"
     disabled.add(
-        "codebase-memory" if global_cfg.get("codebase_index_provider") == "codebase-index" else "codebase-index"
+        "codebase-memory" if codebase_provider == "opencodebase-index" else "opencodebase-index"
     )
     memory_provider = os.environ.get("DEVBOT_MEMORY_SEARCH_PROVIDER") or global_cfg.get("memory_search_provider")
     disabled.add("mdctx" if memory_provider == "qmd" else "qmd")

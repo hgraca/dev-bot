@@ -1602,7 +1602,7 @@ _devbot_prune_memories_detached() {
 # ── Codebase engine provider (config-driven) ───────────────────────────────────
 #
 # _devbot_get_codebase_provider [project_dir]
-#   Prints the active codebase engine module name: "codebase-index" or
+#   Prints the active codebase engine module name: "opencodebase-index" or
 #   "codebase-memory". Selected by the global-only key "codebase_index_provider"
 #   in .devbot.global.jsonc; absent or invalid => "codebase-memory" (the new
 #   capability default). project_dir is accepted for signature symmetry but not
@@ -1621,8 +1621,11 @@ _devbot_get_codebase_provider() {
     provider=$(python3 "${reader}" "${global_config}" "codebase_index_provider" 2>/dev/null || true)
   fi
 
+  # `codebase-index` is the pre-1.26 spelling of the Ollama engine, accepted
+  # until the 1.26.0 config migration has rewritten every installed config.
   case "${provider}" in
-    codebase-index | codebase-memory) echo "${provider}" ;;
+    codebase-index) echo "opencodebase-index" ;;
+    opencodebase-index | codebase-memory) echo "${provider}" ;;
     *) echo "codebase-memory" ;;
   esac
 }
@@ -2024,7 +2027,7 @@ _devbot_list_has() {
 #   Returns a JSON array of disabled module names. The effective state is
 #   computed from the "modules" maps (module → bool): the per-project
 #   value overrides the global value; a module absent from both is enabled.
-#   The two codebase engine modules (codebase-index / codebase-memory) are
+#   The two codebase engine modules (opencodebase-index / codebase-memory) are
 #   mutually exclusive: whichever is NOT selected by codebase_index_provider
 #   is appended to the disabled set, so exactly one engine is ever wired.
 #   The two memory-search engine modules (qmd / mdctx) are mutually exclusive
@@ -2107,7 +2110,10 @@ if os.path.isdir(harnesses_dir):
     }
 
 provider = global_cfg.get("codebase_index_provider")
-non_selected = "codebase-memory" if provider == "codebase-index" else "codebase-index"
+# The pre-1.26 spelling of the Ollama engine, until the 1.26.0 migration lands.
+if provider == "codebase-index":
+    provider = "opencodebase-index"
+non_selected = "codebase-memory" if provider == "opencodebase-index" else "opencodebase-index"
 
 mem_provider = mem_override or global_cfg.get("memory_search_provider")
 non_selected_mem = "mdctx" if mem_provider == "qmd" else "qmd"
@@ -3594,11 +3600,11 @@ _devbot_ollama_exec() {
 #   dev-bot ollama container); without one (e.g. inside a dev container where
 #   the host serves the API) it talks to the plain ollama API directly.
 _ensure_ollama_models_detached() {
-  # Ollama backs exactly one engine — codebase-index's embeddings. When it is not
+  # Ollama backs exactly one engine — opencodebase-index's embeddings. When it is not
   # the active codebase provider there is nothing to ensure: do not read
   # ollama_local_api nor probe an endpoint that is expected to be dead on a
   # machine that never selected it (audit-69 NOTE-5).
-  if [[ "$(_devbot_get_codebase_provider)" != "codebase-index" ]]; then
+  if [[ "$(_devbot_get_codebase_provider)" != "opencodebase-index" ]]; then
     return 0
   fi
 
@@ -4210,7 +4216,7 @@ _devbot_wait_for_mcp_gateway() {
 #
 # bin/up.sh and bin/down.sh skip such an overlay when the named compose is
 # already in the -f set. A consumer fragment (a module that runs no container of
-# its own — codebase-index) ships a GPU overlay only to stand in for a provider
+# its own — opencodebase-index) ships a GPU overlay only to stand in for a provider
 # whose MODULE may be disabled; when the provider's compose is already selected
 # its own overlay is applied, and applying the consumer's as well merges the
 # same device reservation twice.
