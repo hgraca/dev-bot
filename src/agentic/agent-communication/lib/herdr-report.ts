@@ -10,6 +10,18 @@ export interface HerdrPlan {
 
 const REPORT_TIMEOUT_MS = 2_000
 
+/** What a paused turn reads as in the sidebar's state text. */
+const PAUSED_LABEL: Record<string, string> = {
+  WAITING_FOR_PTY: "working (pty)",
+  PARTIAL: "unfinished",
+}
+
+/** Label the idle state, or clear the one no marker earns. */
+function labelArgs(marker: string | undefined): string[] {
+  const label = PAUSED_LABEL[marker ?? ""]
+  return label ? ["--state-label", `idle=${label}`] : ["--clear-state-labels"]
+}
+
 /** Whether this process runs inside a herdr pane. */
 export function inHerdrPane(env: Record<string, string | undefined>): boolean {
   return env.HERDR_ENV === "1" && Boolean(env.HERDR_PANE_ID)
@@ -35,6 +47,7 @@ export function herdrReportPlan(
       "devbot",
       "--token",
       `devbot=${marker ?? ""}`,
+      ...labelArgs(marker),
     ],
   }
 }

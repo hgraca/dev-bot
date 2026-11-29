@@ -40,6 +40,13 @@ v2 context. On **Claude Code** the Stop hook hands its transcript to `tools/clau
 rebuilds the last assistant turn, validates it, and publishes the same token — there is no plugin API
 to wrap there.
 
+A turn that pauses also labels the pane's `idle` state: `working (pty)` for `[WAITING_FOR_PTY]` and
+`unfinished` for `[PARTIAL]`, with every other marker clearing the label. This is the state's _text_,
+not the state: herdr's own integration keeps `idle`/`working`/`blocked`, refuses a `working` claim
+from a source that does not hold the pane, and strands a pane whose authority is taken, so devbot
+moves the words and leaves the state alone. The label is only visible in a sidebar row that carries
+`state_text` — the default rows show the state icon and the agent name.
+
 ## Protocol rules
 
 - **Post-delegation verification** — the orchestrator checks that deliverables exist on disk before

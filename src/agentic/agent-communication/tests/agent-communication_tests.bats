@@ -89,3 +89,14 @@ setup() {
     assert_success
   done
 }
+
+@test "both paused-marker label tables agree" {
+  # The Stop hook cannot import the TS lib, so the two tables are compared here.
+  local ts="$MODULE_DIR/lib/herdr-report.ts"
+  local sh="$MODULE_DIR/tools/claudecode-idle.sh"
+  local a b
+  a="$(sed -nE '/const PAUSED_LABEL/,/^}/ s/^ *([A-Z_]+): "(.*)",$/\1=\2/p' "$ts")"
+  b="$(sed -nE 's/^ *([A-Z_]+)\) LABEL="(.*)" ;;$/\1=\2/p' "$sh")"
+  [ -n "$a" ]
+  [ "$a" = "$b" ]
+}

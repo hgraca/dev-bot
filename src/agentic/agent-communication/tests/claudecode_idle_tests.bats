@@ -55,6 +55,7 @@ PY
   assert_success
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot=PARTIAL"
+  assert_output --partial "--state-label idle=unfinished"
   assert_output --partial "pane report-metadata w1:p1"
 }
 
@@ -64,6 +65,7 @@ PY
   assert_success
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot="
+  assert_output --partial "--clear-state-labels"
   refute_output --partial "devbot=PARTIAL"
 }
 
@@ -109,6 +111,7 @@ PY
   assert_success
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot=FINISHED"
+  assert_output --partial "--clear-state-labels"
 }
 
 @test "clears a [WAITING_FOR_PTY] that started no wait" {
@@ -135,6 +138,7 @@ PY
   assert_success
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot=WAITING_FOR_PTY"
+  assert_output --partial "--state-label idle=working (pty)"
 }
 
 @test "finds a wait that started before a very large turn" {

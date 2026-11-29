@@ -62,5 +62,17 @@ _run_bounded() {
 }
 
 BIN="${HERDR_BIN_PATH:-herdr}"
+
+# herdr keeps the agent state; a paused turn only earns a state label. The
+# opencode passes carry the same table in lib/herdr-report.ts.
+LABEL=""
+case "${MARKER}" in
+  WAITING_FOR_PTY) LABEL="working (pty)" ;;
+  PARTIAL) LABEL="unfinished" ;;
+esac
+
+LABEL_ARGS=(--clear-state-labels)
+[[ -n "${LABEL}" ]] && LABEL_ARGS=(--state-label "idle=${LABEL}")
+
 _run_bounded "$BIN" pane report-metadata "$HERDR_PANE_ID" \
-  --source devbot --token "devbot=${MARKER}" >/dev/null 2>&1 || true
+  --source devbot --token "devbot=${MARKER}" "${LABEL_ARGS[@]}" >/dev/null 2>&1 || true

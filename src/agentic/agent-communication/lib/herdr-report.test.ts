@@ -18,12 +18,36 @@ describe("herdrReportPlan", () => {
   test("reports the marker as a devbot pane token", () => {
     expect(herdrReportPlan("BLOCKED", ENV)).toEqual({
       command: "/opt/herdr",
-      args: ["pane", "report-metadata", "w1:p1", "--source", "devbot", "--token", "devbot=BLOCKED"],
+      args: [
+        "pane",
+        "report-metadata",
+        "w1:p1",
+        "--source",
+        "devbot",
+        "--token",
+        "devbot=BLOCKED",
+        "--clear-state-labels",
+      ],
     })
   })
 
-  test("clears the token when no marker was published", () => {
-    expect(herdrReportPlan(undefined, ENV)?.args).toContain("devbot=")
+  test("labels the idle state while a turn waits on a pty", () => {
+    expect(herdrReportPlan("WAITING_FOR_PTY", ENV)?.args).toContain("idle=working (pty)")
+  })
+
+  test("labels the idle state of a partial turn", () => {
+    expect(herdrReportPlan("PARTIAL", ENV)?.args).toContain("idle=unfinished")
+  })
+
+  test("clears the label a finished turn no longer earns", () => {
+    expect(herdrReportPlan("FINISHED", ENV)?.args).toContain("--clear-state-labels")
+    expect(herdrReportPlan("FINISHED", ENV)?.args).not.toContain("--state-label")
+  })
+
+  test("clears the token and the label when no marker was published", () => {
+    const args = herdrReportPlan(undefined, ENV)?.args
+    expect(args).toContain("devbot=")
+    expect(args).toContain("--clear-state-labels")
   })
 
   test("falls back to herdr on PATH when no binary path is exported", () => {
@@ -64,7 +88,18 @@ describe("reportToHerdr", () => {
     })
     expect(ran).toBe(true)
     expect(seen).toEqual([
-      ["/opt/herdr", "pane", "report-metadata", "w1:p1", "--source", "devbot", "--token", "devbot=PARTIAL"],
+      [
+        "/opt/herdr",
+        "pane",
+        "report-metadata",
+        "w1:p1",
+        "--source",
+        "devbot",
+        "--token",
+        "devbot=PARTIAL",
+        "--state-label",
+        "idle=unfinished",
+      ],
     ])
   })
 

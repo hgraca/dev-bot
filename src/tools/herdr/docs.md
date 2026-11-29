@@ -38,7 +38,7 @@ metadata tokens, so add it to a row to see it:
 
 ```toml
 [ui.sidebar.agents]
-rows = [["state_icon", "machine", "workspace", "tab"], ["agent", "$devbot"]]
+rows = [["state_icon", "machine", "workspace", "tab"], ["agent", "state_text", "$devbot"]]
 ```
 
 All three harnesses publish it — the module's idle hook on opencode v1, the harness's
@@ -52,6 +52,16 @@ herdr agent list | jq '.result.agents[] | {pane: .pane_id, marker: .tokens.devbo
 `tokens` is omitted from the response while unset, so a pane without a marker has no `devbot`
 key. It is written from `session.idle` in the pane's own process, so a server shared across
 panes reports to the pane that spawned it, and it is absent wherever herdr is not running.
+
+A turn that pauses — `[WAITING_FOR_PTY]` or `[PARTIAL]` — also sets a **state label**: the text herdr
+shows in place of the word for the pane's current state, `working (pty)` and `unfinished`
+respectively, cleared by every other marker. Like the token, a label outlives the report that set it:
+no TTL expires it, so a pane whose idle pass stops reporting keeps the last label it was given. The
+label is presentation only and does not move the state, so `herdr agent list` still reports `idle` for
+the pane a sidebar row shows as `working (pty)` — which is opencode's own reading, since the wait
+outlives the turn. Taking the state is not an option: herdr refuses a `working` claim from a source
+that does not hold the pane, and a source that takes the pane from `herdr:opencode` strands it as
+`unknown` on release. `state_text` is the row token that renders a label.
 
 ## Enablement
 
