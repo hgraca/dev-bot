@@ -38,12 +38,61 @@ def git(args: list[str], cwd: str | None = None) -> tuple[str, int, str]:
         return "", 1, "git timed out"
 
 
+def _index_paths(cwd: str | None, paths: list[str]) -> tuple[set[str], str]:
+    """The named paths as git reports them, plus the repository root."""
+    # Two calls: --show-prefix is an empty line at the root, and strip() drops it.
+    prefix, rc, _ = git(["rev-parse", "--show-prefix"], cwd=cwd)
+    top, rc_top, _ = git(["rev-parse", "--show-toplevel"], cwd=cwd)
+    if rc != 0 or rc_top != 0 or not top:
+        return {os.path.normpath(path) for path in paths}, os.path.abspath(cwd or ".")
+    wanted: set[str] = set()
+    for path in paths:
+        if os.path.isabs(path):
+            # Resolve the parents, keep the basename:
+            # a tracked symlink is its own path, not its target.
+            parent = os.path.realpath(os.path.dirname(path))
+            resolved = os.path.join(parent, os.path.basename(path))
+            wanted.add(os.path.normpath(os.path.relpath(resolved, os.path.realpath(top))))
+        else:
+            wanted.add(os.path.normpath(os.path.join(prefix.strip("/"), path)))
+    return wanted, top
+
+
+def rename_sources(cwd: str | None, paths: list[str]) -> list[str]:
+    """Absolute paths of the old side of each staged rename the caller named."""
+    out, rc, _ = git(["diff", "--cached", "--name-status", "-M", "-z"], cwd=cwd)
+    if rc != 0:
+        return []
+    wanted, top = _index_paths(cwd, paths)
+    fields = out.split("\0")
+    sources: list[str] = []
+    index = 0
+    while index < len(fields) and fields[index]:
+        status = fields[index]
+        if status[0] in "RC":  # only a copy or a rename names two paths
+            if index + 2 >= len(fields):
+                break
+            source, target = fields[index + 1], fields[index + 2]
+            index += 3
+            # A copy keeps its source; only a rename owns the old path.
+            if status[0] == "R" and target in wanted:
+                sources.append(os.path.join(top, source))
+        else:
+            index += 2
+    return sources
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Stage named paths and commit")
     parser.add_argument("paths", nargs="+", help="paths to stage (never -A)")
     parser.add_argument("--message-file", default=None, help="file holding the message")
     parser.add_argument("-m", "--message", default=None, help="commit message inline")
     parser.add_argument("--fixup", default=None, help="record a fixup for this commit")
+    parser.add_argument(
+        "--whole-rename",
+        action="store_true",
+        help="also commit the old path of a staged rename you named the new side of",
+    )
     parser.add_argument("--cwd", default=None, help="repository directory")
     args = parser.parse_args(argv)
 
@@ -74,6 +123,15 @@ def main(argv: list[str]) -> int:
             )
             return EXIT_USAGE
 
+    # Read the index before staging: a foreign entry staged by someone else
+    # cannot be paired with a name this caller has not added yet. Opt-in
+    # only: the index cannot tell your move from another agent's.
+    extra: list[str] = []
+    if args.whole_rename:
+        here = os.path.abspath(args.cwd or os.getcwd())
+        named = {os.path.normpath(os.path.join(here, path)) for path in args.paths}
+        extra = [path for path in rename_sources(args.cwd, args.paths) if path not in named]
+
     _, rc, err = git(["add", "--", *args.paths], cwd=args.cwd)
     if rc != 0:
         print(f"ERROR: git add failed: {err}", file=sys.stderr)
@@ -85,8 +143,9 @@ def main(argv: list[str]) -> int:
         commit_args = ["commit", "-F", args.message_file]
     else:
         commit_args = ["commit", "-m", args.message]
-    # The pathspec keeps any foreign staged entry out of this commit.
-    out, rc, err = git([*commit_args, "--", *args.paths], cwd=args.cwd)
+    # The old path is the other half of the caller's own move; without it the
+    # pathspec commits the new name and strands the deletion.
+    out, rc, err = git([*commit_args, "--", *args.paths, *extra], cwd=args.cwd)
     if rc != 0:
         print(f"ERROR: git commit failed: {err or out}", file=sys.stderr)
         return EXIT_GIT

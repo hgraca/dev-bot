@@ -103,6 +103,108 @@ setup() {
     assert_output "initial"
 }
 
+@test "a staged rename commits both of its sides" {
+    git -C "$REPO" mv one.txt renamed.txt
+    run bash "$TOOL" --whole-rename --message-file "$MSG" --cwd "$REPO" renamed.txt
+    assert_success
+    # The commit carries the rename, not just the new name: the old path's
+    # deletion belongs to the caller's own move.
+    run git -C "$REPO" show --name-status -M --format= HEAD
+    assert_output --partial "renamed.txt"
+    assert_output --partial "one.txt"
+    run git -C "$REPO" status --porcelain
+    assert_output ""
+}
+
+@test "another agent's staged rename does not ride along" {
+    git -C "$REPO" mv two.txt two-renamed.txt
+    echo "changed" >>"$REPO/one.txt"
+    run bash "$TOOL" --whole-rename --message-file "$MSG" --cwd "$REPO" one.txt
+    assert_success
+    run git -C "$REPO" show --name-status --format= HEAD
+    assert_output --partial "one.txt"
+    refute_output --partial "two-renamed.txt"
+    # The foreign rename is still staged, exactly as it was left.
+    run git -C "$REPO" status --porcelain
+    assert_output "R  two.txt -> two-renamed.txt"
+}
+
+@test "a rename whose content was rewritten still commits both sides" {
+    git -C "$REPO" mv one.txt renamed.txt
+    # Rewritten far enough to fall below git's rename threshold once staged.
+    seq 100 140 >"$REPO/renamed.txt"
+    run bash "$TOOL" --whole-rename --message-file "$MSG" --cwd "$REPO" renamed.txt
+    assert_success
+    run git -C "$REPO" status --porcelain
+    assert_output ""
+}
+
+@test "another agent's staged deletion is not mistaken for our rename" {
+    # Their deletion, staged; the file itself is still in the worktree.
+    git -C "$REPO" rm -q --cached one.txt
+    # Our new file is a byte-for-byte copy — rename detection would pair them.
+    cp "$REPO/one.txt" "$REPO/one-copy.txt"
+    run bash "$TOOL" --message-file "$MSG" --cwd "$REPO" one-copy.txt
+    assert_success
+    run git -C "$REPO" show --name-status --format= HEAD
+    assert_output --partial "one-copy.txt"
+    refute_output --partial "one.txt"
+    run git -C "$REPO" status --porcelain
+    assert_output --partial "D  one.txt"
+}
+
+@test "a rename named through a subdirectory --cwd commits both sides" {
+    mkdir -p "$REPO/sub"
+    echo "inner" >"$REPO/sub/inner.txt"
+    git -C "$REPO" add sub/inner.txt
+    git -C "$REPO" commit -q -m "inner"
+    git -C "$REPO" mv sub/inner.txt sub/moved.txt
+    run bash "$TOOL" --whole-rename --message-file "$MSG" --cwd "$REPO/sub" moved.txt
+    assert_success
+    run git -C "$REPO" status --porcelain
+    assert_output ""
+}
+
+@test "an absolute named path at the repository root commits both sides" {
+    git -C "$REPO" mv one.txt renamed.txt
+    run bash "$TOOL" --whole-rename --message-file "$MSG" --cwd "$REPO" "$REPO/renamed.txt"
+    assert_success
+    run git -C "$REPO" status --porcelain
+    assert_output ""
+}
+
+@test "a symlinked checkout path still commits both sides" {
+    git -C "$REPO" mv one.txt renamed.txt
+    # The alias resolves to the same repo; git reports the resolved toplevel.
+    ln -s "$REPO" "$BATS_TEST_TMPDIR/alias"
+    run bash "$TOOL" --whole-rename --message-file "$MSG" --cwd "$BATS_TEST_TMPDIR/alias" \
+        "$BATS_TEST_TMPDIR/alias/renamed.txt"
+    assert_success
+    run git -C "$REPO" status --porcelain
+    assert_output ""
+}
+
+@test "a rename of a tracked symlink commits both sides" {
+    ln -s two.txt "$REPO/link.txt"
+    git -C "$REPO" add link.txt
+    git -C "$REPO" commit -q -m "link"
+    git -C "$REPO" mv link.txt moved-link.txt
+    run bash "$TOOL" --whole-rename --message-file "$MSG" --cwd "$REPO" "$REPO/moved-link.txt"
+    assert_success
+    run git -C "$REPO" status --porcelain
+    assert_output ""
+}
+
+@test "without --whole-rename a staged rename keeps its old path staged" {
+    # Another agent's move: naming its target must not commit their deletion.
+    git -C "$REPO" mv one.txt theirs.txt
+    echo "changed" >>"$REPO/theirs.txt"
+    run bash "$TOOL" --message-file "$MSG" --cwd "$REPO" theirs.txt
+    assert_success
+    run git -C "$REPO" status --porcelain
+    assert_output --partial "D  one.txt"
+}
+
 @test "a bare dot is refused" {
     echo "changed" >>"$REPO/one.txt"
     run bash "$TOOL" --message-file "$MSG" --cwd "$REPO" .

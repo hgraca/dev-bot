@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---
-# description: Stage exactly the named paths and commit them in one call — never -A, never a whole tree, with --fixup support for correcting an earlier commit
+# description: Stage exactly the named paths and commit them in one call — never -A, never a whole tree, with --fixup support for correcting an earlier commit; --whole-rename commits both sides of a rename you staged
 # ---
 # =============================================================================
 # src/agentic/git/tools/git-commit.mcp.sh
@@ -26,7 +26,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"git-commit","description":"Stage exactly the named paths and commit them in one call: never a whole tree, a pathspec keeps any foreign staged entry out, and --fixup records a correction for an earlier commit.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [--message-file <path> | -m <message> | --fixup <sha>] [--cwd <dir>] -- <paths...>."}},"required":["args"]}}
+{"name":"git-commit","description":"Stage exactly the named paths and commit them in one call: never a whole tree, a pathspec keeps any foreign staged entry out, --fixup records a correction for an earlier commit, and --whole-rename commits both sides of a rename you staged.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [--message-file <path> | -m <message> | --fixup <sha>] [--whole-rename] [--cwd <dir>] -- <paths...>."}},"required":["args"]}}
 JSON
     exit 0
     ;;
