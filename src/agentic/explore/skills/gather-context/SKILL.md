@@ -38,7 +38,7 @@ to generate it before continuing. If it exists, proceed to the next step.
 
 The orchestrator's delegation prompt contains two distinct sections:
 
-- **Keywords**: 1 or 2 words each (hyphenated compounds like `devbot:opencodebase-index` count as one word). These are search tokens — use them as-is for memory search, graphify, and codebase-engine queries. Do not split or rephrase them.
+- **Keywords**: 1 or 2 words each (hyphenated compounds like `devbot:codebase-index` count as one word). These are search tokens — use them as-is for memory search, graphify, and codebase-engine queries. Do not split or rephrase them.
 - **What I need to understand**: Sentences or questions that direct what to investigate. The report should answer these — they shape the focus of findings and the Summary section.
 
 If neither section was provided, ask for both before proceeding.
@@ -125,7 +125,7 @@ If you do NOT have the `graphify` MCP tools available, use glob + grep as fallba
 
 ### 6. Gather codebase patterns and architecture context (code-related topics only)
 
-Use the project's active codebase engine. Consult the `devbot:opencodebase-index` skill — the shared slot that documents whichever engine `codebase_index_provider` selects (`codebase-memory` by default, `opencodebase-index` otherwise) — and use the MCP tools it names. If the engine is unavailable, says the project is not indexed, or reports the index as stale, record that in one line and fall back to grep/read; do not retry the same call.
+Use the project's active codebase engine. Load the `devbot:codebase-index` skill and use its verbs — `search-codebase`, `read-codebase-symbol`, `trace-codebase-calls` — which answer on whichever engine `codebase_index_provider` selects. If the engine is unavailable, says the project is not indexed, or reports the index as stale, record that in one line and fall back to grep/read; do not retry the same call.
 
 If those MCP tools are not available, use glob + grep as fallback:
 
@@ -258,7 +258,7 @@ Produce structured Markdown report with sections:
 
 ## Codebase insights
 
-<!-- insights from the active codebase engine (see the `devbot:opencodebase-index` skill) — omit if not code-related -->
+<!-- insights from the active codebase engine (see the `devbot:codebase-index` skill) — omit if not code-related -->
 
 ## Directory Structure
 

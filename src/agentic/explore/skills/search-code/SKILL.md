@@ -24,11 +24,11 @@ from.
 
 | Question type                                          | Tool                        | Why                                                                             |
 | ------------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------- |
-| Meaning-based search ("where is auth logic?")          | codebase engine             | The active engine's semantic search tool — see `devbot:opencodebase-index`      |
-| Quick metadata lookup ("find payment handler")         | codebase engine             | Location-only variant when the engine has one — cheaper than full search        |
-| Jump to definition ("where is validateToken defined?") | codebase engine             | Finds authoritative source, skips tests/docs/examples                           |
-| Who calls this? / What does this call?                 | codebase engine             | Traces callers or callees by function name                                      |
-| Find similar code (duplicate detection, refactoring)   | codebase engine             | Similarity search over the codebase                                             |
+| Meaning-based search ("where is auth logic?")          | `search-codebase`           | Engine-agnostic verb; see `devbot:codebase-index`                               |
+| Quick lookup ("find payment handler")                  | `search-codebase`           | Ranked locations; `Read` the one you need                                       |
+| Jump to definition ("where is validateToken defined?") | `read-codebase-symbol`      | Authoritative source, skipping tests and examples                               |
+| Who calls this? / What does this call?                 | `trace-codebase-calls`      | Callers and callees by symbol, to a depth                                       |
+| Duplicate or similar code                              | engine MCP escape hatch     | No facade verb: only the embeddings engine offers it                            |
 | File path lookup by pattern                            | `Glob`                      | Fast glob matching (`**/*.ts`, `src/**/Handler.php`)                            |
 | Exact string or regex in file contents                 | `Grep`                      | Regex search across files, filterable by extension                              |
 | Same, when raw output would swamp the context          | `search` (devbot-tools)     | Per-file digest — path, match count, first hits — so one call replaces a re-run |
@@ -39,26 +39,33 @@ from.
 
 ## Detailed Guidance
 
-### Codebase engine (`devbot:opencodebase-index`)
+### Codebase engine (`devbot:codebase-index`)
 
 The project's active codebase engine, selected by `codebase_index_provider` —
-meaning-based search, definition lookup, call-graph tracing, and similarity
-search. The two engines (`opencodebase-index`, `codebase-memory`) are mutually
-exclusive, so exactly one is wired.
+meaning-based search, definition lookup, and call-graph tracing behind one
+engine-agnostic vocabulary. The two engines (`opencodebase-index`,
+`codebase-memory`) are mutually exclusive, so exactly one is wired — and **you
+never name one**.
 
 **Use when:**
 
 - "Where is authentication logic?"
-- "Find function that validates user permissions"
-- "How is event bus configured?"
+- "Find function that validates user permissions?"
+- "Where is validateToken defined?"
+- "What calls this function?"
 
-**Engine specifics** — each engine's MCP tools and usage are documented in the
-ACTIVE engine's own skill: `devbot:opencodebase-index` resolves to whichever engine
-is wired, so load it for the current tool set. Representative tools: the
-`opencodebase-index` engine provides `codebase_search`, `codebase_peek`,
-`implementation_lookup`, `call_graph`, `find_similar`; `codebase-memory`
-provides `search_graph`, `search_code`, `trace_path`, `get_code_snippet`,
-`get_architecture`.
+**Verbs** — see `devbot:codebase-index` for the full set and the capability
+table:
+
+| Verb                   | Answers                              |
+| ---------------------- | ------------------------------------ |
+| `search-codebase`      | Find code by describing what it does |
+| `read-codebase-symbol` | The definition body of one symbol    |
+| `trace-codebase-calls` | Callers and callees, to a depth      |
+| `reindex-codebase`     | Refresh the index for this checkout  |
+
+A verb the selected engine cannot serve answers a structured `unsupported`
+envelope (`status: unsupported`) — treat it as the answer, not a failure.
 
 **Tips:**
 
@@ -213,8 +220,8 @@ AST-based structural pattern matching.
 3. **Know file name pattern?** → `Glob`
 4. **Know exact string to find?** → `Grep`
 5. **Need structural code pattern?** → `ast-grep`
-6. **Need to find code by meaning?** → the codebase engine (`devbot:opencodebase-index` skill)
-7. **Need to find definition?** → the codebase engine (`devbot:opencodebase-index` skill)
-8. **Need callers/callees?** → the codebase engine (`devbot:opencodebase-index` skill)
+6. **Need to find code by meaning?** → `search-codebase`
+7. **Need to find definition?** → `read-codebase-symbol`
+8. **Need callers/callees?** → `trace-codebase-calls`
 9. **Need cross-file architecture?** → `graphify query` / MCP tools (`graphify_god_nodes`, `graphify_graph_stats`)
 10. **Need full directory context?** → `repomix pack`

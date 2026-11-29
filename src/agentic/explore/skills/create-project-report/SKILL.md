@@ -59,7 +59,7 @@ exhaustive reads wasteful.
 4. **Architecture artefacts**: `docs/architecture*.md`, ADRs (`docs/adr/`, `.ai/adr/`), `.agents/memory/latent/ADRs/`,
    `.agents/memory/latent/PDRs/`.
 5. **Source tree**: sample one or two representative files per major component to confirm patterns (layering,
-   naming, framework usage). Use `repomix` or `codebase-peek` to bulk-scan when many files belong to same
+   naming, framework usage). Use `repomix` or `search-codebase` to bulk-scan when many files belong to same
    concern — see `search-code` for tool selection.
 6. **Tests**: locate test root, identify framework, note layering convention (unit/integration/e2e).
 7. **CI/CD**: `.github/workflows/`, `.gitlab-ci.yml`, Jenkins — identify which CI is used, which workflows/jobs exist, what each tests or does (lint, static analysis, unit/integration/e2e tests, build, deploy), and what manual actions are available (`workflow_dispatch`, retry, deploy buttons). Also note `Makefile` targets and lint/format config.
@@ -217,7 +217,7 @@ Prefer these tools for efficient exploration:
 - `devbot:graphify` — query codebase knowledge graph for architecture, core abstractions, and concept paths.
   Use first when available; see `devbot:graphify`.
 - `repomix` — bulk-pack folder when needing broad context across many files in one area.
-- `devbot:opencodebase-index` (`codebase_peek`, `codebase_search`) — locate concepts and definitions semantically.
+- `devbot:codebase-index` (`search-codebase`, `read-codebase-symbol`) — locate concepts and read definitions, engine-agnostic.
 - `glob` / `grep` — exact filename and pattern lookup.
 - `ast-grep` — structural code search when prose grep ambiguous.
 

@@ -387,13 +387,8 @@ _reset_fixture() {
   [ -f "$MODULE_DIR/init.sh" ]
 }
 
-@test "skill file exists" {
-  [ -f "$MODULE_DIR/skills/SKILL.md" ]
-}
-
-@test "skill file has frontmatter" {
-  run head -1 "$MODULE_DIR/skills/SKILL.md"
-  assert_output --partial "---"
+@test "the module ships no skill of its own (the codebase-index facade owns the slot)" {
+  [ ! -e "$MODULE_DIR/skills/SKILL.md" ]
 }
 
 @test "up removes only its own index lock, not a same-named file elsewhere" {

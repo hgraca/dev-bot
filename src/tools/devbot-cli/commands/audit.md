@@ -123,7 +123,7 @@ If you are **not** running as devbot (the audit was launched under teamlead or a
 
   **qmd** — no GPU check: qmd is BM25-only (no model, no embeddings — ADR `20260913072905-qmd-bm25-only-no-model-downloads`). Do not look for GGUF models, `qmd doctor` device lines, or GPU config for qmd.
 
-  **opencodebase-index** — embeddings go through ollama. (1) Read the provider config (`.opencode/opencodebase-index.json` — `customProvider.baseUrl` / `embeddingProvider`). (2) Check the ollama API (`curl <baseUrl>/api/tags` — is the embedding model present?). (3) Check whether the serving ollama uses the GPU — `curl <baseUrl>/api/ps` shows running models with VRAM usage (`size_vram` > 0 = on GPU), or `nvidia-smi` shows an ollama process with memory. Cross-check:
+  **opencodebase-index** — embeddings go through ollama. (1) Read the provider config (`.opencode/codebase-index.json` — `customProvider.baseUrl` / `embeddingProvider`). (2) Check the ollama API (`curl <baseUrl>/api/tags` — is the embedding model present?). (3) Check whether the serving ollama uses the GPU — `curl <baseUrl>/api/ps` shows running models with VRAM usage (`size_vram` > 0 = on GPU), or `nvidia-smi` shows an ollama process with memory. Cross-check:
   - GPU **present** → the embedding model should be served with GPU acceleration. FAIL if ollama runs it CPU-only while a GPU is available and usable (report `api/ps` or `nvidia-smi` evidence).
   - GPU **absent** → ollama runs CPU — acceptable; FAIL only if it attempts GPU and fails.
 

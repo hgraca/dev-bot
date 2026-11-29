@@ -258,6 +258,24 @@ ever wired. An explicit `modules`-map `false` on the _selected_ engine still
 hard-disables it (no codebase engine); enabling the _non-selected_ one via
 `modules` is ignored.
 
+**Nobody names the engine.** The `codebase-index` module is a facade over
+whichever engine this key selects: `search-codebase`, `trace-codebase-calls`,
+`reindex-codebase` and the rest of its verbs answer on either one, and answer a
+structured `unsupported` envelope for a capability the selected engine lacks
+(`query-codebase-graph` and `summarize-codebase-architecture` exist only under
+`codebase-memory`). Instructions written against the facade survive a flip.
+
+**Rename (1.26.0):** the Ollama engine module is now `opencodebase-index`; it
+was `codebase-index`, which is now the facade's name. The `1.26.0` migration
+rewrites a pinned `"codebase-index"` value, and the old spelling stays accepted
+at runtime for one release.
+
+The engine is **off unless this key selects it**, and that is the only switch:
+no `modules` entry is needed, and none is shipped. An explicit
+`"opencodebase-index": false` in the map would beat this key — the module gate
+treats an explicit value as authoritative — leaving a machine that selected the
+engine with no engine at all.
+
 **Upgrade note:** existing installs that do not set this key get the
 `codebase-memory` default and will stop registering `opencodebase-index` on the
 next reinit. Pin `"codebase_index_provider": "opencodebase-index"` _before_

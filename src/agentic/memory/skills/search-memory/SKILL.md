@@ -9,15 +9,15 @@ Use when you need to search memory about passed learnings, decisions, technology
 
 When you need information, use right tool for question type:
 
-| Question type                                  | Tool                                             |
-| ---------------------------------------------- | ------------------------------------------------ |
-| Reusable lessons (tech-specific)               | Use `search-memories` tool                       |
-| Project-specific lessons                       | Use `search-memories` tool                       |
-| Product decisions + stakeholder answers (PDRs) | Use `search-memories` tool                       |
-| Architectural/technical decisions (ADRs)       | Use `search-memories` tool                       |
-| Memory recall ("did we ever...?")              | Use `search-memories` tool                       |
-| Architecture, relationships, god nodes         | Use `devbot:graphify` skill                      |
-| Code by meaning ("find auth logic")            | Use the `opencodebase-index` MCP (ask naturally) |
+| Question type                                  | Tool                                                           |
+| ---------------------------------------------- | -------------------------------------------------------------- |
+| Reusable lessons (tech-specific)               | Use `search-memories` tool                                     |
+| Project-specific lessons                       | Use `search-memories` tool                                     |
+| Product decisions + stakeholder answers (PDRs) | Use `search-memories` tool                                     |
+| Architectural/technical decisions (ADRs)       | Use `search-memories` tool                                     |
+| Memory recall ("did we ever...?")              | Use `search-memories` tool                                     |
+| Architecture, relationships, god nodes         | Use `devbot:graphify` skill                                    |
+| Code by meaning ("find auth logic")            | Use `search-codebase` (`devbot:codebase-index`, ask naturally) |
 
 `search-memories` covers every recall question — it searches the project memory
 tree (`latent/`, `work/`, `thinking/` and `active/`), the shared global store,

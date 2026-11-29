@@ -4,15 +4,16 @@
 #
 # The codebase engine is chosen at runtime by `codebase_index_provider` — either
 # `opencodebase-index` (Ollama semantic index) or `codebase-memory` (tree-sitter
-# graph). The two engines share ONE skill slot, `devbot:opencodebase-index`, and each
-# engine's own skill documents that engine's MCP tools. Instructions that name
-# one engine's tools are therefore wrong on half the flips.
+# graph). Neither engine ships a skill: the `codebase-index` facade owns the only
+# slot, `devbot:codebase-index`, and answers every verb on whichever engine is
+# wired. Instructions that name an engine or one engine's tools are therefore
+# wrong on half the flips.
 #
 # This bit, hard: `gather-context` told scout to "use the `opencodebase-index` MCP
 # tools" while the default provider had already moved to `codebase-memory`, so
 # every scout run reached a semantic index with no embedding provider and
-# errored. The route must stay the shared slot; tool names belong in the engine
-# skills.
+# errored. The route must stay the facade slot; tool names belong in the facade
+# skill, and engine names belong nowhere.
 # =============================================================================
 
 setup() {
@@ -48,18 +49,33 @@ _ENGINE_TOOLS=(
   query_graph detect_changes get_graph_schema
 )
 
-@test "gather-context, search-code and scout route to the shared devbot:opencodebase-index slot" {
+@test "gather-context, search-code and scout route to the devbot:codebase-index facade" {
   local missing="" rel
   for rel in "${SLOT_REFERENCING_FILES[@]}"; do
     if [[ ! -f "${PROJECT_ROOT}/${rel}" ]]; then
       missing+="${rel} (absent)\n"
       continue
     fi
-    grep -qF 'devbot:opencodebase-index' "${PROJECT_ROOT}/${rel}" || missing+="${rel}\n"
+    grep -qF 'devbot:codebase-index' "${PROJECT_ROOT}/${rel}" || missing+="${rel}\n"
   done
   if [[ -n "${missing}" ]]; then
-    printf 'Not routing through the shared codebase slot:\n%b' "${missing}" >&2
-    fail "codebase-engine instructions must reference devbot:opencodebase-index"
+    printf 'Not routing through the codebase-index facade:\n%b' "${missing}" >&2
+    fail "codebase-engine instructions must reference devbot:codebase-index"
+  fi
+}
+
+@test "no instruction references an engine as a skill (neither engine ships one)" {
+  local hits="" rel
+  for rel in "${PROJECT_ROOT}/src/agentic/explore/skills/gather-context/SKILL.md" \
+    "${PROJECT_ROOT}/src/agentic/explore/skills/search-code/SKILL.md" \
+    "${PROJECT_ROOT}/src/agentic/explore/skills/create-project-report/SKILL.md" \
+    "${PROJECT_ROOT}/src/agentic/devteam/agents/scout.md"; do
+    grep -qF 'devbot:opencodebase-index' "${rel}" && hits+="${rel} (opencodebase-index)\n"
+    grep -qF 'devbot:codebase-memory' "${rel}" && hits+="${rel} (codebase-memory)\n"
+  done
+  if [[ -n "${hits}" ]]; then
+    printf 'An engine named as a skill:\n%b' "${hits}" >&2
+    fail "the engines ship no skill — route through devbot:codebase-index"
   fi
 }
 

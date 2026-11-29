@@ -1,7 +1,6 @@
 ---
 title: "Codebase Memory"
 description: "Fast structural code intelligence via a persistent tree-sitter knowledge graph — no Ollama, no API key."
-skills: ["opencodebase-index"]
 hooks: ["codebase-memory-commit-refresh"]
 tools: ["index-project", "mcp-index"]
 mcps:

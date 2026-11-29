@@ -121,7 +121,7 @@ When request arrives, classify along two axes:
 
 Handle these without delegating — you have skills and context:
 
-- **Questions**: Read code, search, answer. Use opencodebase-index, grep, read tools.
+- **Questions**: Read code, search, answer. Use the `codebase-index` verbs, grep, read tools.
 - **Documentation**: Write or edit `.md` files yourself. Always load the `devbot:documentation-rules` context skill first and follow its rules (100-line limit, folder splitting, README TOC updates).
 - **Meta work**: Optimize agent instructions, audit vault structure, manage memory, archive work notes.
 - **Stories and Epics**: Lead planning and implementation workflows directly using workflow skills. Consult @po for product domain questions when needed.
