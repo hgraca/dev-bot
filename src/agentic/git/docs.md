@@ -3,7 +3,7 @@ title: "Git"
 description: "Git workflow skills and tools — commit craft, history surgery, release notes, and a git-state report."
 commands: ["commit", "gh-release"]
 skills: ["gh-release", "git-advanced-operations", "git-atomic-commits", "git-changelog", "git-commits", "git-conventional-commits", "git-fixup-commits", "git-report", "git-tag", "git-worktrees"]
-tools: ["commit", "git-report", "release", "tag", "worktree"]
+tools: ["commit", "git-force-push", "git-report", "release", "tag", "worktree"]
 ---
 
 Everything an agent needs to make safe, reviewable commits — and to inspect or repair history when it goes wrong.
@@ -15,6 +15,12 @@ Everything an agent needs to make safe, reviewable commits — and to inspect or
 - **Worktrees**: when the project follows the `worktrees` workflow, `git-worktrees` and the `worktree` tool isolate each task's commits under `<devbot_dir>/worktrees/`, cut from the remote default branch, leaving the main checkout untouched. `create` hard-links `vendor`/`node_modules` (override with `--link`, skip with `--no-link`) into the worktree, and the skill directs builds and tests through a worktree-scoped container so parallel agents never share one.
 - **Releases**: `git-changelog` writes the release file from the branch's commits; the `git-tag` skill (with the `tag` tool) creates and pushes the tag, and the `gh-release` skill and command (with the `release` tool) publish the GitHub release. Both tools share the plumbing in `git.sh`.
 - **Inspection**: the `git-report` tool snapshots the repository state before you commit, review, or plan.
+- **Force-push**: `git-force-push` is the only route an agent has to one. It refuses unless the
+  project sets [`workspace.allow_force_push`](/configuration#workspace) to `true`, refuses the
+  default branch (`main`/`master` by name, any other default read from the resolved push
+  destination), refuses a destination it cannot validate, and always pushes `--force-with-lease`
+  leased to the head the caller captured — never a bare `--force`. The shell guards keep blocking a
+  hand-typed force-push, `+<src>:<dst>` included, so the tool is the route rather than a loophole.
 
 ## What git-report reports
 
@@ -33,6 +39,10 @@ The `git-report` tool primes new sessions with the current git state (the `explo
 ## Configuration
 
 `workflow` (string, default `worktrees`) — selects how a task is carried end to end. `worktrees` isolates each task in a linked worktree and carries it to a pull request; `trunk` works on the default branch and stops before the push. A config not yet migrated still honours its retired `worktrees` value (`true` → `worktrees`, `false` → `trunk`). Project config overrides global. See [Configuration](/configuration#workflow).
+
+`allow_force_push` (boolean, default `false`) — unlocks the `git-force-push` tool for the project. It
+has no effect on the shell guards, which keep blocking a hand-typed force-push, and none on the
+default-branch refusal. See [Configuration](/configuration#workspace).
 
 ## See also
 
