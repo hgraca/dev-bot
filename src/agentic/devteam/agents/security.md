@@ -4,7 +4,6 @@ description: "Security Engineer — performs security audits, threat modelling, 
 mode: subagent
 temperature: 0.1
 permission:
-  edit: deny
   task: deny
 ---
 

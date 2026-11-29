@@ -4,14 +4,6 @@ description: "Product Owner — product domain expert, owns backlog grooming, an
 mode: subagent
 temperature: 0.2
 permission:
-  bash:
-    "*": deny
-    "*record-grades.py*": allow
-  pty_spawn: deny
-  pty_write: deny
-  pty_read: deny
-  pty_kill: deny
-  pty_list: deny
   task: deny
 ---
 
