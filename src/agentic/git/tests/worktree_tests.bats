@@ -411,6 +411,206 @@ worktree() {
   assert_output --partial "FATAL:"
 }
 
+# ── create: runtime state linking ────────────────────────────────────────────
+
+# Runtime state the project reads but git does not carry: a kubeconfig, the
+# certificates it trusts, the .env its Makefile includes. Symbolic links, not
+# hard links — a rewrite of the file must stay one file, not two copies.
+@test "create: symlinks the runtime state the main checkout has" {
+  mkdir -p "$WORK/.kube" "$WORK/.certs"
+  printf 'apiVersion: v1\n' > "$WORK/.kube/config"
+  printf 'pem\n' > "$WORK/.certs/tls.pem"
+  printf 'APP=1\n' > "$WORK/.env"
+
+  worktree create feat/runtime
+
+  assert_success
+  local wt="$WORKTREES/feat-runtime"
+  assert [ -L "$wt/.kube" ]
+  assert [ -L "$wt/.certs" ]
+  assert [ -L "$wt/.env" ]
+  assert_equal "$(readlink "$wt/.kube")" "$WORK/.kube"
+  assert_equal "$(readlink "$wt/.env")" "$WORK/.env"
+  assert_equal "$(cat "$wt/.kube/config")" "apiVersion: v1"
+  assert_equal "$(cat "$wt/.env")" "APP=1"
+}
+
+@test "create: stays silent when the main checkout has no runtime state" {
+  # Unlike a dependency dir, absent runtime state is not a defect: the project
+  # simply does not keep any, and three warnings per worktree would be noise.
+  worktree create feat/no-runtime
+
+  assert_success
+  refute_output --partial ".kube"
+  refute_output --partial ".certs"
+  refute_output --partial ".env"
+  assert [ ! -e "$WORKTREES/feat-no-runtime/.kube" ]
+}
+
+@test "create: --no-link skips the runtime state too" {
+  printf 'APP=1\n' > "$WORK/.env"
+
+  worktree create feat/no-runtime-link --no-link
+
+  assert_success
+  assert [ ! -e "$WORKTREES/feat-no-runtime-link/.env" ]
+}
+
+@test "create: --link replaces the dependency dirs, not the runtime state" {
+  printf 'APP=1\n' > "$WORK/.env"
+  mkdir -p "$WORK/lib"
+  printf 'l\n' > "$WORK/lib/a.txt"
+
+  worktree create feat/link-plus-runtime --link lib
+
+  assert_success
+  assert [ -L "$WORKTREES/feat-link-plus-runtime/.env" ]
+  assert [ "$WORK/lib/a.txt" -ef "$WORKTREES/feat-link-plus-runtime/lib/a.txt" ]
+  assert [ ! -e "$WORKTREES/feat-link-plus-runtime/vendor" ]
+}
+
+@test "create: leaves a runtime path already in the worktree untouched" {
+  # A tracked file of the same name arrives with the checkout — it is not
+  # replaced by a link to the main checkout's copy.
+  printf 'TRACKED=yes\n' > "$WORK/.env"
+  git -C "$WORK" add -f .env
+  git -C "$WORK" commit -qm "track .env"
+  git -C "$WORK" push -q origin main
+  git -C "$WORK" fetch -q origin
+
+  worktree create feat/runtime-exists
+
+  assert_success
+  assert_output --partial "WARN:"
+  assert_output --partial ".env already exists in the worktree"
+  assert [ ! -L "$WORKTREES/feat-runtime-exists/.env" ]
+  assert_equal "$(cat "$WORKTREES/feat-runtime-exists/.env")" "TRACKED=yes"
+
+  # No link was made, so nothing is ignored: the shared exclude stays clean.
+  run bash -c "sed -n '/linked runtime state/,/<<< DEVBOT - linked runtime/p' '$WORK/.git/info/exclude'"
+  refute_output --partial "/.env"
+}
+
+@test "create: a linked runtime path keeps git status clean and remove working" {
+  # Locally this discriminates through .kube: git does not match a
+  # `/`-terminated pattern against a symlink, so a directory-style ignore line
+  # would leave .kube untracked and make `remove` refuse the worktree.
+  mkdir -p "$WORK/.kube"
+  printf 'c\n' > "$WORK/.kube/config"
+  printf 'APP=1\n' > "$WORK/.env"
+
+  worktree create feat/runtime-clean
+  assert_success
+
+  local wt="$WORKTREES/feat-runtime-clean"
+  run bash -c "cd '$wt' && git status --porcelain"
+  assert_success
+  assert_output ""
+
+  worktree remove feat/runtime-clean
+  assert_success
+}
+
+@test "create: a later create keeps an earlier worktree's links ignored" {
+  # The exclude file is the repository's, shared by every worktree. B must link
+  # a SUBSET of A's links, or the pre-union code — which only rewrote the
+  # section when it had linked something — would pass this test untouched.
+  mkdir -p "$WORK/.kube" "$WORK/.certs"
+  printf 'c\n' > "$WORK/.kube/config"
+  printf 'pem\n' > "$WORK/.certs/tls.pem"
+  worktree create feat/seq-a
+  assert_success
+
+  mv "$WORK/.kube" "$SANDBOX/kube-away"
+  worktree create feat/seq-b
+  assert_success
+  assert [ -L "$WORKTREES/feat-seq-b/.certs" ]
+  assert [ ! -e "$WORKTREES/feat-seq-b/.kube" ]
+
+  run bash -c "cd '$WORKTREES/feat-seq-a' && git status --porcelain"
+  assert_success
+  assert_output ""
+
+  worktree remove feat/seq-a
+  assert_success
+}
+
+@test "create: a later --link keeps an earlier worktree's links ignored" {
+  mkdir -p "$WORK/libs" "$WORK/extra"
+  printf 'l\n' > "$WORK/libs/a.txt"
+  printf 'e\n' > "$WORK/extra/a.txt"
+  worktree create feat/dep-a --link libs
+  assert_success
+
+  worktree create feat/dep-b --link extra
+  assert_success
+
+  run bash -c "cd '$WORKTREES/feat-dep-a' && git status --porcelain"
+  assert_success
+  assert_output ""
+
+  worktree remove feat/dep-a
+  assert_success
+}
+
+@test "create: writes no runtime ignore for a project that has none" {
+  # An unnecessary entry hides a root-level .env the developer adds later, in
+  # the main checkout too: nothing removes it again.
+  worktree create feat/no-runtime-ignore
+  assert_success
+
+  run bash -c "grep -c 'linked runtime state' '$WORK/.git/info/exclude' || true"
+  assert_success
+  assert_output "0"
+}
+
+@test "create: the runtime ignore is anchored, so a nested .env stays visible" {
+  # A bare `.env` pattern would ignore every .env at any depth, in the main
+  # checkout too — silently hiding a real untracked file.
+  mkdir -p "$WORK/frontend"
+  printf 'X=1\n' > "$WORK/frontend/.env"
+  printf 'APP=1\n' > "$WORK/.env"
+
+  worktree create feat/nested-env
+  assert_success
+
+  assert [ -L "$WORKTREES/feat-nested-env/.env" ]
+  run bash -c "cd '$WORK' && git status --porcelain"
+  assert_success
+  # An ignored frontend/.env would leave `frontend/` empty and unreported.
+  assert_output --partial "?? frontend/"
+  refute_output --partial "?? .env"
+}
+
+@test "create: takes over an exclude lock its owner abandoned" {
+  # A lock left by a killed run must not wedge the tool forever.
+  mkdir -p "$WORK/.kube"
+  printf 'c\n' > "$WORK/.kube/config"
+  printf '999.1\n' > "$WORK/.git/info/exclude.devbot-lock"
+
+  worktree create feat/stale-lock
+
+  assert_success
+  assert [ -L "$WORKTREES/feat-stale-lock/.kube" ]
+  assert [ ! -e "$WORK/.git/info/exclude.devbot-lock" ]
+}
+
+@test "create: never reclaims an exclude lock on a fresh stamp" {
+  # The takeover window is what protects a live holder; a fresh stamp must be
+  # waited for, never evicted, whatever the holder is doing.
+  mkdir -p "$WORK/.kube"
+  printf 'c\n' > "$WORK/.kube/config"
+  printf '777.%s\n' "$(date +%s)" > "$WORK/.git/info/exclude.devbot-lock"
+  ( sleep 1; rm -f "$WORK/.git/info/exclude.devbot-lock" ) &
+
+  worktree create feat/fresh-lock
+
+  assert_success
+  assert [ ! -e "$WORK/.git/info/exclude.devbot-lock" ]
+  run bash -c "cd '$WORKTREES/feat-fresh-lock' && git status --porcelain"
+  assert_output ""
+}
+
 # ── enabled / workflow ───────────────────────────────────────────────────────
 
 @test "enabled: reports true by default" {

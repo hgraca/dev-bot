@@ -14,7 +14,8 @@
 #                      new untracked branch <branch> based on --base <ref>
 #                      (default: origin/<default>), then hard-link the
 #                      dependency dirs listed by --link (default: vendor,
-#                      node_modules) from the main checkout. Prints the worktree
+#                      node_modules) and symlink the runtime state (.kube,
+#                      .certs, .env) from the main checkout. Prints the worktree
 #                      path (stdout). Refused when the project follows a
 #                      workflow other than `worktrees`.
 #   enabled          — print true/false and exit 0/1 for the resolved workflow;
@@ -44,6 +45,10 @@ SCRIPT_DIR="$(cd -P "$(dirname "${SCRIPT_SOURCE}")" && pwd)"
 source "${SCRIPT_DIR}/../functions.sh"
 
 DEFAULT_REMOTE="origin"
+
+# Set while `create` holds the repository's exclude lock; the EXIT trap releases it.
+_LOCK_FILE=""
+_LOCK_TOKEN=""
 
 _fatal() { echo "FATAL: $*" >&2; exit 1; }
 _warn() { echo "WARN: $*" >&2; }
@@ -209,19 +214,161 @@ _link_deps() {
   fi
 }
 
+# `rev-parse --git-path` answers relative to the repository when the checkout is
+# the main one, and absolute from a linked worktree; anchor it so a caller
+# running elsewhere cannot resolve it against its own directory.
+_exclude_file_for() {
+  local root="$1" rel
+  rel="$(git -C "${root}" rev-parse --git-path info/exclude)"
+  case "${rel}" in
+    /*) printf '%s\n' "${rel}" ;;
+    *) printf '%s/%s\n' "${root}" "${rel}" ;;
+  esac
+}
+
+# One writer at a time on the repository's exclude file: every write rewrites
+# the whole file and the merge reads it first, so two `create` runs interleaved
+# would drop each other's entries. `mkdir` is the portable atomic lock; `create`
+# takes it once for its whole write phase and never writes unlocked. Waits while
+# the owner is alive, takes over one whose owner stamp is over a minute old, and
+# gives up after two minutes — before anything has been created.
+_create_lock_acquire() {
+  local file="$1" lock="$1.devbot-lock" tries=0 token stale
+  while :; do
+    token="$$.$(date +%s)"
+    # noclobber makes creation and stamping one atomic step, so there is no
+    # window in which a lock exists without an owner to judge it by.
+    if (set -C && printf '%s\n' "${token}" > "${lock}") 2>/dev/null; then
+      printf '%s' "${token}"
+      return 0
+    fi
+    if _create_lock_stale "${lock}" "${tries}"; then
+      stale="${lock}.stale.$$.${tries}"
+      if mv "${lock}" "${stale}" 2>/dev/null; then
+        rm -f "${stale}" 2>/dev/null || true
+        continue
+      fi
+    fi
+    tries=$((tries + 1))
+    [[ "${tries}" -lt 2400 ]] \
+      || _fatal "create: another run holds ${file}.devbot-lock — retry when it finishes"
+    sleep 0.05
+  done
+}
+
+# Stale when the owner stamped itself longer ago than the takeover window. An
+# unreadable stamp is not trusted to be abandoned on the spot: a live owner
+# writes it microseconds after taking the lock, so it is only reclaimed after
+# the same window has passed with nothing written.
+_create_lock_stale() {
+  local lock="$1" tries="${2:-0}" stamp now
+  stamp="$(sed -n 's/^[^.]*\.\([0-9][0-9]*\)$/\1/p' "${lock}" 2>/dev/null | head -1)"
+  if [[ -z "${stamp}" ]]; then
+    [[ "${tries}" -ge 1200 ]]
+    return
+  fi
+  now="$(date +%s)"
+  [[ $((now - stamp)) -gt 60 ]]
+}
+
+# Removes the lock only while this process still owns it.
+_create_lock_release() {
+  local file="${1:-}" token="${2:-}" owner
+  [[ -n "${file}" ]] || return 0
+  owner="$(cat "${file}.devbot-lock" 2>/dev/null)" || return 0
+  [[ "${owner}" == "${token}" ]] || return 0
+  rm -f "${file}.devbot-lock" 2>/dev/null || true
+  return 0
+}
+
+# The section's current entries, so a rewrite can add to them.
+_section_entries() {
+  local file="$1" start="$2" end="$3"
+  [[ -f "${file}" ]] || return 0
+  awk -v s="${start}" -v e="${end}" '
+    $0 == s { inside = 1; next }
+    $0 == e { inside = 0; next }
+    inside && NF { print }
+  ' "${file}"
+}
+
+# Add to a section instead of replacing it. The exclude file is the
+# repository's — shared with the main checkout and every worktree — so a
+# shorter list strands a link another worktree still relies on.
+_upsert_section_keep() {
+  local file="$1" start="$2" end="$3"
+  shift 3
+  local line merged=()
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] || continue
+    merged+=("${line}")
+  done < <(
+    { _section_entries "${file}" "${start}" "${end}"; printf '%s\n' "$@"; } \
+      | awk 'NF && !seen[$0]++'
+  )
+  [[ "${#merged[@]}" -gt 0 ]] || return 0
+  _upsert_gitignore_section "${file}" "${start}" "${end}" "${merged[@]}"
+}
+
 # A linked dir need not be in the project's .gitignore; ignore it in the
-# worktree's own exclude so it never shows as untracked or blocks `remove`.
+# repository's exclude (shared by every worktree) so it never shows as
+# untracked in this one or blocks `remove`.
 _ignore_in_worktree() {
   local wt="$1"
   shift
   local exclude dir lines=()
-  exclude="$(git -C "${wt}" rev-parse --git-path info/exclude)"
+  exclude="$(_exclude_file_for "${wt}")"
   for dir in "$@"; do
     lines+=("${dir}/")
   done
-  _upsert_gitignore_section "${exclude}" \
+  _upsert_section_keep "${exclude}" \
     "# >>> DEVBOT - linked dependencies" \
     "# <<< DEVBOT - linked dependencies" \
+    "${lines[@]}"
+}
+
+# Runtime state the project reads but git does not carry: the kubeconfig, the
+# certificates it trusts, the .env a Makefile includes. Absent state is silent.
+_link_runtime() {
+  local root="$1" wt="$2"
+  shift 2
+  local name src dest linked=()
+  for name in "$@"; do
+    src="${root}/${name}"
+    dest="${wt}/${name}"
+    [[ -e "${src}" ]] || continue
+    if [[ -e "${dest}" || -L "${dest}" ]]; then
+      _warn "create: ${name} already exists in the worktree — skipping"
+      continue
+    fi
+    if ln -s "${src}" "${dest}" 2>/dev/null; then
+      linked+=("${name}")
+    else
+      _warn "create: could not link ${name} — link it by hand: ln -s $(printf '%q' "${src}") $(printf '%q' "${dest}")"
+    fi
+  done
+  # Only a link that exists needs ignoring, and an empty array must not be
+  # expanded: under `set -u`, bash before 4.4 makes that an unbound variable.
+  [[ "${#linked[@]}" -gt 0 ]] || return 0
+  _ignore_runtime_in_worktree "${wt}" "${linked[@]}"
+}
+
+# Anchored, and additive: the exclude file is the repository's, so a bare
+# `.env` would hide `sub/.env` too, and a list of only this run's links would
+# drop an earlier worktree's. No trailing slash either: git does not match that
+# against a symlink, which would leave the link untracked and block `remove`.
+_ignore_runtime_in_worktree() {
+  local wt="$1"
+  shift
+  local exclude name lines=()
+  [[ "$#" -gt 0 ]] || return 0
+  exclude="$(_exclude_file_for "${wt}")"
+  for name in "$@"; do
+    lines+=("/${name}")
+  done
+  _upsert_section_keep "${exclude}" \
+    "# >>> DEVBOT - linked runtime state" \
+    "# <<< DEVBOT - linked runtime state" \
     "${lines[@]}"
 }
 
@@ -230,7 +377,7 @@ _ignore_in_worktree() {
 _ignore_cache_in_worktree() {
   local wt="$1" rel="storage/cache/static_analysis"
   local exclude
-  exclude="$(git -C "${wt}" rev-parse --git-path info/exclude)"
+  exclude="$(_exclude_file_for "${wt}")"
   _upsert_gitignore_section "${exclude}" \
     "# >>> DEVBOT - static-analysis cache" \
     "# <<< DEVBOT - static-analysis cache" \
@@ -376,6 +523,13 @@ cmd_create() {
     _warn "create: the main checkout has uncommitted changes — leaving them there"
   fi
 
+  # Held across every write to the repository's exclude file below — the
+  # worktrees, dependency, runtime and cache sections — so two runs cannot
+  # interleave a read-modify-write over it.
+  _LOCK_FILE="$(_exclude_file_for "${root}")"
+  _LOCK_TOKEN="$(_create_lock_acquire "${_LOCK_FILE}")"
+  trap '_create_lock_release "${_LOCK_FILE}" "${_LOCK_TOKEN}"' EXIT
+
   _ensure_ignored "${root}" "${devbot_dir}"
 
   git -C "${root}" fetch --quiet "${DEFAULT_REMOTE}" || _fatal "create: git fetch failed"
@@ -395,6 +549,12 @@ cmd_create() {
 
   if [[ "${#link_dirs[@]}" -gt 0 ]]; then
     _link_deps "${root}" "${path}" "${link_dirs[@]}"
+  fi
+
+  # Not governed by --link: that flag names dependency dirs, and narrowing it
+  # must not silently drop the state the project needs to run at all.
+  if [[ "${no_link}" != "true" ]]; then
+    _link_runtime "${root}" "${path}" .kube .certs .env
   fi
 
   _copy_static_cache "${root}" "${path}"
@@ -667,6 +827,8 @@ Subcommands:
                     new branch based on --base <ref> (default origin/<default>);
                     hard-link the --link dirs (repeatable; default vendor,
                     node_modules) from the main checkout. --no-link disables.
+                    Runtime state (.kube, .certs, .env) present in the main
+                    checkout is symlinked too, except under --no-link.
                     --project names the owning project (default: cwd) — required
                     in a polyrepo session, whose root has no commits.
                     Prints the path (refused outside the worktrees workflow)
