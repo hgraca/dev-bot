@@ -845,3 +845,44 @@ worktree() {
   assert_failure
   assert_output --partial "unknown option '--force'"
 }
+
+# ── codebase index priming ───────────────────────────────────────────────────
+# A fresh worktree has no code index. Creating one primes it in the background
+# through the codebase-index facade — the facade owns the engine choice, so this
+# only has to prove the call is made with the new worktree, not how it is served.
+
+@test "create: primes the new worktree's code index through the facade" {
+  local fake_root="${SANDBOX}/devbot-root"
+  mkdir -p "${fake_root}/src/agentic/codebase-index/tools"
+  cat > "${fake_root}/src/agentic/codebase-index/tools/codebase-index.py" <<'PY'
+import os, pathlib, sys
+args = sys.argv[1:]
+pathlib.Path(os.environ["PRIME_MARKER"]).write_text(
+    args[0] + " " + args[args.index("--project") + 1]
+)
+PY
+  export PRIME_MARKER="${SANDBOX}/prime-marker"
+  : > "${PRIME_MARKER}"
+
+  run bash -c "cd '$WORK' && DEV_BOT_ROOT='${fake_root}' bash '$SCRIPT' create feat/prime --no-link"
+  assert_success
+  local path="${output}"
+
+  # The prime is detached: wait for the marker, never assume a speed.
+  local i
+  for i in $(seq 1 120); do
+    [ -s "${PRIME_MARKER}" ] && break
+    sleep 0.05
+  done
+  [ -s "${PRIME_MARKER}" ] || {
+    echo "the facade was never invoked" >&2
+    return 1
+  }
+  assert_equal "$(cat "${PRIME_MARKER}")" "reindex-codebase ${path}"
+}
+
+@test "create: a missing facade module is not an error" {
+  run bash -c "cd '$WORK' && DEV_BOT_ROOT='${SANDBOX}/absent-root' bash '$SCRIPT' create feat/no-facade --no-link"
+  assert_success
+  [ -d "${output}" ]
+}

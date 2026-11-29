@@ -384,7 +384,31 @@ cmd_create() {
   _copy_static_cache "${root}" "${path}"
   _ignore_cache_in_worktree "${path}"
 
+  # Prime the new checkout's code index in the background. A fresh worktree has
+  # no index of its own and a cold build is seconds, not minutes, so a copy-and-
+  # repath seed is not worth the machinery: measured 16s for this repo's src.
+  _prime_codebase_index "${path}" "${root}"
+
   printf '%s\n' "${path}"
+}
+
+# _prime_codebase_index <worktree> <main-checkout>
+# Best-effort, detached, never fatal: the codebase-index facade owns the engine
+# choice, so this only calls it when the module is installed. The log belongs to
+# the main checkout — writing it into the worktree would leave it dirty, and a
+# dirty worktree cannot be removed without --force.
+_prime_codebase_index() {
+  local worktree="$1" main_checkout="$2" tool log
+  tool="${DEV_BOT_ROOT}/src/agentic/codebase-index/tools/codebase-index.py"
+  [[ -f "${tool}" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+
+  log="${main_checkout}/.agents/logs/codebase-index.log"
+  mkdir -p "$(dirname "${log}")" 2>/dev/null || log=/dev/null
+
+  ( python3 "${tool}" reindex-codebase --project "${worktree}" >>"${log}" 2>&1 & ) \
+    >/dev/null 2>&1 || true
+  return 0
 }
 
 # ── enabled ──────────────────────────────────────────────────────────────────
