@@ -165,15 +165,31 @@ _workflow() {
 # so it can build and test without re-installing them. Best-effort: a missing
 # source, an existing destination, or a failed copy only warns — the worktree
 # stays usable.
+# The dir → manifest map decides whether an install advice is followable. A
+# project that declares no package.json has no `npm install` to run, so the
+# missing dir is simply not used there.
+_link_deps_manifest() {
+  case "$1" in
+    node_modules) echo package.json ;;
+    vendor) echo composer.json ;;
+    *) : ;;
+  esac
+}
+
 _link_deps() {
   local root="$1" wt="$2"
   shift 2
-  local dir src dest linked=()
+  local dir src dest manifest linked=()
   for dir in "$@"; do
     src="${root}/${dir}"
     dest="${wt}/${dir}"
     if [[ ! -d "${src}" ]]; then
-      _warn "create: no ${dir}/ in the main checkout — skipping"
+      manifest="$(_link_deps_manifest "${dir}")"
+      if [[ -n "${manifest}" && -f "${root}/${manifest}" ]]; then
+        _warn "create: no ${dir}/ in the main checkout — install it in this worktree, or there for every later one"
+      else
+        _warn "create: no ${dir}/ in the main checkout — skipping (--no-link drops it)"
+      fi
       continue
     fi
     if [[ -e "${dest}" ]]; then

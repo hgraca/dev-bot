@@ -301,11 +301,29 @@ worktree() {
 }
 
 @test "create: warns and proceeds when a dependency dir is absent in the main checkout" {
+  # No manifest: neither dir is used, so no advice.
+  # (ARC-1125 review, finding 2.)
   worktree create feat/nodeps
 
   assert_success
   assert_output --partial "WARN:"
+  assert_output --partial "no node_modules/ in the main checkout — skipping (--no-link drops it)"
+  assert_output --partial "no vendor/ in the main checkout — skipping (--no-link drops it)"
+  refute_output --partial "install it"
   assert [ -d "$WORKTREES/feat-nodeps" ]
+}
+
+@test "create: names the install remedy only for a dir the checkout declares" {
+  printf '{"name":"fixture"}\n' > "$WORK/package.json"
+
+  worktree create feat/nodeps-declared
+
+  assert_success
+  # Only node_modules has a manifest here.
+  assert_output --partial "no node_modules/ in the main checkout — install it in this worktree"
+  assert_output --partial "or there for every later one"
+  assert_output --partial "no vendor/ in the main checkout — skipping (--no-link drops it)"
+  assert [ -d "$WORKTREES/feat-nodeps-declared" ]
 }
 
 @test "create: warns and leaves an existing dependency dir untouched" {

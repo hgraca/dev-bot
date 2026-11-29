@@ -176,9 +176,18 @@ bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" create feat/x "${project[
 bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" create feat/x "${project[@]}" --no-link                 # none
 ```
 
-Any `--link` replaces the defaults (`vendor`, `node_modules`). Linking is best-effort: a missing
-source dir, a dir already present in the worktree, or a failed copy warns and continues — the
-worktree stays usable, and you can install dependencies there yourself.
+Any `--link` replaces the defaults (`vendor`, `node_modules`). Linking is best-effort: it warns per
+case rather than failing, and the worktree stays usable.
+
+- **The source dir is missing from the main checkout** — install it in this worktree, or in the main
+  checkout so every worktree created afterwards links it. `create` refuses an existing path or branch,
+  so the worktree in hand is fixed by installing there, never by re-running `create`.
+- **The dir is already present in the worktree** — left untouched: a tracked dir of that name arrived
+  with the checkout and is not replaced by a link.
+- **The hard link failed** — install dependencies in the worktree yourself.
+- **The checkout declares no manifest for it** (no `package.json` for `node_modules`, no
+  `composer.json` for `vendor`) — the dir is not used here, the warning says so, and `--no-link`
+  drops it.
 
 Linked files share inodes with the main checkout: a build that **writes** into a dependency dir in
 the worktree also mutates the main checkout's copy. Treat linked deps as read-only; pass `--no-link`
