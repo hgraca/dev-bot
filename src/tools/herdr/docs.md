@@ -1,6 +1,6 @@
 ---
 title: "Herdr"
-description: "Agent-runtime terminal workspace manager, wired to own the devbot docker stack."
+description: "Agent-runtime terminal workspace manager that devbot launches in place of the harness."
 ---
 
 [Herdr](https://herdr.dev) is a terminal workspace manager for AI coding agents: sessions, panes and remote hosts in one TUI.
@@ -9,21 +9,21 @@ description: "Agent-runtime terminal workspace manager, wired to own the devbot 
 
 - **The `herdr` binary**, through the project's own installer (`curl -fsSL https://herdr.dev/install.sh | sh` — release manifest, SHA-256 verified, into `~/.local/bin`). Linux and macOS; an installed herdr is left alone.
 - **The window-title setting**: `window_title = "{terminal_title}"` under `[ui]` in `~/.config/herdr/config.toml` (or `$XDG_CONFIG_HOME/herdr/`), so the terminal title follows the focused pane's agent session. An existing key is never touched, a config that the key would break is reverted, and a running server is reloaded.
-- **The `herdr` shell function**, in `~/.bashrc` and `~/.zshrc` — whichever exist.
+- **Nothing in the shell rc.** An older release rendered a `herdr` function into `~/.bashrc` and
+  `~/.zshrc`; that block is now **removed** on install and update (see below).
 
-## The shell function
+## Where herdr is started
 
-dev-bot owns the wrapper, not the shell rc. It is rendered into a marked block:
+`devbot` launches it. A bare `devbot` brings the container stack up and then hands the terminal to
+herdr, which restores its panes — each one already running the harness in the session it had when
+herdr last exited, so nothing is resumed by dev-bot. Inside one of those panes `devbot` starts the
+harness directly, having brought up only what was missing; `--gui` and harness arguments bypass herdr
+entirely, because they ask for the harness itself.
 
-```bash
-# >>> devbot:herdr >>>
-…
-# <<< devbot:herdr <<<
-```
-
-and every `devbot install` / `devbot update` re-renders it, so a change to the wrapper reaches the machine with a release. Anything else that defined a `herdr` function first — a hand-rolled one, or the block an older setup script appended — is removed before the managed block is written, so the shell never keeps running a copy dev-bot no longer manages.
-
-The wrapper makes herdr the **owner** of the docker stack: it runs `devbot up --owner herdr --owner-pid $$` before the TUI starts and `devbot down --owner herdr --owner-pid $$` when herdr exits. That is what keeps a devbot session opened inside a herdr pane from tearing down containers herdr started — see [Container ownership](/modules/tools/devbot-cli) for the registry behind it. Non-launch invocations (`herdr completion`, `herdr --machine …`) pass through untouched.
+That is why this module no longer owns the docker stack. An older release rendered a shell function
+that ran `devbot up --owner herdr` around the TUI and released the claim on exit; `devbot install` and
+`devbot update` now strip that marked block from both rc files, so a machine that ran the old release
+does not keep running `up` a second time or claim the stack as a non-session owner.
 
 ## The devbot marker token
 
@@ -65,6 +65,6 @@ that does not hold the pane, and a source that takes the pane from `herdr:openco
 
 ## Enablement
 
-**Disabled by default**: opt in with `"modules": { "herdr": true }` in `.devbot.global.jsonc`, then run `devbot install`. The **global** map is the switch: install and update provision the machine, not a project, so a project-file entry changes nothing here. A disabled module installs nothing and leaves both shell rcs untouched — it is not removed from them, so a block a previous install wrote stays until you delete it.
+**Disabled by default**: opt in with `"modules": { "herdr": true }` in `.devbot.global.jsonc`, then run `devbot install`. The **global** map is the switch: install and update provision the machine, not a project, so a project-file entry changes nothing here. A disabled module installs no binary — but it still retires the old wrapper block, because that block must not keep running `up` on a machine that has moved on.
 
 The `1.25.0` migration writes the explicit `false` for a config that names neither module, and leaves a value the machine set itself alone — the module scripts run before the reconciler, so the default has to be there first.

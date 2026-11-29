@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Move herdr to the latest release and re-render its shell wrapper.
+# Move herdr to the latest release and retire the wrapper older releases wrote.
 #
-# The wrapper is what `devbot update` refreshes: a herdr function changed in
-# this repo reaches the machine here, without a manual edit of ~/.bashrc.
+# `devbot update` is where a machine still carrying the old rc block loses it,
+# without a manual edit of ~/.bashrc.
 
 set -euo pipefail
 

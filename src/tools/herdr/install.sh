@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Install herdr and wire its devbot-managed shell wrapper.
+# Install herdr and merge its config.
 #
-# Idempotent: an installed herdr is left alone, an unchanged wrapper block is not
-# rewritten, and both shell rcs are converged whatever their previous state.
+# Idempotent: an installed herdr is left alone, and the shell wrapper older
+# releases rendered is retired from both rc files.
 
 set -euo pipefail
 

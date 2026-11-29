@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# herdr module helpers — install the binary, merge its config, and keep the
-# devbot-managed shell wrapper current.
+# herdr module helpers — install the binary and merge its config.
 #
-# The wrapper makes herdr the OWNER of the docker stack: `devbot up` records an
-# owner claim under the shell's pid and `devbot down --owner` releases it when
-# herdr exits, so a devbot session opened inside a herdr pane can no longer tear
-# the containers down (see the ownership registry in src/_shared/functions.sh).
+# devbot launches herdr itself (`_devbot_boot_launcher`), so this module no
+# longer renders a shell wrapper. Older releases did: an rc function ran
+# `devbot up --owner herdr` around the TUI and released the claim on exit. That
+# claim is gone with the wrapper, and every machine still carrying the block has
+# it removed here — the boot belongs to devbot, not to the shell.
 
 MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../_shared/functions.sh
@@ -144,65 +144,32 @@ _herdr_merge_config() {
   _ok "herdr: terminal title follows the focused pane title"
 }
 
-# Replace whatever wrote the `herdr` shell function last — a hand-rolled one, or
-# the block an older setup script appended — with devbot's marked block. The
-# body lives in herdr-function.sh so a change to it ships with a release.
-_herdr_wire_shell() {
-  local rc found=0 snippet
-  # Validate the snippet ONCE, before any rc is touched: stripping the foreign
-  # definition first and failing on the body afterwards would leave the user with
-  # no herdr function at all. The snippet is shell, so it is parsed; the lint
-  # directive it carries for this repo is dropped from what gets rendered.
-  snippet="$(mktemp)" || return 1
-  if ! sed '/^# shellcheck /d' "${MODULE_DIR}/herdr-function.sh" >"${snippet}" 2>/dev/null \
-    || [[ ! -s "${snippet}" ]] || ! bash -n "${snippet}" 2>/dev/null; then
-    rm -f "${snippet}"
-    _warn "the herdr function snippet is missing or invalid — no shell rc touched"
-    return 1
-  fi
-
-  local work_dir=""
+# Retire the wrapper older releases rendered. devbot launches herdr itself now,
+# so nothing re-renders it — but a machine that ran an older release still
+# carries the block, and a block left running would run `up` a second time and
+# claim the stack as a non-session owner that no longer exists.
+_herdr_unwire_shell() {
+  local rc block="# >>> devbot:herdr >>>"
   for rc in "${HERDR_SHELL_RCS[@]}"; do
     [[ -f "${HOME}/${rc}" ]] || continue
-    found=1
 
-    # Edit a COPY and install it only when both steps succeed: a strip that lands
-    # without its render (a malformed managed block, a body that will not parse)
-    # would otherwise leave the user with no herdr function at all. The copy
-    # keeps the rc's file name so the syntax check picks the right shell.
-    [[ -n "${work_dir}" ]] || work_dir="$(mktemp -d)" || break
-    local work="${work_dir}/${rc}"
-    # An unreadable rc must not be replaced by a strip/render of an empty copy.
-    if ! cat "${HOME}/${rc}" >"${work}"; then
-      rm -f "${work}"
-      _warn "could not read ~/${rc} — file left as it is"
-      continue
+    if grep -qF "${block}" "${HOME}/${rc}" 2>/dev/null; then
+      # The block first: the function it wraps is inside it, and stripping the
+      # body first would leave the markers unpaired.
+      if ! _devbot_shell_block_remove "${HOME}/${rc}" herdr; then
+        _warn "could not retire the herdr block in ~/${rc} — file left as it is"
+        continue
+      fi
+      _ok "herdr wrapper retired from ~/${rc}"
     fi
 
-    if ! _devbot_shell_function_strip "${work}" herdr \
-      || ! _devbot_shell_block_upsert "${work}" herdr <"${snippet}"; then
-      rm -f "${work}"
-      _warn "could not safely update ~/${rc} — file left as it is"
-      continue
-    fi
-
-    if cmp -s "${work}" "${HOME}/${rc}"; then
-      rm -f "${work}"
-      _ok "herdr wrapper in ~/${rc}"
-      continue
-    fi
-    if ! cat "${work}" >"${HOME}/${rc}"; then
-      rm -f "${work}"
-      _warn "could not write ~/${rc} — the herdr wrapper is not wired there"
-      continue
-    fi
-    rm -f "${work}"
-    _ok "herdr wrapper in ~/${rc}"
+    # A hand-rolled definition, or one an older setup script appended, is not
+    # ours to keep either: it calls `devbot up --owner`, a flag that no longer
+    # exists, so leaving it would break every `herdr` launch on the machine.
+    _devbot_shell_function_strip "${HOME}/${rc}" herdr 2>/dev/null \
+      || _warn "could not retire a hand-rolled herdr function in ~/${rc}"
   done
-  rm -f "${snippet}"
-  [[ -z "${work_dir}" ]] || rm -rf "${work_dir}"
-
-  [[ ${found} -eq 1 ]] || _skip "no ~/.bashrc or ~/.zshrc — herdr wrapper not wired"
+  return 0
 }
 
 # _herdr_main install|update
@@ -210,10 +177,14 @@ _herdr_main() {
   local mode="${1:-install}"
   _info "herdr"
 
+  # Before the enabled gate: a machine that has since disabled the module still
+  # carries the block an older release wrote, and it must stop running `up`.
+  _herdr_unwire_shell
+
   # bin/install.sh and bin/update.sh run every module's script, disabled ones
-  # included: a disabled module must not install a binary or touch a shell rc.
+  # included: a disabled module must not install a binary.
   if ! _devbot_module_enabled herdr; then
-    _skip "herdr module disabled — nothing installed, no shell wrapper written"
+    _skip "herdr module disabled — nothing installed"
     return 0
   fi
 
@@ -223,7 +194,6 @@ _herdr_main() {
     _herdr_install || return 1
   fi
 
-  _herdr_wire_shell
   _herdr_merge_config
   _ok "herdr ready"
 }

@@ -1,12 +1,13 @@
 #!/usr/bin/env bats
 # =============================================================================
 # src/tools/herdr/tests/herdr_tests.bats
-# The herdr module: install the binary, merge its config, own the shell wrapper.
+# The herdr module: install the binary, merge its config, retire the shell
+# wrapper older releases rendered.
 #
-# The wrapper is the point: devbot renders it into a marked block in ~/.bashrc
-# and ~/.zshrc, replacing any foreign definition, so every install/update ships a
-# function the user did not have to paste, and a session exiting inside herdr
-# cannot tear the docker stack down.
+# The wrapper used to make herdr the owner of the docker stack. devbot launches
+# herdr itself now, so the block is REMOVED rather than re-rendered: a block left
+# running would run `up` a second time and claim the stack as a non-session owner
+# that no longer exists.
 #
 # Everything runs against a temporary HOME; no herdr binary, network or apt is
 # touched.
@@ -67,6 +68,11 @@ EOF
   source "${MODULE_ROOT}/functions.sh"
 }
 
+# The block an older release rendered, seeded the way it reached the machine.
+_seed_wrapper() {
+  printf '\n# >>> devbot:herdr >>>\nherdr() {\n    devbot up --owner herdr --owner-pid $$\n}\n# <<< devbot:herdr <<<\n' >>"$1"
+}
+
 # `command -v herdr` must answer "missing" for the install path.
 _without_herdr() {
   mv "${SANDBOX_BIN}/herdr" "${BATS_TEST_TMPDIR}/herdr.bin"
@@ -116,94 +122,83 @@ _with_herdr_back() {
   assert_output --partial "https://herdr.dev/install.sh"
 }
 
-# ── Shell wrapper ────────────────────────────────────────────────────────────
+# ── Retiring the wrapper ─────────────────────────────────────────────────────
 
-@test "wire adds the managed block to every shell rc that exists" {
+@test "unwire removes the block from every shell rc that carries one" {
   printf 'export A=1\n' >"${HOME}/.bashrc"
   printf 'export B=2\n' >"${HOME}/.zshrc"
+  _seed_wrapper "${HOME}/.bashrc"
+  _seed_wrapper "${HOME}/.zshrc"
 
-  run _herdr_wire_shell
+  run _herdr_unwire_shell
 
   assert_success
   run cat "${HOME}/.bashrc"
-  assert_output --partial "# >>> devbot:herdr >>>"
+  refute_output --partial "devbot:herdr"
+  assert_output --partial "export A=1"
   run cat "${HOME}/.zshrc"
-  assert_output --partial "# >>> devbot:herdr >>>"
+  refute_output --partial "devbot:herdr"
+  assert_output --partial "export B=2"
 }
 
-@test "wire writes only the rc files that exist" {
+@test "unwire leaves an rc with no block byte-identical" {
   printf 'export A=1\n' >"${HOME}/.bashrc"
+  cp "${HOME}/.bashrc" "${BATS_TEST_TMPDIR}/before"
 
-  run _herdr_wire_shell
+  run _herdr_unwire_shell
 
   assert_success
-  [ ! -e "${HOME}/.zshrc" ]
-  run cat "${HOME}/.bashrc"
-  assert_output --partial "# >>> devbot:herdr >>>"
+  cmp -s "${BATS_TEST_TMPDIR}/before" "${HOME}/.bashrc"
 }
 
-@test "wire creates no rc file when neither exists" {
-  run _herdr_wire_shell
+@test "unwire creates no rc file when neither exists" {
+  run _herdr_unwire_shell
 
   assert_success
-  assert_output --partial "no ~/.bashrc or ~/.zshrc"
   [ ! -e "${HOME}/.bashrc" ]
   [ ! -e "${HOME}/.zshrc" ]
 }
 
-@test "wire renders the module's own function body" {
+@test "unwire retires the owner-claiming body an older release wrote" {
   printf 'x=1\n' >"${HOME}/.bashrc"
+  _seed_wrapper "${HOME}/.bashrc"
 
-  _herdr_wire_shell
+  _herdr_unwire_shell
 
-  run grep -cF -- '--owner herdr --owner-pid $$' "${HOME}/.bashrc"
-  assert_output "2"
+  run cat "${HOME}/.bashrc"
+  refute_output --partial "--owner herdr"
+  assert_output "x=1"
 }
 
-@test "wire replaces a foreign herdr function and its installer marker" {
+@test "unwire strips a hand-rolled herdr function, markers or not" {
+  # It calls `devbot up --owner`, which no longer exists: left in place, every
+  # `herdr` launch on the machine would fail with "unknown option".
   cat >"${HOME}/.bashrc" <<'EOF'
 export A=1
-# telamon:install.sh:herdr-devbot-up
 herdr() {
     echo hand-rolled
 }
 export B=2
 EOF
 
-  _herdr_wire_shell
+  run _herdr_unwire_shell
 
+  assert_success
   run cat "${HOME}/.bashrc"
+  refute_output --partial "hand-rolled"
   assert_output --partial "export A=1"
   assert_output --partial "export B=2"
-  assert_output --partial "# >>> devbot:herdr >>>"
-  refute_output --partial "hand-rolled"
-  refute_output --partial "telamon"
-  [ "$(grep -c '^herdr() {' "${HOME}/.bashrc")" -eq 1 ]
 }
 
-@test "wire is byte-identical on a second run" {
+@test "unwire is byte-identical on a second run" {
   printf 'x=1\n' >"${HOME}/.bashrc"
-  _herdr_wire_shell
+  _seed_wrapper "${HOME}/.bashrc"
+  _herdr_unwire_shell
   cp "${HOME}/.bashrc" "${BATS_TEST_TMPDIR}/first"
 
-  _herdr_wire_shell
+  _herdr_unwire_shell
 
   cmp -s "${BATS_TEST_TMPDIR}/first" "${HOME}/.bashrc"
-}
-
-@test "wire refreshes a block from an older devbot release" {
-  # A previous version's block must be replaced by the current body, not kept.
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  _devbot_shell_block_upsert "${HOME}/.bashrc" herdr <<'EOF'
-herdr() { echo stale-version; }
-EOF
-
-  _herdr_wire_shell
-
-  run cat "${HOME}/.bashrc"
-  refute_output --partial "stale-version"
-  assert_output --partial "--owner herdr"
-  [ "$(grep -c '^# >>> devbot:herdr >>>' "${HOME}/.bashrc")" -eq 1 ]
 }
 
 # ── Config merge ─────────────────────────────────────────────────────────────
@@ -291,9 +286,10 @@ EOF
 
 # ── Gate ─────────────────────────────────────────────────────────────────────
 
-@test "a disabled module installs nothing and touches no shell rc" {
+@test "a disabled module installs nothing and still retires the wrapper" {
   echo '{"modules": {"herdr": false}}' >"${DEV_BOT_GLOBAL_CONFIG}"
   printf 'x=1\n' >"${HOME}/.bashrc"
+  _seed_wrapper "${HOME}/.bashrc"
   _without_herdr
 
   run _herdr_main install
@@ -309,148 +305,31 @@ EOF
 
 @test "an enabled module runs the whole sequence" {
   printf 'x=1\n' >"${HOME}/.bashrc"
+  _seed_wrapper "${HOME}/.bashrc"
   _without_herdr
 
   run _herdr_main install
 
   assert_success
-  assert_output --partial "herdr wrapper in ~/.bashrc"
+  assert_output --partial "herdr wrapper retired from ~/.bashrc"
   run cat "${HOME}/.bashrc"
-  assert_output --partial "# >>> devbot:herdr >>>"
+  refute_output --partial "devbot:herdr"
   [ -f "${XDG_CONFIG_HOME}/herdr/config.toml" ]
-}
-
-# ── The wrapper's behaviour, not just its text ──────────────────────────────
-# The module exists so that a herdr launch claims the docker stack and releases
-# it on exit: text-matching the body asserts maintenance, not behaviour.
-
-_wrapper_stub_devbot() {
-  cat >"${SANDBOX_BIN}/devbot" <<EOF
-#!/usr/bin/env bash
-echo "devbot \$*" >>"${BATS_TEST_TMPDIR}/wrapper.calls"
-[[ "\${DEVBOT_UP_FAILS:-0}" == "1" && "\$1" == "up" ]] && exit 1
-exit 0
-EOF
-  chmod +x "${SANDBOX_BIN}/devbot"
-  : >"${BATS_TEST_TMPDIR}/wrapper.calls"
-}
-
-@test "a launch claims the stack and releases it on exit" {
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  _herdr_wire_shell
-  _wrapper_stub_devbot
-
-  run bash -c "source '${HOME}/.bashrc'; herdr"
-
-  assert_success
-  run cat "${BATS_TEST_TMPDIR}/wrapper.calls"
-  assert_line --index 0 --regexp '^devbot up --owner herdr --owner-pid [0-9]+$'
-  assert_line --index 1 --regexp '^devbot down --owner herdr --owner-pid [0-9]+$'
-  # Same identity on both sides, or the release would not match the claim.
-  local up_pid down_pid
-  up_pid="$(sed -n 's/^devbot up --owner herdr --owner-pid //p' "${BATS_TEST_TMPDIR}/wrapper.calls")"
-  down_pid="$(sed -n 's/^devbot down --owner herdr --owner-pid //p' "${BATS_TEST_TMPDIR}/wrapper.calls")"
-  [ -n "${up_pid}" ]
-  [ "${up_pid}" = "${down_pid}" ]
-}
-
-@test "a non-launch invocation never touches the stack" {
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  _herdr_wire_shell
-  _wrapper_stub_devbot
-
-  run bash -c "source '${HOME}/.bashrc'; herdr completion zsh"
-
-  assert_success
-  [ ! -s "${BATS_TEST_TMPDIR}/wrapper.calls" ]
-}
-
-@test "every launch form claims the stack" {
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  _herdr_wire_shell
-  _wrapper_stub_devbot
-
-  local args
-  for args in "--session work" "--remote host" "session attach work"; do
-    : >"${BATS_TEST_TMPDIR}/wrapper.calls"
-    # shellcheck disable=SC2086  # the words are the argv under test
-    run bash -c "source '${HOME}/.bashrc'; herdr ${args}"
-    assert_success
-    run grep -c '^devbot up --owner herdr' "${BATS_TEST_TMPDIR}/wrapper.calls"
-    assert_output "1"
-    run grep -c '^devbot down --owner herdr' "${BATS_TEST_TMPDIR}/wrapper.calls"
-    assert_output "1"
-  done
-}
-
-@test "every pass-through form leaves the stack alone" {
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  _herdr_wire_shell
-  _wrapper_stub_devbot
-
-  local args
-  for args in "--machine host herdr" "--version" "session list" "completion zsh"; do
-    : >"${BATS_TEST_TMPDIR}/wrapper.calls"
-    # shellcheck disable=SC2086  # the words are the argv under test
-    run bash -c "source '${HOME}/.bashrc'; herdr ${args}"
-    assert_success
-    [ ! -s "${BATS_TEST_TMPDIR}/wrapper.calls" ]
-  done
-}
-
-@test "a failed up starts herdr anyway and never releases" {
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  _herdr_wire_shell
-  _wrapper_stub_devbot
-  export DEVBOT_UP_FAILS=1
-
-  run bash -c "source '${HOME}/.bashrc'; herdr"
-
-  assert_success
-  assert_output --partial "devbot up failed — starting anyway"
-  run cat "${BATS_TEST_TMPDIR}/wrapper.calls"
-  refute_output --partial "devbot down"
 }
 
 # ── Guards around the user's shell rc ───────────────────────────────────────
 
-@test "a missing function snippet leaves the rc untouched and warns" {
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  MODULE_DIR="${BATS_TEST_TMPDIR}/empty-module"
-  mkdir -p "${MODULE_DIR}"
-
-  run _herdr_wire_shell
-
-  assert_failure
-  assert_output --partial "snippet is missing or invalid"
-  run cat "${HOME}/.bashrc"
-  assert_output "x=1"
-}
-
 @test "a managed block missing its end marker leaves the rc byte-identical" {
-  # The strip must not land without its render: a malformed block would
-  # otherwise cost the user the function entirely.
+  # An unpaired marker is a damaged file: removing from it to EOF would eat the
+  # user's rc, so nothing is touched.
   printf 'x=1\n# >>> devbot:herdr >>>\nherdr() { echo old; }\ny=2\n' >"${HOME}/.bashrc"
   cp "${HOME}/.bashrc" "${BATS_TEST_TMPDIR}/first"
 
-  run _herdr_wire_shell
+  run _herdr_unwire_shell
 
   assert_success
-  assert_output --partial "could not safely update"
+  assert_output --partial "could not retire"
   cmp -s "${BATS_TEST_TMPDIR}/first" "${HOME}/.bashrc"
-}
-
-@test "an unreadable shell rc is left alone" {
-  printf 'x=1\n' >"${HOME}/.bashrc"
-  chmod 000 "${HOME}/.bashrc"
-
-  run _herdr_wire_shell
-
-  assert_success
-  assert_output --partial "could not read"
-  chmod 644 "${HOME}/.bashrc"
-  run cat "${HOME}/.bashrc"
-  assert_output "x=1"
 }
 
 @test "a config that cannot be written is left at its previous content" {
@@ -467,17 +346,6 @@ EOF
   assert_output --partial "font_size = 12"
   refute_output --partial "window_title"
   [ ! -e "${XDG_CONFIG_HOME}/herdr/config.toml.devbot-bak" ]
-}
-
-@test "an unterminated foreign definition leaves the rc untouched and warns" {
-  printf 'x=1\nherdr() {\n  echo hi\ny=2\n' >"${HOME}/.bashrc"
-  cp "${HOME}/.bashrc" "${BATS_TEST_TMPDIR}/first"
-
-  run _herdr_wire_shell
-
-  assert_success
-  assert_output --partial "could not safely update"
-  cmp -s "${BATS_TEST_TMPDIR}/first" "${HOME}/.bashrc"
 }
 
 # ── Config merge against a config that is already broken ────────────────────
