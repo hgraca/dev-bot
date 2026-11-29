@@ -21,6 +21,11 @@ Everything an agent needs to make safe, reviewable commits — and to inspect or
   destination), refuses a destination it cannot validate, and always pushes `--force-with-lease`
   leased to the head the caller captured — never a bare `--force`. The shell guards keep blocking a
   hand-typed force-push, `+<src>:<dst>` included, so the tool is the route rather than a loophole.
+  A successful push reports the branch and remote, the `git ls-remote` line the push destination
+  now holds, and the head it names; `--silent` suppresses that report and nothing else, so failures
+  still print on stderr. A remote named by URL is validated at the destination git rewrites it to,
+  and refused when a `pushInsteadOf` makes that destination unknowable; credentials in a URL are
+  redacted from everything it prints.
 
 ## What git-report reports
 

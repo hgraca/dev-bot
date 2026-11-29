@@ -17,6 +17,14 @@ The push is always leased to the head the caller captured
 lease compared against this checkout's remote-tracking ref: that ref goes stale
 the moment anyone fetches the branch, and git then runs the push unforced.
 
+A successful push reports the branch and remote, then the `git ls-remote` line
+the push destination now holds and the head it names — read from the push URL,
+so a `pushurl` redirect cannot report another repository's head. A remote named
+by URL is resolved to the destination git rewrites it to, and refused when that
+rewrite makes the destination unknowable. `--silent`
+skips all of it; failures still report on stderr. Any userinfo in a URL is
+redacted, so a token in the remote never reaches the caller's output.
+
 Exit codes: 0 pushed, 1 git failed, 2 usage, 3 the config gate refused,
 4 the target is a protected branch, 5 HEAD is detached, 6 the push destination
 could not be validated (no default branch, or several destinations from one
@@ -25,6 +33,7 @@ remote).
 Usage:
     git-force-push.py --cwd /path/to/worktree --expect <remote-head-sha>
     git-force-push.py --cwd <repo> --branch feat/x --expect <sha> --remote origin
+    git-force-push.py --cwd <repo> --branch feat/x --expect <sha> --silent
 """
 
 from __future__ import annotations
@@ -121,19 +130,55 @@ def branch_exists(branch: str, cwd: str) -> bool:
     return rc == 0
 
 
-def push_targets(remote: str, cwd: str) -> list[str]:
-    """The URL(s) `git push <remote>` actually reaches.
+def push_targets(remote: str, cwd: str) -> tuple[list[str], bool]:
+    """The URL(s) `git push <remote>` actually reaches, and whether it was a URL.
 
     `git remote get-url --push --all` is the resolved answer: it applies
     `remote.<name>.pushurl`, `url.<base>.pushInsteadOf` rewriting, and lists
     every destination one push fans out to. Reading the raw config missed the
     rewrite, so the gate could validate the fetch URL while the push went
-    elsewhere. A `--remote` given as a URL or path is its own destination.
+    elsewhere. A `--remote` given as a URL or path is not a remote name, so it
+    is its own destination — `resolve_direct_push_url` then applies the
+    rewrites git would make to it, which `get-url` cannot report.
     """
     out, rc, _ = git(["remote", "get-url", "--push", "--all", remote], cwd)
     if rc == 0 and out:
-        return [line.strip() for line in out.splitlines() if line.strip()]
-    return [remote]
+        return [line.strip() for line in out.splitlines() if line.strip()], False
+    return [remote], True
+
+
+def push_rewrite(target: str, cwd: str) -> str:
+    """Why a `pushInsteadOf` rule sends this URL elsewhere, or "" if none does.
+
+    Git matches the rule against the URL as given, before any `insteadOf`, and
+    lets it win — so a check made after the `insteadOf` lookup validates the
+    repository the push skips.
+    """
+    out, rc, _ = git(["config", "--get-regexp", r"^url\..*\.pushinsteadof$"], cwd)
+    if rc != 0 or not out:
+        return ""
+    for line in out.splitlines():
+        _, _, prefix = line.partition(" ")
+        if prefix and target.startswith(prefix):
+            return f"url.*.pushInsteadOf rewrites {prefix} at push time"
+    return ""
+
+
+def resolve_direct_push_url(target: str, cwd: str) -> tuple[str, str]:
+    """Where a URL argument is really pushed to, or ("", why it is unknowable).
+
+    `pushInsteadOf` is checked first, on the URL as given, because git prefers
+    it. `insteadOf` is then answered by `ls-remote --get-url` without a network
+    round trip, and its answer is the push destination: git does not chain the
+    two, so that answer is final.
+    """
+    why = push_rewrite(target, cwd)
+    if why:
+        return "", why
+    rewritten, rc, _ = git(["ls-remote", "--get-url", target], cwd)
+    if rc == 0 and rewritten:
+        target = rewritten
+    return target, ""
 
 
 def default_branch(target: str, cwd: str) -> tuple[str, str]:
@@ -186,6 +231,11 @@ def expect_value(raw: str) -> str:
     )
 
 
+def redact_credentials(text: str) -> str:
+    """A URL's userinfo can carry a token, so it is never echoed back."""
+    return re.sub(r"(://)[^/@\s]+@", r"\1***@", text)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Force-push a branch, gated")
     parser.add_argument("--cwd", default=os.getcwd(), help="repository or worktree")
@@ -196,6 +246,11 @@ def main(argv: list[str]) -> int:
         required=True,
         type=expect_value,
         help="the remote head this push is leased to (git rev-parse <remote>/<branch>), or '' when not pushed yet",
+    )
+    parser.add_argument(
+        "--silent",
+        action="store_true",
+        help="print nothing when the push succeeds",
     )
     args = parser.parse_args(argv)
 
@@ -236,26 +291,36 @@ def main(argv: list[str]) -> int:
 
     # An unknown default branch is not evidence of safety: refuse rather than
     # let an unreadable remote turn into a force-push of its default branch.
-    targets = push_targets(args.remote, args.cwd)
+    targets, direct = push_targets(args.remote, args.cwd)
     if len(targets) != 1:
         print(
-            f"ERROR: remote {args.remote!r} has {len(targets)} push destinations "
-            f"({', '.join(targets)}) — the default branch cannot be validated; "
+            f"ERROR: remote {redact_credentials(args.remote)!r} has {len(targets)} push destinations "
+            f"({', '.join(redact_credentials(t) for t in targets)}) — the default branch cannot be validated; "
             "refusing the force push",
             file=sys.stderr,
         )
         return EXIT_UNKNOWN_DEFAULT
-    default, why = default_branch(targets[0], args.cwd)
+    push_url = targets[0]
+    if direct:
+        push_url, unknowable = resolve_direct_push_url(push_url, args.cwd)
+        if not push_url:
+            print(
+                f"ERROR: the push destination of {redact_credentials(args.remote)!r} cannot be "
+                f"validated ({redact_credentials(unknowable)}) — refusing the force push",
+                file=sys.stderr,
+            )
+            return EXIT_UNKNOWN_DEFAULT
+    default, why = default_branch(push_url, args.cwd)
     if not default:
         print(
-            f"ERROR: cannot determine the default branch of remote {args.remote!r} "
-            f"({why}) — refusing the force push",
+            f"ERROR: cannot determine the default branch of remote {redact_credentials(args.remote)!r} "
+            f"({redact_credentials(why)}) — refusing the force push",
             file=sys.stderr,
         )
         return EXIT_UNKNOWN_DEFAULT
     if branch == default:
         print(
-            f"ERROR: {branch} is the default branch of {args.remote!r} — "
+            f"ERROR: {branch} is the default branch of {redact_credentials(args.remote)!r} — "
             "force push is never allowed there",
             file=sys.stderr,
         )
@@ -265,9 +330,26 @@ def main(argv: list[str]) -> int:
         ["push", lease(branch, args.expect), args.remote, branch], args.cwd
     )
     if rc != 0:
-        print(f"ERROR: git push failed: {err or out}", file=sys.stderr)
+        print(f"ERROR: git push failed: {redact_credentials(err or out)}", file=sys.stderr)
         return EXIT_GIT
-    print(out)
+
+    if args.silent:
+        return EXIT_OK
+
+    destination = push_url if direct else args.remote
+    print(f"force-pushed {branch} to {redact_credentials(destination)}", flush=True)
+    listing, ls_rc, ls_err = git(
+        ["ls-remote", push_url, f"refs/heads/{branch}"], args.cwd
+    )
+    if ls_rc != 0 or not listing:
+        print(
+            f"WARN: the push landed but the remote head could not be read: "
+            f"{redact_credentials(ls_err) or 'the branch is not on the destination'}",
+            file=sys.stderr,
+        )
+        return EXIT_OK
+    print(listing)
+    print(f"remote head: {listing.split()[0]}")
     return EXIT_OK
 
 

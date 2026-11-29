@@ -3,8 +3,9 @@
 # src/agentic/git/tests/git_force_push_tests.bats
 # Guards the force-push contract: the config gate, the default-branch refusal
 # (including one that is not main/master, and one read from the remote itself),
-# the lease that keeps a bare `--force` from ever running, and the
-# worktree-to-project config lookup.
+# the lease that keeps a bare `--force` from ever running, the
+# worktree-to-project config lookup, and the report a landing push prints —
+# withheld by --silent.
 # =============================================================================
 
 setup() {
@@ -94,6 +95,201 @@ _remote_head() {
   assert_success
   assert_equal "$(_remote_head feat/x)" "$(git -C "$REPO" rev-parse HEAD)"
   [ "$(_remote_head feat/x)" != "$remote_before" ]
+}
+
+@test "a successful push reports the branch, the ls-remote output and the head" {
+  _allow true
+  local remote_before new_head
+  remote_before="$(_remote_head feat/x)"
+  _rewrite
+  new_head="$(git -C "$REPO" rev-parse HEAD)"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/x --expect "$remote_before"
+
+  assert_success
+  assert_output --partial "force-pushed feat/x to origin"
+  assert_output --partial "refs/heads/feat/x"
+  assert_output --partial "remote head: $new_head"
+}
+
+@test "--silent prints nothing when the push succeeds" {
+  _allow true
+  local remote_before
+  remote_before="$(_remote_head feat/x)"
+  _rewrite
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/x --expect "$remote_before" --silent
+
+  assert_success
+  assert_output ""
+  # Silence is not a skipped push: the rewrite
+  # still landed.
+  assert_equal "$(_remote_head feat/x)" "$(git -C "$REPO" rev-parse HEAD)"
+}
+
+@test "--silent still reports a failure" {
+  _allow true
+  _rewrite
+  local stale
+  stale="$(git -C "$REPO" rev-parse feat/x)"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/x --expect "$stale" --silent
+
+  assert_failure 1
+  assert_output --partial "rejected"
+}
+
+@test "the reported head is read from the push destination, not the fetch URL" {
+  # A pushurl pushes elsewhere: the fetch URL
+  # would report a head this push never touched.
+  PUSH_ONLY="$TMP/pushonly.git"
+  git init -q --bare --initial-branch=main "$PUSH_ONLY"
+  _allow true
+  git -C "$REPO" push -q "$PUSH_ONLY" main:main
+  git -C "$REPO" config --add remote.origin.pushurl "$PUSH_ONLY"
+  git -C "$REPO" checkout -q -b feat/pushurl
+  git -C "$REPO" commit -q --allow-empty -m "work"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/pushurl --expect ""
+
+  assert_success
+  assert_output --partial "remote head: $(git -C "$PUSH_ONLY" rev-parse refs/heads/feat/pushurl)"
+}
+
+@test "a landed push warns when its head cannot be read, and still exits 0" {
+  # The read is a second round trip: failing it must not turn a push that
+  # actually landed into a failed publish.
+  _allow true
+  local remote_before real_git shim
+  remote_before="$(_remote_head feat/x)"
+  _rewrite
+  real_git="$(command -v git)"
+  shim="$TMP/shim"
+  mkdir -p "$shim"
+  cat >"$shim/git" <<SHIM
+#!/usr/bin/env bash
+last="\${!#}"
+if [[ "\${1:-}" == ls-remote && "\$last" == refs/heads/* ]]; then
+  echo "fatal: could not read from remote repository" >&2
+  exit 128
+fi
+exec "$real_git" "\$@"
+SHIM
+  chmod +x "$shim/git"
+  PATH="$shim:$PATH"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/x --expect "$remote_before"
+
+  assert_success
+  assert_output --partial "force-pushed feat/x to origin"
+  assert_output --partial "WARN"
+  assert_output --partial "could not be read"
+  assert_equal "$(_remote_head feat/x)" "$(git -C "$REPO" rev-parse HEAD)"
+}
+
+@test "a credential-bearing remote URL is never echoed back" {
+  # --remote accepts a URL, and a URL can carry a token: the new report must
+  # not become the place it leaks from.
+  CRED_REMOTE="$TMP/cred.git"
+  git init -q --bare --initial-branch=main "$CRED_REMOTE"
+  _allow true
+  git -C "$REPO" push -q "$CRED_REMOTE" main:main
+  git -C "$REPO" checkout -q -b feat/cred
+  git -C "$REPO" commit -q --allow-empty -m "work"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/cred --expect "" \
+    --remote "file://user:s3cret@$CRED_REMOTE"
+
+  assert_success
+  assert_output --partial "force-pushed feat/cred to file://***@"
+  refute_output --partial "s3cret"
+}
+
+@test "a direct URL is validated at the destination git rewrites it to" {
+  # insteadOf rewrites a URL argument at push time: validating the URL as
+  # written would guard a repository the push never reaches.
+  REWRITTEN="$TMP/rewritten.git"
+  git init -q --bare --initial-branch=main "$REWRITTEN"
+  _allow true
+  git -C "$REPO" push -q "$REWRITTEN" main:main
+  git -C "$REPO" config url."$REWRITTEN".insteadOf "$TMP/spelled.git"
+  git -C "$REPO" checkout -q -b feat/alias
+  git -C "$REPO" commit -q --allow-empty -m "work"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/alias --expect "" --remote "$TMP/spelled.git"
+
+  assert_success
+  assert_output --partial "force-pushed feat/alias to $REWRITTEN"
+  assert_output --partial "remote head: $(git -C "$REWRITTEN" rev-parse refs/heads/feat/alias)"
+}
+
+@test "a direct URL git rewrites only at push time is refused" {
+  # pushInsteadOf is push-only, so `ls-remote --get-url` never sees it and the
+  # destination cannot be validated: refuse rather than guard the wrong repo.
+  # The spelled-out URL is a real, valid repository on purpose — otherwise the
+  # gate would refuse it for being unreachable, not for being rewritten.
+  ELSEWHERE="$TMP/elsewhere.git"
+  SPELLED="$TMP/spelled2.git"
+  for bare in "$ELSEWHERE" "$SPELLED"; do
+    git init -q --bare --initial-branch=main "$bare"
+    git -C "$REPO" push -q "$bare" main:main
+  done
+  _allow true
+  git -C "$REPO" config url."$ELSEWHERE".pushInsteadOf "$SPELLED"
+  git -C "$REPO" checkout -q -b feat/alias2
+  git -C "$REPO" commit -q --allow-empty -m "work"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/alias2 --expect "" --remote "$SPELLED"
+
+  assert_failure 6
+  assert_output --partial "pushInsteadOf"
+  [ -z "$(git -C "$ELSEWHERE" for-each-ref refs/heads/feat/alias2)" ]
+}
+
+@test "overlapping rewrites are refused where git prefers pushInsteadOf" {
+  # Git matches pushInsteadOf against the URL as given and lets it beat
+  # insteadOf, so a check made after the insteadOf lookup would validate the
+  # middle repository and push past the default-branch gate.
+  MID="$TMP/mid.git"
+  OTHER="$TMP/other.git"
+  for bare in "$MID" "$OTHER"; do
+    git init -q --bare --initial-branch=main "$bare"
+    git -C "$REPO" push -q "$bare" main:main
+  done
+  _allow true
+  git -C "$REPO" config url."$MID".insteadOf "$TMP/combo.git"
+  git -C "$REPO" config url."$OTHER".pushInsteadOf "$TMP/combo.git"
+  git -C "$REPO" checkout -q -b feat/combo
+  git -C "$REPO" commit -q --allow-empty -m "work"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/combo --expect "" --remote "$TMP/combo.git"
+
+  assert_failure 6
+  assert_output --partial "pushInsteadOf"
+  [ -z "$(git -C "$OTHER" for-each-ref refs/heads/feat/combo)" ]
+}
+
+@test "an insteadOf destination is not re-checked against pushInsteadOf" {
+  # Git does not chain the rewrites: insteadOf puts the push on the middle
+  # repository, whose own pushInsteadOf rule is never applied.
+  MID2="$TMP/mid2.git"
+  OTHER2="$TMP/other2.git"
+  for bare in "$MID2" "$OTHER2"; do
+    git init -q --bare --initial-branch=main "$bare"
+    git -C "$REPO" push -q "$bare" main:main
+  done
+  _allow true
+  git -C "$REPO" config url."$MID2".insteadOf "$TMP/combo2.git"
+  git -C "$REPO" config url."$OTHER2".pushInsteadOf "$MID2"
+  git -C "$REPO" checkout -q -b feat/combo2
+  git -C "$REPO" commit -q --allow-empty -m "work"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/combo2 --expect "" --remote "$TMP/combo2.git"
+
+  assert_success
+  assert_output --partial "force-pushed feat/combo2 to $MID2"
+  assert_output --partial "remote head: $(git -C "$MID2" rev-parse refs/heads/feat/combo2)"
+  [ -z "$(git -C "$OTHER2" for-each-ref refs/heads/feat/combo2)" ]
 }
 
 @test "an absent switch refuses, and the remote stays where it was" {

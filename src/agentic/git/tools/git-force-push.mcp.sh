@@ -12,10 +12,15 @@
 # `workspace.allow_force_push` switch, a lease pinned to the head the caller
 # captured (never a bare `--force`), and a refusal of the default branch.
 #
+# A successful push reports the branch and remote, the `git ls-remote` line the
+# push destination now holds, and the head it names. `--silent` skips that and
+# nothing else: failures keep reporting on stderr.
+#
 # Usage:
 #   git-force-push.mcp.sh --cwd /path/to/worktree --expect <remote-head-sha>
 #   git-force-push.mcp.sh --cwd <repo> --branch feat/x --expect <sha>
 #   git-force-push.mcp.sh --cwd <repo> --branch feat/x --expect ''   # not yet pushed
+#   git-force-push.mcp.sh --cwd <repo> --branch feat/x --expect <sha> --silent
 #
 # Exit: 0 pushed, 1 git failed, 2 usage, 3 config gate refused,
 #       4 protected branch, 5 detached HEAD, 6 push destination unvalidatable.
@@ -28,7 +33,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"git-force-push","description":"Force-push one branch, leased to the remote head you captured, refusing the repository's default branch. Refused unless the owning project sets workspace.allow_force_push to true — the only force-push route an agent has, since the shell guards block the hand-typed forms they know. --expect is required and takes git rev-parse <remote>/<branch>; pass '' when the branch is not pushed yet. Pass --cwd for a worktree, --branch to name the branch, --remote to override origin.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: --expect <sha|''> [--cwd <dir>] [--branch <name>] [--remote <name>]"}},"required":["args"]}}
+{"name":"git-force-push","description":"Force-push one branch, leased to the remote head you captured, refusing the repository's default branch. Refused unless the owning project sets workspace.allow_force_push to true — the only force-push route an agent has, since the shell guards block the hand-typed forms they know. --expect is required and takes git rev-parse <remote>/<branch>; pass '' when the branch is not pushed yet. Pass --cwd for a worktree, --branch to name the branch, --remote to override origin. On success it prints the branch and remote, the git ls-remote line the push destination now holds, and the remote head; pass --silent to suppress that report — failures still print on stderr. A remote named by URL is validated at the destination git rewrites it to, and refused when a pushInsteadOf makes that unknowable. Credentials in a URL are redacted from every message it prints.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: --expect <sha|''> [--cwd <dir>] [--branch <name>] [--remote <name>] [--silent]"}},"required":["args"]}}
 JSON
     exit 0
     ;;
