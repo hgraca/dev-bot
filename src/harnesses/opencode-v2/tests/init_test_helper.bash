@@ -58,6 +58,7 @@ _build_init_scenario() {
     tui-farms) _seed_tui_farms "${dir}" ;;
     tui-json) _seed_tui_json "${dir}" ;;
     user-plugin-entry) _seed_user_plugin_entry "${dir}" ;;
+    dynamic-mcp) _seed_dynamic_mcp "${dir}" ;;
     skill-farm) _seed_skill_farm "${dir}" ;;
     farm-prune) _seed_farm_prune "${dir}" ;;
     farm-external) _seed_farm_external "${dir}" ;;
@@ -135,6 +136,14 @@ _seed_tui_json() {
   ]
 }
 EOF
+}
+
+# A runtime manifest an enabled module emitted before this init ran: the file is
+# regular, so the harness must register the key inside it (and record doing so).
+_seed_dynamic_mcp() {
+  mkdir -p "$1/.opencode"
+  printf '%s\n' '{"probe-tool": {"type": "local", "command": ["bash", "-c", "true"]}}' \
+    >"$1/.opencode/probe.mcp.json"
 }
 
 _seed_user_plugin_entry() {

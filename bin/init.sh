@@ -156,6 +156,7 @@ print(json.dumps(entry))
     merge_result=$(python3 "${merge_mcp_script}" "${config_file}" "${mcp_key}" "${mcp_def}" 2>/dev/null || true)
     case "${merge_result}" in
       INSERTED)
+        _devbot_record_managed_entry "${PROJECT_DIR}" mcp "${mcp_key}"
         _ok "${mod_name}: MCP '${mcp_key}' registered in ${config_name}" >&2
         inserted=$((inserted + 1))
         ;;

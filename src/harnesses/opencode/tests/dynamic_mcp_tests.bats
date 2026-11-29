@@ -97,6 +97,8 @@ print('DYN-MCP:OK')
   assert_success
 
   _assert_mcp present
+  # The registration is recorded so a later reset may retire exactly this key.
+  grep -qxF 'mcp:jetbrains' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
 }
 
 @test "dynamic MCP: a changed manifest def replaces the registered entry" {
@@ -225,4 +227,17 @@ print('NO-REORDER:OK')
   run bash "${INIT_SCRIPT}" "${SANDBOX_DIR}"
   assert_success
   assert_equal "$(cat "${SANDBOX_DIR}/opencode.jsonc")" "${after_first}"
+}
+
+@test "init records the plugin declarations it writes" {
+  # The seed template and the plugin writers both write the "plugin" array; a
+  # declaration nobody recorded is one a later reset can never retire, and it
+  # would stay loaded with its module disabled.
+  _write_project_config true
+
+  run bash "${INIT_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+
+  grep -qxF 'plugin:.opencode/plugins/on-hooks.ts' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+  grep -qxF 'plugin:opencode-pty@0.3.6' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
 }

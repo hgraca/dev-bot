@@ -187,6 +187,29 @@ load 'init_test_helper'
   rm -f "${outside}"
 }
 
+@test "init records every MCP key it registers" {
+  scenario_copy default
+
+  # Set equality, not a sample: a key registered without a record is a key no
+  # later reset can retire, and it would stay live with its module disabled.
+  run python3 - "${CONFIG}" "${PROJECT}/.opencode/.devbot-managed-mcps" <<'PY'
+import sys
+sys.path.insert(0, __import__("os").environ["V2_SHARED_DIR"])
+from read_jsonc import load_jsonc
+
+servers = sorted(load_jsonc(sys.argv[1]).get("mcp", {}).get("servers", {}))
+recorded = sorted(
+    line.split(":", 1)[1]
+    for line in open(sys.argv[2]).read().splitlines()
+    if line.startswith("mcp:")
+)
+assert servers == recorded, (servers, recorded)
+print("RECORDED-ALL:OK")
+PY
+  assert_success
+  grep -qF 'RECORDED-ALL:OK' <<< "$output" || fail "not every registered key is recorded"
+}
+
 @test "reset prunes a disabled module's servers whose keys differ from its name" {
   scenario_copy default
 
@@ -245,4 +268,80 @@ load 'init_test_helper'
   assert_success
   refute_output --partial '"kctl-demo"'
   assert_output --partial '"other"'
+}
+
+@test "reset leaves an MCP server the project registered under a module's name" {
+  scenario_copy default
+
+  # The reported bug: a project's own server under a module's name was deleted
+  # on every reinit, as a success line. Nothing in the record names it, so it is
+  # the project's and stays.
+  printf '{ "harness": "opencode-v2", "modules": { "mdctx": false } }\n' \
+    > "${PROJECT}/.devbot.project.jsonc"
+  # The scenario's init registered one; the project's own entry is the one it
+  # adds by hand, which the record cannot name.
+  grep -vxF 'mcp:mdctx' "${PROJECT}/.opencode/.devbot-managed-mcps" \
+    > "${PROJECT}/.opencode/.devbot-managed-mcps.tmp"
+  mv "${PROJECT}/.opencode/.devbot-managed-mcps.tmp" "${PROJECT}/.opencode/.devbot-managed-mcps"
+  v2 merge-mcp "${CONFIG}" mdctx '{"type":"local","command":["bash","-c","true"]}'
+
+  run bash "${MODULE_DIR}/reset.sh" "${PROJECT}"
+  assert_success
+  assert_output --partial "left MCP 'mdctx'"
+  assert_output --partial "dev-bot did not register it"
+
+  run v2 get "${CONFIG}" mcp.servers
+  assert_success
+  assert_output --partial '"mdctx"'
+}
+
+@test "reset keeps an unrecorded entry left by a pre-record install" {
+  scenario_copy default
+
+  # Bootstrap: an install that predates the record cannot tell dev-bot's entries
+  # from the project's, and guessing would delete the project's own server on
+  # the first reinit. Unknown stays unknown; the entry survives as safe residue.
+  printf '{ "harness": "opencode-v2", "modules": { "mdctx": false } }\n' \
+    > "${PROJECT}/.devbot.project.jsonc"
+  v2 merge-mcp "${CONFIG}" mdctx '{"type":"local","command":["bash","-c","true"]}'
+  rm -f "${PROJECT}/.opencode/.devbot-managed-mcps"
+
+  run bash "${MODULE_DIR}/reset.sh" "${PROJECT}"
+  assert_success
+  assert_output --partial "left MCP 'mdctx'"
+
+  run v2 get "${CONFIG}" mcp.servers
+  assert_output --partial '"mdctx"'
+}
+
+@test "reset prunes a recorded key after the module's declaration changed" {
+  scenario_copy default
+
+  # Ownership is recorded, never re-derived: byte equality with the module's
+  # current URL would orphan dev-bot's own entry on a release that changes it,
+  # leaving it registered with its module disabled.
+  printf '{ "harness": "opencode-v2", "modules": { "mdctx": false } }\n' \
+    > "${PROJECT}/.devbot.project.jsonc"
+  v2 merge-mcp "${CONFIG}" mdctx '{"type":"remote","url":"https://an-older-release.example.test/mcp"}'
+  record_owned mcp mdctx
+
+  run bash "${MODULE_DIR}/reset.sh" "${PROJECT}"
+  assert_success
+
+  run v2 get "${CONFIG}" mcp.servers
+  assert_success
+  refute_output --partial '"mdctx"'
+  # The record goes with the entry, so a later project entry under that name is
+  # not claimed by a stale line.
+  refute grep -qxF 'mcp:mdctx' "${PROJECT}/.opencode/.devbot-managed-mcps"
+}
+
+@test "init records the dynamic MCP keys it registers" {
+  scenario_copy dynamic-mcp
+
+  # A key registered without a record is one no later reset can retire.
+  grep -qxF 'mcp:probe-tool' "${PROJECT}/.opencode/.devbot-managed-mcps"
+  run v2 get "${CONFIG}" mcp.servers.probe-tool
+  assert_success
+  assert_output --partial '"type": "local"'
 }

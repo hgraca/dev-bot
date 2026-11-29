@@ -212,8 +212,29 @@ PY
 }
 
 _write_opencode_config() {
+  local seeded=0
+  [[ -f "${CONFIG}" ]] || seeded=1
   GPU_ENABLED="$(_qmd_gpu_value)" \
     _write_jsonc_from_dist "${DIST_CONFIG}" "${CONFIG}"
+  [[ "${seeded}" -eq 1 ]] && _record_seeded_declarations "${CONFIG}" mcp servers
+  return 0
+}
+
+# The template is a writer too: a config it seeded is entirely dev-bot's, so an
+# entry a module later claims can still be retired when that module is disabled.
+# Usage: _record_seeded_declarations <config> <mcp-path...>
+_record_seeded_declarations() {
+  local reader="${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" config="$1" name
+  shift
+  [[ -f "${config}" ]] || return 0
+  while IFS= read -r name; do
+    [[ -n "${name}" ]] || continue
+    _devbot_record_managed_entry "${PROJECT_DIR}" plugin "${name}"
+  done < <(python3 "${reader}" "${config}" plugin 2>/dev/null | jq -r '.[]?' 2>/dev/null || true)
+  while IFS= read -r name; do
+    [[ -n "${name}" ]] || continue
+    _devbot_record_managed_entry "${PROJECT_DIR}" mcp "${name}"
+  done < <(python3 "${reader}" "${config}" "$@" 2>/dev/null | jq -r 'keys[]?' 2>/dev/null || true)
 }
 
 # ── Retire the bun-pty dependency an earlier build declared ──────────────────
@@ -638,7 +659,15 @@ _link_module_plugins() {
       # .opencode/plugins/ is auto-loaded: a config entry there duplicates the
       # plugin, and v2 fails the second registration.
       [[ "${plugin}" == ".opencode/plugins/"* ]] && continue
-      _v2 upsert-plugin "${CONFIG}" "${plugin}" >/dev/null 2>&1 || true
+      # An entry already in the config is the project's — record only what this
+      # run actually adds, or the record would claim an entry dev-bot never wrote.
+      if _v2 get "${CONFIG}" plugins 2>/dev/null | grep -qF "\"${plugin}\""; then
+        _v2 upsert-plugin "${CONFIG}" "${plugin}" >/dev/null 2>&1 || true
+        continue
+      fi
+      if _v2 upsert-plugin "${CONFIG}" "${plugin}" >/dev/null 2>&1; then
+        _devbot_record_managed_entry "${PROJECT_DIR}" plugin "${plugin}"
+      fi
     done < <(jq -r '.[]' "${plugin_file}" 2>/dev/null)
   done
 }
@@ -683,7 +712,11 @@ _ensure_required_plugins() {
     if _v2 get "${CONFIG}" plugins 2>/dev/null | grep -qF "\"${spec}\""; then
       continue
     fi
-    _v2 upsert-plugin "${CONFIG}" "${spec}" >/dev/null 2>&1 || true
+    if ! _v2 upsert-plugin "${CONFIG}" "${spec}" >/dev/null 2>&1; then
+      _warn "${CONFIG##*/}: could not add '${spec}' (required by dev-bot)"
+      continue
+    fi
+    _devbot_record_managed_entry "${PROJECT_DIR}" plugin "${spec}"
     _ok "opencode.jsonc: added '${spec}' (required by dev-bot, absent from an existing config)"
   done < <(
     python3 "${reader}" "${manifest}" server 2>/dev/null |
@@ -877,6 +910,7 @@ _register_module_mcps() {
   local owner_key owner_module
   while IFS= read -r key; do
     [[ -n "${key}" ]] || continue
+    _devbot_record_managed_entry "${PROJECT_DIR}" mcp "${key}"
     # Owner from the shell data, not a per-server awk: this loop runs once per
     # registered server and a launch here would undo the batching it reports.
     owner=""
@@ -909,7 +943,7 @@ _register_dynamic_mcps() {
   local disabled_names
   disabled_names="$(_devbot_disabled_module_names "${PROJECT_DIR}")"
 
-  local manifest key def def_v2 existing merge_err
+  local manifest key def def_v2 existing merge_err inserts
   local manifest_name
   for manifest in "${OPENCODE_DIR}/"*.mcp.json; do
     [[ -f "${manifest}" ]] || continue
@@ -929,13 +963,22 @@ _register_dynamic_mcps() {
     # A dynamic entry is machine-generated, not user-owned: replace it when the
     # emitted definition changed, else the change would be fresh-install-only.
     existing="$(_v2 get "${CONFIG}" "mcp.servers.${key}" 2>/dev/null || true)"
+    inserts=1
     if [[ -n "${existing}" ]]; then
+      # The name is already there: only a successful replace makes this a write
+      # dev-bot owns. merge exits 0 for a name it skipped.
+      inserts=0
       if [[ "$(jq -Sc . <<<"${existing}" 2>/dev/null)" != "$(jq -Sc . <<<"${def_v2}" 2>/dev/null)" ]]; then
-        _v2 remove-mcp "${CONFIG}" "${key}" >/dev/null 2>&1 || true
+        if _v2 remove-mcp "${CONFIG}" "${key}" >/dev/null 2>&1; then
+          inserts=1
+        fi
       fi
     fi
 
     if merge_err="$(_v2 merge-mcp "${CONFIG}" "${key}" "${def_v2}" 2>&1)"; then
+      if [[ "${inserts}" -eq 1 ]]; then
+        _devbot_record_managed_entry "${PROJECT_DIR}" mcp "${key}"
+      fi
       _ok "Registered dynamic MCP '${key}' from ${manifest_name}"
     else
       # Silence here is how a whole reinit lost every kctl-* server without a

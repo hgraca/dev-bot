@@ -132,6 +132,14 @@ FUNCTIONS_EOF
   # merge_mcp_jsonc, read_jsonc) so _register_module_mcp runs unfaked.
   cp "${PROJECT_ROOT}"/src/_shared/*.py "${SANDBOX_DIR}/src/_shared/"
 
+  # The real MCP ownership record, end to end: registration calls it, so a stub
+  # here would hide a writer that stopped recording. Bounded by the next
+  # function in the file, not by a copy that can drift.
+  awk '/^_DEV_BOT_MANAGED_MCPS_FILE=/{f=1}
+       /^_devbot_apply_runtime_mcps\(\)/{f=0}
+       f' "${PROJECT_ROOT}/src/_shared/functions.sh" \
+    >> "${SANDBOX_DIR}/src/_shared/functions.sh"
+
   # Copy init.sh (without main call)
   sed '/^main "\$@"/d' "${PROJECT_ROOT}/bin/init.sh" > "${SANDBOX_DIR}/bin/init.sh"
 
@@ -612,6 +620,9 @@ print('MCP-STATE:OK')
 
   refute_output --partial "needs a docker daemon"
   _assert_registered "hybrid-mod" ok
+  # The v1 writer records what it inserted, so a disabled module's key can be
+  # retired later without guessing from the manifest.
+  grep -qxF 'mcp:hybrid-mod' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
 }
 
 @test "docker guard: a docker-only MCP is skipped when no docker daemon is available" {
