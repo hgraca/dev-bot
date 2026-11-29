@@ -258,18 +258,19 @@ JSON
 @test "list membership: an early entry in a list past the pipe buffer is found" {
   # The trap this pins: `printf … | grep -q` exits on the match and the writer
   # takes SIGPIPE on its next write, so `pipefail` reports the pipeline failed
-  # for a name that IS present — intermittently for short lists, and
-  # deterministically for the first entry once the list passes the 64 KiB pipe
-  # buffer. That is how the reload flagged a served sidecar as unpublishable.
+  # for a name that IS present. A reader may buffer a short list whole, so the
+  # list is sized past fs.pipe-max-size (1 MiB): the writer cannot have finished
+  # before the reader closes the pipe, whatever buffer the runner uses. That is
+  # how the reload flagged a served sidecar as unpublishable.
   local script="${SANDBOX_DIR}/list-membership.sh"
   cat > "${script}" <<SH
 set -euo pipefail
 source "${MODULE_DIR}/functions.sh"
-haystack="\$(seq 1 8000 | sed 's/^/sidecar-/')"
+haystack="\$(seq 1 200000 | sed 's/^/sidecar-/')"
 words="\$(tr '\n' ' ' <<< "\${haystack}")"
 if printf '%s\n' "\${haystack}" | grep -Fqx sidecar-1; then echo "PIPELINE-OK"; else echo "PIPELINE-FAILED"; fi
 _list_has sidecar-1 "\${haystack}" && echo "LINE-FOUND"
-_list_has sidecar-99999 "\${haystack}" || echo "LINE-ABSENT"
+_list_has sidecar-999999 "\${haystack}" || echo "LINE-ABSENT"
 _list_has_word sidecar-1 "\${words}" && echo "WORD-FOUND"
 SH
 
