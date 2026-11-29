@@ -67,6 +67,17 @@ The object form overrides named servers only, keeping every other built-in enabl
 
 See [MCP configuration](/mcp-config#reducing-the-footprint) — heavy servers are dropped by disabling their module.
 
+What disabling may take back is decided by the ownership record, not by the module's name: `init.sh`
+records every MCP key and server-plugin spec it writes in `.opencode/.devbot-managed-mcps`, and
+`reset.sh` removes exactly those, leaving a server or plugin the project registered under a module's
+name alone with a notice. The rule comes from `_devbot_prune_managed_entry` in
+`src/_shared/functions.sh`. Only `opencode.jsonc` is dev-bot's to edit: `.opencode/opencode.json` is
+opencode's own project config, so an entry there survives whatever its name, with a notice. TUI specs
+in `.opencode/tui.json` are not recorded and no reset prunes that file. The retired-key sweeps
+(`RETIRED_MCP_KEYS`, `RETIRED_MCP_KEY_PREFIXES`) follow the same rule: a recorded key is removed,
+an unrecorded one — a project's own `qmd`, or an install predating the record — is reported as
+residue for the user to remove.
+
 ### TUI plugins
 
 opencode loads **two separate plugin surfaces**, and the distinction is enforced by their schemas:

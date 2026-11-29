@@ -282,23 +282,27 @@ next reinit. Pin `"codebase_index_provider": "opencodebase-index"` _before_
 updating dev-bot to keep the previous engine.
 
 **Behaviour on disable (read before flipping):** disabling a module — via this
-key or the `modules` map — **unregisters** its declared opencode plugin/MCP
-entries at the next `devbot reinit`, not merely stops future registration. This
-is required for the engine swap: a flipped-off engine must shed its
-registrations. `devbot init`/`reinit` rewrite `opencode.jsonc`, `.mcp.json` and
-the per-project config from module manifests — existing configs are **not
-backed up**; the old file is replaced. Skills, agents, commands, and tool
-symlinks are removed outright and regenerated from source. Review the current
-config before reinit if you have hand-tuned entries for a module you are about
-to disable.
+key or the `modules` map — **unregisters** the opencode plugin/MCP entries
+**dev-bot wrote** at the next `devbot reinit`, not merely stops future
+registration. This is required for the engine swap: a flipped-off engine must
+shed its registrations. What dev-bot wrote is recorded in
+`.opencode/.devbot-managed-mcps` (one `<kind>:<name>` per line) at the moment it
+registers the entry; an entry the record does not name is left in place with a
+notice, so a server or plugin you added yourself under a module's name — even at
+the module's own URL — survives every reinit. An install that predates the
+record carries none, so its entries also survive, until a reinit records them.
+`devbot init`/`reinit` rewrite `opencode.jsonc`, `.mcp.json` and the per-project
+config from module manifests — existing configs are **not backed up**; the old
+file is replaced. Skills, agents, commands, and tool symlinks are removed
+outright and regenerated from source.
 
-Reset also deletes MCP keys dev-bot no longer declares, so a renamed or dropped
+Reset also retires MCP keys dev-bot no longer declares, so a renamed or dropped
 server does not linger: an exact-key list, plus a **prefix** list for families it
-cannot enumerate. The prefix list is the one prune that is neither gated on a
-module's state nor bounded by time — `datasources-<source>` was the datasources
-server key before it was shortened to `ds-<source>`, and any `mcp` key starting
-with `datasources-` is deleted on every reinit, on every project, whatever wrote
-it. Name a hand-written server something else if it must survive.
+cannot enumerate (`datasources-<source>` was the datasources server key before it
+was shortened to `ds-<source>`). Both follow the ownership record — a key
+`.opencode/.devbot-managed-mcps` names is removed, and one it does not name is
+left in place with a notice, so a server you wrote yourself survives whatever it
+is called.
 
 ---
 
@@ -378,7 +382,8 @@ its index is built (`mdctx build` of the project vault + global store, or qmd
 collection registration).
 
 **Behaviour on disable** matches `codebase_index_provider` above: disabling a
-module unregisters its declared plugin/MCP entries at the next `devbot reinit`.
+module unregisters the plugin/MCP entries dev-bot recorded writing, at the next
+`devbot reinit`; an entry it did not record is left alone.
 
 ---
 

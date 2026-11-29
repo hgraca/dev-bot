@@ -53,6 +53,17 @@ fi
 OPENCODE_CONFIG="${PROJECT_DIR}/opencode.jsonc"
 REMOVE_MCP_PY="${DEV_BOT_ROOT}/src/_shared/remove_mcp_key.py"
 if [[ -f "${OPENCODE_CONFIG}" && -f "${REMOVE_MCP_PY}" ]]; then
+  # The remover _devbot_prune_managed_entry calls, once the record agrees.
+  _remove_owned_mcp_key() {
+    python3 "${REMOVE_MCP_PY}" "${OPENCODE_CONFIG}" "$1" 2>/dev/null
+  }
+
+  # A declared name is not an entry the config holds.
+  _mcp_key_present() {
+    python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
+      | grep -q "\"$1\""
+  }
+
   # A server key dev-bot renamed or dropped leaves an orphan no other sweep can
   # find: the module's canonical mcp.json no longer declares it, so neither the
   # disabled-module prune below nor init's stale-entry replacement (both keyed
@@ -60,15 +71,37 @@ if [[ -f "${OPENCODE_CONFIG}" && -f "${REMOVE_MCP_PY}" ]]; then
   #   qmd           — `qmd mcp` removed (qmd is BM25-only, not agent-exposed)
   #   next-devtools — renamed to `react-nextjs-devtools` so the key names the
   #                   framework, matching every other module's server key
+  #
+  # A retired name is still only a name: a project may run its own server called
+  # `qmd`, and an install predating the record carries none. So the record
+  # decides, exactly as it does for every other key, and an unrecorded one is
+  # reported as residue for the user to remove.
+  # A record that cannot be rewritten is a failed reset, not a footnote: the
+  # claim it leaves behind is what would delete a project's own entry next time.
+  _RECORD_SETTLE_FAILED=0
+
+  # Settle one retired name, whichever state it is in: remove it when the record
+  # says dev-bot wrote it and it is still there, drop the record when the entry
+  # is gone (a stale claim would delete a project entry later), and report an
+  # unrecorded one as residue.
+  _settle_retired_key() {
+    local key="$1"
+    if ! _devbot_managed_entry_is_recorded "${PROJECT_DIR}" mcp "${key}"; then
+      _mcp_key_present "${key}" || return 0
+      _notice "${key}: left a retired key in place — no record of dev-bot writing it; remove it by hand if it is stale"
+      return 0
+    fi
+    if ! _mcp_key_present "${key}"; then
+      _devbot_forget_stale_managed_entry "${PROJECT_DIR}" mcp "${key}" || _RECORD_SETTLE_FAILED=1
+      return 0
+    fi
+    _devbot_prune_managed_entry "${PROJECT_DIR}" mcp "opencode.jsonc" legacy "${key}" \
+      _remove_owned_mcp_key "${key}: removed retired MCP key" || _RECORD_SETTLE_FAILED=1
+  }
+
   RETIRED_MCP_KEYS=(qmd next-devtools)
   for retired_key in "${RETIRED_MCP_KEYS[@]}"; do
-    # Membership by literal key, not a whole-object grep: a server's value can
-    # contain the name and a dotted key is still one key.
-    if python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
-      | jq -e --arg k "${retired_key}" 'has($k)' >/dev/null 2>&1; then
-      python3 "${REMOVE_MCP_PY}" "${OPENCODE_CONFIG}" "${retired_key}" 2>/dev/null || true
-      _ok "${retired_key}: removed retired MCP key"
-    fi
+    _settle_retired_key "${retired_key}"
   done
 
   # Some retired keys are a FAMILY, not a name: datasources published one server
@@ -78,16 +111,31 @@ if [[ -f "${OPENCODE_CONFIG}" && -f "${REMOVE_MCP_PY}" ]]; then
   # enabled is the common case, and it leaks there forever.
   RETIRED_MCP_KEY_PREFIXES=(datasources-)
   for retired_prefix in "${RETIRED_MCP_KEY_PREFIXES[@]}"; do
+    # The record comes first: a key it names but the config no longer holds is
+    # invisible to a config-driven sweep, and would stay claimed forever.
     while IFS= read -r retired_key; do
       [[ -n "${retired_key}" ]] || continue
-      python3 "${REMOVE_MCP_PY}" "${OPENCODE_CONFIG}" "${retired_key}" 2>/dev/null || true
-      _ok "${retired_key}: removed retired MCP key (prefix ${retired_prefix})"
+      _settle_retired_key "${retired_key}"
     done < <(
-      python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
-        | jq -r --arg prefix "${retired_prefix}" 'keys[] | select(startswith($prefix))' 2>/dev/null || true
+      {
+        _devbot_managed_entry_names "${PROJECT_DIR}" mcp
+        python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
+          | jq -r 'keys[]' 2>/dev/null || true
+      } | awk -v p="${retired_prefix}" 'index($0, p) == 1' | sort -u
     )
   done
+
 fi
+
+# Both exits report an unsettled record: the claim it leaves would delete a
+# project entry on a later reinit.
+_fail_on_unsettled_record() {
+  [[ "${_RECORD_SETTLE_FAILED:-0}" -eq 1 ]] || return 0
+  _warn "the MCP ownership record could not be settled — fix ${PROJECT_DIR}/.opencode/.devbot-managed-mcps before the next reinit"
+  exit 1
+}
+
+_fail_on_unsettled_record
 
 if [[ ! -d "${OPENCODE_DIR}" ]]; then
   _skip "No .opencode/ directory — nothing to reset"
@@ -169,39 +217,43 @@ if [[ -f "${OPENCODE_CONFIG}" ]]; then
   # merge_mcp_jsonc.py SKIP_EXISTS), so a module that became disabled — e.g.
   # opencodebase-index after a codebase_index_provider flip to codebase-memory —
   # keeps its plugin/MCP entries unless reset drops them. init never re-adds
-  # disabled modules, so removal is unconditional (unlike init's stale-entry
-  # replacement, which is scoped to genuinely outdated entries) and
-  # byte-idempotent: a second reset finds the entry already gone.
+  # disabled modules, and the ownership record says which entries are dev-bot's
+  # to drop: the run is byte-idempotent, a second reset finding the entry gone.
   #
-  # TRADEOFF (intentional, documented in docs/configuration.md): disabling a
-  # module now UNREGISTERS its declared plugin/MCP entries at the next reinit,
-  # not merely stops future registration. A user-customized entry for a module
-  # dev-bot no longer manages is removed permanently — config files are
-  # rewritten, not backed up. Required for the codebase_index_provider engine
-  # swap: a flipped-off engine must shed its registrations.
+  # A project's own entry under a module's name is left in place with a notice —
+  # an entry no record names could be the project's, and deleting it while
+  # printing a success line is how one was lost. An install that predates the
+  # record carries none, so its entries stay until a reinit records them.
   REMOVE_PLUGIN_PY="${DEV_BOT_ROOT}/src/_shared/remove_plugin_entry.py"
 
-  # Remove one plugin entry from ONE config surface's top-level "plugin" array,
-  # reporting only a real removal.
-  #
-  # The pre-check is scoped to the array itself (a whole-file grep would match
-  # the name inside comments or other sections and then report a phantom
-  # removal); the post-check turns a silent no-op into a warning rather than a
-  # false _ok.
-  # Usage: _prune_plugin_entry <config-file> <plugin-name> <label> <module-name>
+  # Dev-bot writes opencode.jsonc only; `.opencode/opencode.json` is opencode's
+  # own project config, so an entry there is never dev-bot's to delete.
+  # Usage: _prune_plugin_entry <plugin-name> <module-name>
   _prune_plugin_entry() {
-    local config_file="$1" plugin_name="$2" label="$3" module_name="$4"
-    [[ -f "${config_file}" ]] || return 0
-    local reader="${DEV_BOT_ROOT}/src/_shared/read_jsonc.py"
-    python3 "${reader}" "${config_file}" "plugin" 2>/dev/null \
-      | grep -q "\"${plugin_name}\"" || return 0
-    python3 "${REMOVE_PLUGIN_PY}" "${config_file}" "${plugin_name}" 2>/dev/null || true
-    if python3 "${reader}" "${config_file}" "plugin" 2>/dev/null \
-      | grep -q "\"${plugin_name}\""; then
-      _warn "${module_name}: plugin '${plugin_name}' still present in ${label} — removal failed"
-    else
-      _ok "${module_name}: removed plugin '${plugin_name}' from ${label} (module disabled)"
+    local plugin_name="$1" module_name="$2"
+    if ! _config_has_plugin "${OPENCODE_CONFIG}" "${plugin_name}"; then
+      _devbot_forget_stale_managed_entry "${PROJECT_DIR}" plugin "${plugin_name}"
+      if _config_has_plugin "${OPENCODE_PROJECT_CONFIG}" "${plugin_name}"; then
+        _notice "${module_name}: left plugin '${plugin_name}' in .opencode/opencode.json in place — dev-bot did not register it"
+      fi
+      return 0
     fi
+    if ! _devbot_managed_entry_is_recorded "${PROJECT_DIR}" plugin "${plugin_name}"; then
+      _notice "${module_name}: left plugin '${plugin_name}' in opencode.jsonc in place — dev-bot did not register it"
+      return 0
+    fi
+    _devbot_prune_managed_entry "${PROJECT_DIR}" plugin "opencode.jsonc" "${module_name}" \
+      "${plugin_name}" _remove_plugin_entry || _RECORD_SETTLE_FAILED=1
+  }
+
+  _remove_plugin_entry() {
+    python3 "${REMOVE_PLUGIN_PY}" "${OPENCODE_CONFIG}" "$1" 2>/dev/null
+  }
+
+  _config_has_plugin() {
+    [[ -f "$1" ]] || return 1
+    python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "$1" "plugin" 2>/dev/null \
+      | grep -q "\"$2\""
   }
 
   # Only modules that WRITE <name>.mcp.json under .opencode/ own these keys.
@@ -250,21 +302,23 @@ if [[ -f "${OPENCODE_CONFIG}" ]]; then
     if [[ -f "${mod_dir}/plugin.opencode.json" && -f "${REMOVE_PLUGIN_PY}" ]]; then
       while IFS= read -r plugin_name; do
         [[ -n "${plugin_name}" ]] || continue
-        _prune_plugin_entry "${OPENCODE_CONFIG}" "${plugin_name}" "opencode.jsonc" "${disabled_name}"
-        _prune_plugin_entry "${OPENCODE_PROJECT_CONFIG}" "${plugin_name}" ".opencode/opencode.json" "${disabled_name}"
+        _prune_plugin_entry "${plugin_name}" "${disabled_name}"
       done < <(jq -r '.[]' "${mod_dir}/plugin.opencode.json" 2>/dev/null)
     fi
 
-    # MCP keys (canonical mcp.json = { "mcp": { "key": {...} } })
+    # MCP keys (canonical mcp.json = { "mcp": { "key": {...} } }). Only a key
+    # the ownership record names is removed; anything else is the project's own
+    # and stays, with a notice.
     if [[ -f "${mod_dir}/mcp.json" && -f "${REMOVE_MCP_PY}" ]]; then
       mcp_key_name=""
       while IFS= read -r mcp_key_name; do
         [[ -n "${mcp_key_name}" ]] || continue
-        if python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
-          | grep -q "\"${mcp_key_name}\""; then
-          python3 "${REMOVE_MCP_PY}" "${OPENCODE_CONFIG}" "${mcp_key_name}" 2>/dev/null || true
-          _ok "${disabled_name}: removed MCP '${mcp_key_name}' (module disabled)"
+        if ! _mcp_key_present "${mcp_key_name}"; then
+          _devbot_forget_stale_managed_entry "${PROJECT_DIR}" mcp "${mcp_key_name}"
+          continue
         fi
+        _devbot_prune_managed_entry "${PROJECT_DIR}" mcp "opencode.jsonc" "${disabled_name}" \
+          "${mcp_key_name}" _remove_owned_mcp_key || _RECORD_SETTLE_FAILED=1
       done < <(python3 -c "
 import json
 with open('${mod_dir}/mcp.json') as f:
@@ -286,11 +340,12 @@ for k in data.get('mcp', {}):
       if [[ -f "${REMOVE_MCP_PY}" ]]; then
         while IFS= read -r dyn_key; do
           [[ -n "${dyn_key}" ]] || continue
-          if python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
-            | grep -q "\"${dyn_key}\""; then
-            python3 "${REMOVE_MCP_PY}" "${OPENCODE_CONFIG}" "${dyn_key}" 2>/dev/null || true
-            _ok "${disabled_name}: removed dynamic MCP '${dyn_key}' (module disabled)"
+          if ! _mcp_key_present "${dyn_key}"; then
+            _devbot_forget_stale_managed_entry "${PROJECT_DIR}" mcp "${dyn_key}"
+            continue
           fi
+          _devbot_prune_managed_entry "${PROJECT_DIR}" mcp "opencode.jsonc" "${disabled_name}" \
+            "${dyn_key}" _remove_owned_mcp_key || _RECORD_SETTLE_FAILED=1
         done < <(jq -r 'keys[]' "${dyn_manifest}" 2>/dev/null)
       fi
 
@@ -313,8 +368,8 @@ for k in data.get('mcp', {}):
       && _is_dynamic_manifest_producer "${disabled_name}" "${mod_dir}"; then
       while IFS= read -r orphan_key; do
         [[ -n "${orphan_key}" ]] || continue
-        python3 "${REMOVE_MCP_PY}" "${OPENCODE_CONFIG}" "${orphan_key}" 2>/dev/null || true
-        _ok "${disabled_name}: removed orphaned MCP '${orphan_key}' (module disabled)"
+        _devbot_prune_managed_entry "${PROJECT_DIR}" mcp "opencode.jsonc" "${disabled_name}" \
+          "${orphan_key}" _remove_owned_mcp_key || _RECORD_SETTLE_FAILED=1
       done < <(
         # The keys this module owns: its own name (a manifest key left by an
         # older naming scheme must still be pruned) plus every server-key prefix
@@ -326,10 +381,17 @@ for k in data.get('mcp', {}):
             [[ -n "${declared_prefix}" ]] && owned_names+=$'\n'"${declared_prefix}"
           done < <(jq -r '.prefixes[]?' "${mod_dir}/mcp.dynamic.json" 2>/dev/null || true)
         fi
-        python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
-          | jq -r --arg names "${owned_names}" '
+        # The record joins the config here: a key it claims but the config no
+        # longer holds is invisible to a config-only sweep and would keep its
+        # claim, which is what would delete a project entry later.
+        {
+          _devbot_managed_entry_names "${PROJECT_DIR}" mcp
+          python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${OPENCODE_CONFIG}" "mcp" 2>/dev/null \
+            | jq -r 'keys[]' 2>/dev/null || true
+        } | sort -u \
+          | jq -Rr --arg names "${owned_names}" '
               ($names | split("\n") | map(select(. != ""))) as $ns
-              | keys[] as $k
+              | . as $k
               | select(any($ns[]; . as $p | $k == $p or ($k | startswith($p + "-"))))
               | $k
             ' 2>/dev/null || true
@@ -473,5 +535,7 @@ PY
     _log "Added the worktree exclusion to the php intelephense lsp override"
   fi
 fi
+
+_fail_on_unsettled_record
 
 _ok "Opencode reset complete"

@@ -222,6 +222,7 @@ PY
   printf '%s\n' '{"kctl-demo": {"type": "local", "command": ["bash", "-c", "true"]}}' \
     > "${PROJECT}/.opencode/k8s-demo.mcp.json"
   v2 merge-mcp "${CONFIG}" kctl-demo '{"type":"local","command":["bash","-c","true"]}'
+  record_owned mcp kctl-demo
   # An unrelated server is not swept.
   v2 merge-mcp "${CONFIG}" other '{"type":"local","command":["bash","-c","true"]}'
 
@@ -242,6 +243,7 @@ PY
   printf '%s\n' '{"kctl-demo": {"type": "local", "command": ["bash", "-c", "true"]}}' \
     > "${PROJECT}/.opencode/k8s-demo.mcp.json"
   v2 merge-mcp "${CONFIG}" kctl-demo '{"type":"local","command":["bash","-c","true"]}'
+  record_owned mcp kctl-demo
 
   bash "${MODULE_DIR}/reset.sh" "${PROJECT}" >/dev/null
   local after_first
@@ -260,6 +262,7 @@ PY
   printf '{ "harness": "opencode-v2", "modules": { "k8s": false } }\n' \
     > "${PROJECT}/.devbot.project.jsonc"
   v2 merge-mcp "${CONFIG}" kctl-demo '{"type":"local","command":["bash","-c","true"]}'
+  record_owned mcp kctl-demo
   v2 merge-mcp "${CONFIG}" other '{"type":"local","command":["bash","-c","true"]}'
 
   bash "${MODULE_DIR}/reset.sh" "${PROJECT}" >/dev/null
@@ -344,4 +347,23 @@ PY
   run v2 get "${CONFIG}" mcp.servers.probe-tool
   assert_success
   assert_output --partial '"type": "local"'
+}
+
+@test "reset drops a record whose entry the config no longer holds" {
+  scenario_copy default
+
+  # init recorded `mdctx`, then the entry went away behind dev-bot's back. A line
+  # that outlives its entry would claim a project server added later under that
+  # name, so the reset settles it instead of carrying it forward.
+  printf '{ "harness": "opencode-v2", "modules": { "mdctx": false } }\n' \
+    > "${PROJECT}/.devbot.project.jsonc"
+  v2 remove-mcp "${CONFIG}" mdctx >/dev/null
+
+  run bash "${MODULE_DIR}/reset.sh" "${PROJECT}"
+  assert_success
+  refute_output --partial "mdctx"
+
+  refute grep -qxF 'mcp:mdctx' "${PROJECT}/.opencode/.devbot-managed-mcps"
+  # A still-registered key keeps its line.
+  grep -qxF 'mcp:context7' "${PROJECT}/.opencode/.devbot-managed-mcps"
 }

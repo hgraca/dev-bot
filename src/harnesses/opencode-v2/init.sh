@@ -741,26 +741,16 @@ _v2_is_native_redundant() {
   return 1
 }
 
-# The URL the module itself declares for the server it would have registered.
-# Ownership is decided on it: a server under the module's name that points
-# somewhere else is the user's, not dev-bot's, and must survive.
-_native_module_url() {
-  local name="$1" manifest
-  manifest="${DEV_BOT_ROOT}/src/agentic/${name}/mcp.json"
-  [[ -f "${manifest}" ]] || return 0
-  python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${manifest}" mcp "${name}" url 2>/dev/null || true
-}
-
 # Say why, and retire an entry an earlier init (or a merge) already wrote —
 # merge-mcp is add-only, so silence here would leave the duplicate server live in
 # every session while the code claimed to exclude it.
 #
-# Ownership first: a project may have configured its own MCP service under the
-# module's name, and silently deleting it on every reinit would be worse than the
-# duplicate this exclusion removes. Only the entry matching the module's own URL
-# is ours to delete; anything else is reported and left alone.
+# Ownership first, and recorded rather than inferred: a project may have
+# configured its own MCP service under the module's name, so only an entry the
+# record names is ours to delete. Comparing URLs instead would orphan dev-bot's
+# own entry the moment a release changed the one this module declares.
 _reconcile_native_module_mcps() {
-  local name canonical existing existing_url
+  local name existing
   while IFS= read -r name; do
     [[ -n "${name}" ]] || continue
     _notice "${name}: opencode-v2 has a built-in ${name} tool, so this module's MCP is not registered here — it would only duplicate it. Other harnesses still get it."
@@ -768,20 +758,14 @@ _reconcile_native_module_mcps() {
     existing="$(_v2 get "${CONFIG}" "mcp.servers.${name}" 2>/dev/null || true)"
     [[ -n "${existing}" ]] || continue
 
-    canonical="$(_native_module_url "${name}")"
-    # `_v2 get` prints JSON, so unwrap the string before comparing.
-    existing_url="$(_v2 get "${CONFIG}" "mcp.servers.${name}.url" 2>/dev/null | jq -r '.' 2>/dev/null || true)"
-    if [[ -z "${canonical}" || "${existing_url}" != "${canonical}" ]]; then
-      _notice "${name}: left your own '${name}' MCP server in place — it is not the one this module declares"
-      continue
-    fi
-
-    if _v2 remove-mcp "${CONFIG}" "${name}" >/dev/null 2>&1; then
-      _ok "${name}: removed the MCP entry this harness provides natively"
-    else
-      _warn "${name}: could not remove its MCP entry from ${CONFIG}"
-    fi
+    _devbot_prune_managed_entry "${PROJECT_DIR}" mcp "${CONFIG##*/}" "${name}" "${name}" \
+      _remove_native_mcp_key \
+      "${name}: removed the MCP entry this harness provides natively" || true
   done < <(_v2_native_redundant_modules)
+}
+
+_remove_native_mcp_key() {
+  _v2 remove-mcp "${CONFIG}" "$1" >/dev/null 2>&1
 }
 
 # ── Register every enabled module's canonical MCP manifest ────────────────────

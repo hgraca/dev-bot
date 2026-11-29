@@ -59,6 +59,21 @@ _create_opencode_dir() {
   }
 }
 JSONC_EOF
+
+  # The retired key is dev-bot's only when the record says so.
+  _record_owned mcp qmd
+}
+
+# _record_owned <kind> <name>… — dev-bot wrote these entries, and this is the
+# record that lets a later reset retire exactly them. A fixture that plants a
+# config entry WITHOUT it describes the project's own server, which must survive.
+_record_owned() {
+  local kind="$1"; shift
+  local name
+  mkdir -p "${SANDBOX_DIR}/.opencode"
+  for name in "$@"; do
+    printf '%s:%s\n' "${kind}" "${name}" >> "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+  done
 }
 
 # ── Disabled harness: leave everything untouched ───────────────────────────
@@ -176,7 +191,7 @@ print('MCP-CLEAN:OK')
 #     plugin.opencode.json = ["opencode-codebase-index"])
 #   - react globally disabled (canonical mcp.json declares "react-nextjs-devtools")
 #   - enabled modules' entries (on-hooks.ts plugin, chrome-devtools MCP) survive
-#   - a user's own plugin entry on the second surface survives
+#   - an entry on opencode's own second surface survives, same name included
 
 _write_d7_fixture() {
   # opencode enabled; opencodebase-index (plugin) and react (mcp.json key
@@ -234,7 +249,37 @@ with open(sys.argv[3] + "/.opencode/opencode.json", "w") as f:
     json.dump(project_config, f, indent=2)
     f.write("\n")
 PY_EOF
+
+  # The record a reinit leaves behind for the entries it wrote. Without it the
+  # fixture describes a project that registered these names itself, which must
+  # survive — that is the separate test below.
+  printf '%s\n' 'plugin:opencode-codebase-index' 'mcp:react-nextjs-devtools' \
+    > "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
 }
+
+@test "D7: a project's own entry under a disabled module's name survives" {
+  _write_d7_fixture
+  # The project added these by hand; nothing in the record names them.
+  rm -f "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+
+  run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+  assert_output --partial "left plugin 'opencode-codebase-index'"
+  assert_output --partial "left MCP 'react-nextjs-devtools'"
+
+  run python3 -c "
+import json, sys
+sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
+from read_jsonc import load_jsonc
+d = load_jsonc('${SANDBOX_DIR}/opencode.jsonc')
+assert 'opencode-codebase-index' in d.get('plugin', []), d.get('plugin')
+assert 'react-nextjs-devtools' in d.get('mcp', {}), d.get('mcp')
+print('OWN-ENTRY-KEPT:OK')
+"
+  assert_success
+  grep -qF 'OWN-ENTRY-KEPT:OK' <<< "$output" || fail "the project's own entry was deleted"
+}
+
 @test "D7: reset removes plugin + MCP entries of disabled modules, keeps enabled ones" {
   _write_d7_fixture
 
@@ -252,11 +297,11 @@ assert '.opencode/plugins/on-hooks.ts' in plugins, plugins
 mcp = d.get('mcp', {})
 assert 'react-nextjs-devtools' not in mcp, mcp
 assert 'chrome-devtools' in mcp, mcp
-# Second plugin surface: the disabled module's entry must be pruned there too,
-# while the user's own entry survives.
+# Second plugin surface: dev-bot writes only opencode.jsonc, so an entry in
+# opencode's own project config is the project's whatever its name.
 project = load_jsonc('${SANDBOX_DIR}/.opencode/opencode.json')
 pplugins = project.get('plugin', [])
-assert 'opencode-codebase-index' not in pplugins, pplugins
+assert 'opencode-codebase-index' in pplugins, pplugins
 assert 'a-user-installed-plugin' in pplugins, pplugins
 print('D7-PRUNE:OK')
 "
@@ -507,6 +552,8 @@ JSON_EOF
   }
 }
 JSONC_EOF
+
+  _record_owned mcp jetbrains
 }
 
 @test "D8: reset removes a disabled module's dynamic manifest and its MCP key" {
@@ -576,6 +623,8 @@ JSONC_EOF
   }
 }
 JSONC_EOF
+
+  _record_owned mcp jetbrains jetbrains-lsp
 }
 
 @test "D9: reset prunes a disabled dynamic module's key when its manifest is gone" {
@@ -713,6 +762,8 @@ JSONC_EOF
 }
 JSONC_EOF
 
+  _record_owned mcp netsuite-1234567
+
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
   assert_success
 
@@ -755,6 +806,8 @@ JSONC_EOF
   }
 }
 JSONC_EOF
+
+  _record_owned mcp ds-mariadb-dev datasources-legacy
 
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
   assert_success
@@ -803,6 +856,8 @@ JSON_EOF
   }
 }
 JSONC_EOF
+
+  _record_owned mcp kctl-demo
 }
 
 @test "D10: reset prunes a disabled module's servers whose keys differ from its name" {
@@ -866,6 +921,8 @@ JSONC_EOF
 }
 JSONC_EOF
 
+  _record_owned mcp kctl-demo kctl-other
+
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
   assert_success
 
@@ -910,6 +967,8 @@ JSONC_EOF
   }
 }
 JSONC_EOF
+
+  _record_owned mcp next-devtools
 
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
   assert_success
@@ -957,6 +1016,8 @@ JSONC_EOF
   }
 }
 JSONC_EOF
+
+  _record_owned mcp datasources-mariadb-dev datasources-legacy
 }
 
 @test "D12: reset prunes retired MCP key prefixes and keeps current ones" {
@@ -999,7 +1060,7 @@ print('D12-RETIRED-PREFIX:OK')
 # reset exits early when .opencode/ is absent, which is right for the symlink
 # cleanup but wrong for config pruning: a project can carry a dev-bot-managed
 # opencode.jsonc with no symlink farm, and the retirement must still happen.
-@test "D13: reset prunes retired keys without an .opencode directory" {
+@test "D13: the retired sweep reaches a config-only project, which has no record" {
   cat > "${SANDBOX_DIR}/.devbot.project.jsonc" <<'JSONC_EOF'
 {
   "harness": "opencode",
@@ -1008,7 +1069,9 @@ print('D12-RETIRED-PREFIX:OK')
   }
 }
 JSONC_EOF
-  # Deliberately no .opencode/ directory.
+  # Deliberately no .opencode/ directory — so no ownership record either. The
+  # sweep runs before the .opencode/ guard (that is what this test protects), and
+  # an entry it cannot attribute is reported as residue, not deleted.
 
   cat > "${SANDBOX_DIR}/opencode.jsonc" <<'JSONC_EOF'
 {
@@ -1021,16 +1084,169 @@ JSONC_EOF
 
   run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
   assert_success
+  assert_output --partial "next-devtools: left a retired key in place"
 
   run python3 -c "
 import sys
 sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
 from read_jsonc import load_jsonc
 mcp = load_jsonc('${SANDBOX_DIR}/opencode.jsonc').get('mcp', {})
-assert 'next-devtools' not in mcp, mcp
+assert 'next-devtools' in mcp, mcp
 assert 'other' in mcp, mcp
 print('D13-CONFIG-ONLY:OK')
 "
   assert_success
-  grep -qF 'D13-CONFIG-ONLY:OK' <<< "$output" || fail "retired key survived in a config-only project"
+  grep -qF 'D13-CONFIG-ONLY:OK' <<< "$output" || fail "the config-only project's entries were changed"
+}
+
+@test "D7: a record left for an entry the config no longer holds prints no verdict" {
+  _write_d7_fixture
+  # The record outliving its entry is normal (another path removed it). Reporting
+  # "removed" for something that was never there, or "left in place" for the
+  # project's own server, is how an operator loses track of what is live.
+  python3 - "${SANDBOX_DIR}/opencode.jsonc" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data["mcp"].pop("react-nextjs-devtools", None)
+json.dump(data, open(path, "w"), indent=2)
+open(path, "a").write("\n")
+PY
+
+  run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+  refute_output --partial "react-nextjs-devtools"
+}
+
+@test "D7: a record that outlived its entry is dropped, not carried forward" {
+  _write_d7_fixture
+  # The plugin line stays in the record while the surface no longer holds it. If
+  # that line survived, a plugin the project adds later under the name would be
+  # deleted as if dev-bot had written it. A neighbour's line proves no
+  # over-deletion.
+  printf '%s\n' 'plugin:kept-plugin' >> "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+  python3 - "${SANDBOX_DIR}/opencode.jsonc" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path))
+data["plugin"] = []
+json.dump(data, open(path, "w"), indent=2)
+open(path, "a").write("\n")
+PY
+
+  run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+
+  refute grep -qxF 'plugin:opencode-codebase-index' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+  grep -qxF 'plugin:kept-plugin' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+}
+
+@test "D11: a retired key the record does not name survives, with a notice" {
+  # The swept names are retired dev-bot *names*, not dev-bot's property: a
+  # project may run its own server called `qmd`, and an install predating the
+  # record carries none. Deleting either would repeat the data loss this change
+  # exists to stop.
+  cat > "${SANDBOX_DIR}/.devbot.project.jsonc" <<'JSONC_EOF'
+{
+  "harness": "opencode"
+}
+JSONC_EOF
+
+  mkdir -p "${SANDBOX_DIR}/.opencode/agents"
+  echo "# User agent" > "${SANDBOX_DIR}/.opencode/agents/user-agent.md"
+
+  cat > "${SANDBOX_DIR}/opencode.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "qmd": {"type": "local", "command": ["qmd", "mcp"]},
+    "datasources-mine": {"type": "remote", "url": "http://127.0.0.1:1/mcp/mine"}
+  }
+}
+JSONC_EOF
+
+  run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+  assert_output --partial "qmd: left a retired key in place"
+  assert_output --partial "datasources-mine: left a retired key in place"
+
+  run python3 -c "
+import sys
+sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
+from read_jsonc import load_jsonc
+mcp = load_jsonc('${SANDBOX_DIR}/opencode.jsonc').get('mcp', {})
+assert 'qmd' in mcp, mcp
+assert 'datasources-mine' in mcp, mcp
+print('D11-LEGACY-KEPT:OK')
+"
+  assert_success
+  grep -qF 'D11-LEGACY-KEPT:OK' <<< "$output" || fail "an unrecorded retired key was deleted"
+}
+
+@test "D13: a retired key claimed by the record but gone from the config is settled" {
+  # The record outlives the entry whenever a removal's rewrite failed. A
+  # config-driven sweep can never see such a key, so the record has to be the
+  # other half of the enumeration — otherwise the claim is permanent.
+  cat > "${SANDBOX_DIR}/.devbot.project.jsonc" <<'JSONC_EOF'
+{
+  "harness": "opencode"
+}
+JSONC_EOF
+
+  mkdir -p "${SANDBOX_DIR}/.opencode/agents"
+  echo "# User agent" > "${SANDBOX_DIR}/.opencode/agents/user-agent.md"
+  printf '%s\n' 'mcp:qmd' 'mcp:datasources-gone' 'mcp:kept' \
+    > "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+
+  cat > "${SANDBOX_DIR}/opencode.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "kept": {"type": "local", "command": ["kept-mcp"]}
+  }
+}
+JSONC_EOF
+
+  run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+  refute_output --partial "qmd"
+
+  refute grep -qxF 'mcp:qmd' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+  refute grep -qxF 'mcp:datasources-gone' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+  grep -qxF 'mcp:kept' "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+}
+
+@test "D13: the retired prefix matches only at the start of a key" {
+  # A substring match would sweep a project's own `mydatasources-…` server on
+  # every reinit — the same data loss, one indirection further out.
+  cat > "${SANDBOX_DIR}/.devbot.project.jsonc" <<'JSONC_EOF'
+{
+  "harness": "opencode"
+}
+JSONC_EOF
+
+  mkdir -p "${SANDBOX_DIR}/.opencode/agents"
+  echo "# User agent" > "${SANDBOX_DIR}/.opencode/agents/user-agent.md"
+  printf '%s\n' 'mcp:mydatasources-mine' > "${SANDBOX_DIR}/.opencode/.devbot-managed-mcps"
+
+  cat > "${SANDBOX_DIR}/opencode.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "mydatasources-mine": {"type": "remote", "url": "http://127.0.0.1:1/mcp/mine"}
+  }
+}
+JSONC_EOF
+
+  run bash "${RESET_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+  refute_output --partial "mydatasources-mine"
+
+  run python3 -c "
+import sys
+sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
+from read_jsonc import load_jsonc
+mcp = load_jsonc('${SANDBOX_DIR}/opencode.jsonc').get('mcp', {})
+assert 'mydatasources-mine' in mcp, mcp
+print('D13-ANCHORED:OK')
+"
+  assert_success
+  grep -qF 'D13-ANCHORED:OK' <<< "$output" || fail "a substring match swept an unrelated key"
 }

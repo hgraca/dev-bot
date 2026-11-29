@@ -81,6 +81,18 @@ scenario_copy() {
   CONFIG="${PROJECT}/opencode.jsonc"
 }
 
+# record_owned <kind> <name>… — the record a reinit leaves behind for the
+# entries it wrote. A fixture that plants a config entry WITHOUT this describes
+# the project's own server, which must survive the prune.
+record_owned() {
+  local kind="$1"; shift
+  local name
+  mkdir -p "${PROJECT}/.opencode"
+  for name in "$@"; do
+    printf '%s:%s\n' "${kind}" "${name}" >>"${PROJECT}/.opencode/.devbot-managed-mcps"
+  done
+}
+
 # init_said <name> — the scenario's captured output in $output/$status.
 init_said() { scenario_output "$1"; }
 

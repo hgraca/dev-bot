@@ -106,6 +106,18 @@ The hook fails open: a failure to list the skills (or any other unexpected error
 is logged to `hooks.log` and the request is left untouched, so the native tool's
 own error still names the skill rather than the call being blocked.
 
+## What a disabled module may take back
+
+`opencode.jsonc` is seeded once and then the project's own, so a key inside it may be dev-bot's or
+the project's — and the name proves nothing: a project may register its own server under a module's
+name. `init.sh` therefore records every MCP key and plugin spec it writes in
+`.opencode/.devbot-managed-mcps` (one `<kind>:<name>` per line), and `reset.sh` removes exactly the
+entries that record names, leaving anything else in place with a notice. Both harnesses reach that
+decision through `_devbot_prune_managed_entry` in `src/_shared/functions.sh`; nothing re-derives
+ownership from a module's current declaration, which would orphan dev-bot's own entry the moment a
+release changed its URL. An install that predates the record has none, so its entries stay — safe
+residue rather than a guess.
+
 ## Directory ownership
 
 Verified on a 2.3.0 host:

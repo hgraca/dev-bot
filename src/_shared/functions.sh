@@ -4459,9 +4459,11 @@ _devbot_forget_stale_managed_entry() {
 }
 
 # Nothing recorded means nothing proved: the entry stays, with a notice.
-# Usage: _devbot_prune_managed_entry <project> <kind> <label> <module> <name> <remove-fn>
+# Usage: _devbot_prune_managed_entry <project> <kind> <label> <module> <name> <remove-fn> [<done>]
+# `<done>` is the caller's success line, for a retirement that is not a disable.
 _devbot_prune_managed_entry() {
   local project_dir="$1" kind="$2" label="$3" module="$4" name="$5" remove_fn="$6"
+  local done_msg="${7:-}"
   local noun="MCP"
   [[ "${kind}" == "plugin" ]] && noun="plugin"
 
@@ -4479,7 +4481,10 @@ _devbot_prune_managed_entry() {
     _warn "${module}: removed ${noun} '${name}' but the record still names it — fix the record by hand"
     return 1
   fi
-  _ok "${module}: removed ${noun} '${name}' (module disabled)"
+  if [[ -z "${done_msg}" ]]; then
+    done_msg="${module}: removed ${noun} '${name}' (module disabled)"
+  fi
+  _ok "${done_msg}"
 }
 
 # Apply every published group for the project's selected harness. Writes the

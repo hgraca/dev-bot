@@ -258,16 +258,30 @@ EOF
 
 @test "websearch: an entry an earlier init wrote is removed" {
   # merge-mcp is add-only, so an existing entry survives registration; the
-  # exclusion has to retire it or the duplicate server stays live. Seed it the
-  # way an earlier devbot would have: config first, then the entry.
+  # exclusion has to retire it or the duplicate server stays live. The record is
+  # what says the entry is dev-bot's — the same rule every other prune uses.
   bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
-  # The module's own URL is what makes the entry dev-bot's rather than the
-  # project's, so seed exactly that (the ownership test below covers the other
-  # case).
   local canonical_url
   canonical_url="$(python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" \
     "${DEV_BOT_ROOT}/src/agentic/websearch/mcp.json" mcp websearch url)"
   v2 merge-mcp "${CONFIG}" websearch "{\"type\":\"remote\",\"url\":\"${canonical_url}\"}"
+  record_owned mcp websearch
+
+  run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
+  assert_success
+  assert_output --partial "removed the MCP entry this harness provides natively"
+
+  run v2 get "${CONFIG}" "mcp.servers.websearch"
+  assert_output ""
+}
+
+@test "websearch: an entry the record names is removed after the module URL changes" {
+  # Ownership inferred from the module's current declaration would stop matching
+  # the moment a release changes that URL: the stale entry would stay registered
+  # and the notice would blame the project for dev-bot's own entry.
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  v2 merge-mcp "${CONFIG}" websearch '{"type":"remote","url":"https://an-older-release.example.test/mcp"}'
+  record_owned mcp websearch
 
   run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
   assert_success
@@ -278,15 +292,16 @@ EOF
 }
 
 @test "websearch: a server the project configured itself survives" {
-  # Ownership is decided on the module's own URL: a project may run its own MCP
-  # service under that name, and deleting it on every reinit would be worse than
-  # the duplicate this exclusion removes.
+  # A project may run its own MCP service under that name. The record decides,
+  # not the name and not the URL: deleting the project's server on every reinit
+  # would be worse than the duplicate this exclusion removes.
   bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
   v2 merge-mcp "${CONFIG}" websearch '{"type":"remote","url":"https://search.example.test/mcp"}'
 
   run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
   assert_success
-  assert_output --partial "left your own 'websearch' MCP server in place"
+  assert_output --partial "left MCP 'websearch'"
+  assert_output --partial "dev-bot did not register it"
 
   run v2 get "${CONFIG}" "mcp.servers.websearch.url"
   assert_output --partial "search.example.test"
@@ -503,4 +518,23 @@ JSONC_EOF
   run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
   assert_success
   refute_output --partial 'refreshed stale MCP'
+}
+
+@test "websearch: a project entry at the module's own URL survives without a record" {
+  # The strongest form of the rule: the old test compared URLs, so an entry that
+  # matched the module's declaration was deleted even though the project wrote
+  # it. Only the record decides now.
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  local canonical_url
+  canonical_url="$(python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" \
+    "${DEV_BOT_ROOT}/src/agentic/websearch/mcp.json" mcp websearch url)"
+  v2 merge-mcp "${CONFIG}" websearch "{\"type\":\"remote\",\"url\":\"${canonical_url}\"}"
+
+  run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
+  assert_success
+  assert_output --partial "left MCP 'websearch'"
+  assert_output --partial "dev-bot did not register it"
+
+  run v2 get "${CONFIG}" "mcp.servers.websearch.url"
+  assert_output --partial "mcp.exa.ai"
 }

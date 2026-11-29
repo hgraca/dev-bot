@@ -164,28 +164,39 @@ _reset_symlinks_in_dir "${OPENCODE_DIR}"
 
 # ── Prune plugin/MCP entries declared by now-DISABLED modules ────────────────
 # Registration into opencode.jsonc is append-only, so a module that became
-# disabled keeps its entries unless reset drops them. init never re-adds disabled
-# modules, so removal is unconditional and byte-idempotent.
+# disabled keeps its entries unless reset drops them. What may be dropped is
+# decided by the ownership record alone (_devbot_prune_managed_entry): a key
+# dev-bot registered goes, a key the project registered stays with a notice.
 _prune_plugin_entry() {
   local plugin_name="$1" module_name="$2"
   [[ -f "${CONFIG}" ]] || return 0
   if ! _v2 get "${CONFIG}" plugins 2>/dev/null | grep -qF "\"${plugin_name}\""; then
+    _devbot_forget_stale_managed_entry "${PROJECT_DIR}" plugin "${plugin_name}" \
+      || _RECORD_SETTLE_FAILED=1
     return 0
   fi
-  if _v2 remove-plugin "${CONFIG}" "${plugin_name}" >/dev/null 2>&1; then
-    _ok "${module_name}: removed plugin '${plugin_name}' (module disabled)"
-  else
-    _warn "${module_name}: plugin '${plugin_name}' still present — removal failed"
-  fi
+  _devbot_prune_managed_entry "${PROJECT_DIR}" plugin "${CONFIG##*/}" "${module_name}" \
+    "${plugin_name}" _remove_plugin_entry || _RECORD_SETTLE_FAILED=1
 }
 
+_remove_plugin_entry() {
+  _v2 remove-plugin "${CONFIG}" "$1" >/dev/null 2>&1
+}
+
+# The record decides, never the name: see _devbot_prune_managed_entry.
 _prune_mcp_key() {
   local mcp_key="$1" module_name="$2"
   [[ -f "${CONFIG}" ]] || return 0
-  if _v2 get "${CONFIG}" "mcp.servers.${mcp_key}" >/dev/null 2>&1; then
-    _v2 remove-mcp "${CONFIG}" "${mcp_key}" >/dev/null 2>&1 || true
-    _ok "${module_name}: removed MCP '${mcp_key}' (module disabled)"
+  if ! _v2 get "${CONFIG}" "mcp.servers.${mcp_key}" >/dev/null 2>&1; then
+    _devbot_forget_stale_managed_entry "${PROJECT_DIR}" mcp "${mcp_key}" || _RECORD_SETTLE_FAILED=1
+    return 0
   fi
+  _devbot_prune_managed_entry "${PROJECT_DIR}" mcp "${CONFIG##*/}" "${module_name}" \
+    "${mcp_key}" _remove_mcp_key || _RECORD_SETTLE_FAILED=1
+}
+
+_remove_mcp_key() {
+  _v2 remove-mcp "${CONFIG}" "$1" >/dev/null 2>&1
 }
 
 # Only modules that WRITE <name>.mcp.json under .opencode/ own these keys.
@@ -197,6 +208,10 @@ _is_dynamic_manifest_producer() {
   esac
   [[ -f "$2/mcp.dynamic.json" ]]
 }
+
+# A record that cannot be rewritten is a failed reset, not a footnote: the claim
+# it leaves behind is what would delete a project's own entry next time.
+_RECORD_SETTLE_FAILED=0
 
 if [[ -f "${CONFIG}" ]]; then
   disabled_name=""
@@ -261,16 +276,24 @@ for k in data.get('mcp', {}):
             [[ -n "${declared_prefix}" ]] && owned_names+=$'\n'"${declared_prefix}"
           done < <(jq -r '.prefixes[]?' "${mod_dir}/mcp.dynamic.json" 2>/dev/null || true)
         fi
-        _v2 get "${CONFIG}" mcp.servers 2>/dev/null \
-          | jq -r --arg names "${owned_names}" '
+        {
+          _devbot_managed_entry_names "${PROJECT_DIR}" mcp
+          _v2 get "${CONFIG}" mcp.servers 2>/dev/null | jq -r 'keys[]' 2>/dev/null || true
+        } | sort -u \
+          | jq -Rr --arg names "${owned_names}" '
               ($names | split("\n") | map(select(. != ""))) as $ns
-              | keys[] as $k
+              | . as $k
               | select(any($ns[]; . as $p | $k == $p or ($k | startswith($p + "-"))))
               | $k
             ' 2>/dev/null || true
       )
     fi
   done < <(echo "${_disabled_raw}" | jq -r '.[]' 2>/dev/null || true)
+fi
+
+if [[ "${_RECORD_SETTLE_FAILED}" -eq 1 ]]; then
+  _warn "the MCP ownership record could not be settled — fix ${PROJECT_DIR}/.opencode/.devbot-managed-mcps before the next reinit"
+  exit 1
 fi
 
 _ok "Opencode v2 reset complete"
