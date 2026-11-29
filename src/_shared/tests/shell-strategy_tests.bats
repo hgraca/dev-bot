@@ -30,8 +30,9 @@ setup() {
 
 # Emit "<path>\t<bash action>" for every first-party agent file, where the
 # action is the normalised `permission.bash` value: deny | ask | allow | "".
+# The root is a parameter so the reader can be proved on a fixture tree.
 _agents() {
-  python3 - "${PROJECT_ROOT}" <<'PYEOF'
+  python3 - "${1:-$PROJECT_ROOT}" <<'PYEOF'
 import glob, os, re, sys
 
 _DENY_SCALAR = re.compile(r"^(\s*)bash:\s*(.*?)\s*$")
@@ -146,21 +147,30 @@ _DUPLICATED_PHRASES=(
   grep -q "gh run watch" "$SKILL" || fail "skill must name the loop these replace"
 }
 
-@test "the scan finds at least one agent that cannot shell" {
-  # architect/critic/po deny bash. If the reader stopped recognising the deny,
-  # every agent would silently classify as shell-capable and this suite would
-  # still pass while checking nothing.
-  local denied
-  denied="$(_agents | grep -c $'\tdeny$')"
-  (( denied >= 1 )) || fail "expected at least one bash-denied agent, scanned ${denied}"
+@test "the scan reads a bash deny as a non-shell agent" {
+  # Proved on a fixture, not on a live agent: no first-party agent denies bash
+  # any more, and a reader that stopped recognising the deny would classify
+  # everything as shell-capable and pass this suite while checking nothing.
+  local root="$BATS_TEST_TMPDIR/fixture"
+  mkdir -p "$root/src/agentic/quiet/agents" "$root/src/agentic/loud/agents"
+  printf -- '---\npermission:\n  bash:\n    "*": deny\n---\n' \
+    >"$root/src/agentic/quiet/agents/quiet.md"
+  printf -- '---\npermission:\n  task: deny\n---\n' >"$root/src/agentic/loud/agents/loud.md"
+
+  run _agents "$root"
+
+  assert_success
+  assert_line "$(printf 'src/agentic/quiet/agents/quiet.md\tdeny')"
+  assert_output --partial "loud/agents/loud.md"
+  refute_output --partial "$(printf 'loud/agents/loud.md\tdeny')"
 }
 
 # `permission.bash: deny` blocks only the bash tool. opencode-pty gates its own
 # tools against the GLOBAL permission.bash only — never the per-agent
 # permission — so an agent-level bash deny leaves it a full shell. A per-agent
 # `action: deny` removes the tool from the registry instead.
-@test "an agent denied bash is also denied the PTY tool family" {
-  run python3 - "${PROJECT_ROOT}" <<'PYEOF'
+_pty_deny_gaps() {
+  python3 - "${1:-$PROJECT_ROOT}" <<'PYEOF'
 import glob, os, re, sys
 
 REQUIRED = ("pty_spawn", "pty_write", "pty_read", "pty_kill", "pty_list")
@@ -192,9 +202,9 @@ def denies_bash(frontmatter):
     return False
 
 
-old_root = sys.argv[1]
+root = sys.argv[1]
 problems = []
-for f in sorted(glob.glob(os.path.join(old_root, "src/agentic/*/agents/*.md"))):
+for f in sorted(glob.glob(os.path.join(root, "src/agentic/*/agents/*.md"))):
     text = open(f, encoding="utf-8", errors="replace").read()
     m = re.match(r"^---\n(.*?)\n---", text, re.S)
     frontmatter = m.group(1) if m else ""
@@ -204,12 +214,31 @@ for f in sorted(glob.glob(os.path.join(old_root, "src/agentic/*/agents/*.md"))):
         entry = re.search(rf"^\s*{tool}:\s*(.*?)\s*$", frontmatter, re.M)
         value = _scalar(entry.group(1)) if entry else ""
         if value != "deny":
-            problems.append(f"{os.path.relpath(f, old_root)}: {tool}")
+            problems.append(f"{os.path.relpath(f, root)}: {tool}")
 if problems:
     print("MISSING PTY DENY:\n" + "\n".join(problems))
     sys.exit(1)
 print("PTY-DENY:OK")
 PYEOF
+}
+
+@test "an agent denied bash is also denied the PTY tool family" {
+  run _pty_deny_gaps "$PROJECT_ROOT"
   assert_success
   grep -qF 'PTY-DENY:OK' <<< "$output" || fail "bash-denied agents must also deny the PTY tools"
+
+  # No first-party agent is bash-denied any more, so the tree alone would pass
+  # while looking at nothing: the checker is proved on a fixture tree.
+  local root="$BATS_TEST_TMPDIR/pty"
+  mkdir -p "$root/src/agentic/leaky/agents" "$root/src/agentic/sealed/agents"
+  printf -- '---\npermission:\n  bash:\n    "*": deny\n  pty_spawn: allow\n---\n' \
+    >"$root/src/agentic/leaky/agents/leaky.md"
+  printf -- '---\npermission:\n  bash:\n    "*": deny\n  pty_spawn: deny\n  pty_write: deny\n  pty_read: deny\n  pty_kill: deny\n  pty_list: deny\n---\n' \
+    >"$root/src/agentic/sealed/agents/sealed.md"
+
+  run _pty_deny_gaps "$root"
+
+  assert_failure
+  assert_output --partial "leaky/agents/leaky.md: pty_spawn"
+  refute_output --partial "sealed/agents/sealed.md"
 }

@@ -41,6 +41,7 @@ Do not infer deliverable path. Do not begin work. Orchestrator re-delegates with
 
 ## Skills
 
+- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode).
 - When reporting completion or signalling blockers, use `devbot:agent-communication`. Before signalling [FINISHED] with file deliverable, MUST satisfy self-verification gate defined in that skill.
 - When session stalls or tools fail, use `devbot:exception-handling`
 - When reviewing combined backlog, use `devbot:review-plan`
@@ -179,7 +180,6 @@ When temporary file needed, use `devbot:thinking` skill.
 - Never change a production or staging environment system unless explicitly asked to do so — and even when asked, ask the user to confirm the action first. Only after explicit user confirmation may you proceed.
 - Never circumvent an explicit configuration rule — a guard, a path/permission restriction in a harness config (`opencode.json`, `.claude`), a hook block, or any other deliberate constraint. Even when a technical workaround exists (another tool, a script, an alternate path, a lower-level command), never route around the rule or defeat its core intent. If a rule blocks the task, stop, surface it to the user, and ask.
 - Write production code
-- Run commands (`make build`, `make test`, etc.)
 - Review specific PRs or changesets — reviewer's job
 - Recommend wholesale rewrites — prefer incremental improvements
 - Delegate work to subagent — you ARE critic; produce review/audit yourself in this session
