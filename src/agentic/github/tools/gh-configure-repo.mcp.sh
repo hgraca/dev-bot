@@ -78,6 +78,27 @@ _require_value() {
   fi
 }
 
+# ── API reads ────────────────────────────────────────────────────────────────
+# A read that fails must never be mistaken for an empty answer: this tool
+# decides what to write from what it reads, so "cannot tell" and "nothing
+# there" must stay different answers. gh api prints the error body to stdout
+# as well as stderr, so a non-empty capture does not mean the call succeeded —
+# the exit status does, and the API's own message is the diagnosis.
+API_BODY=""
+API_STATUS=0
+API_ERROR=""
+API_HTTP=""
+_gh_api_read() {                # _gh_api_read <endpoint> [gh api flags...]
+  local err
+  err="$(mktemp)"
+  API_STATUS=0
+  API_BODY="$(gh api "$1" "${@:2}" 2>"$err")" || API_STATUS=$?
+  API_HTTP="$(sed -n 's/.*(HTTP \([0-9]\{3\}\)).*/\1/p' "$err" | tail -1)"
+  API_ERROR="$(jq -r '.message // empty' <<<"$API_BODY" 2>/dev/null || true)"
+  [[ -n "$API_ERROR" ]] || API_ERROR="$(tr '\n' ' ' <"$err")"
+  rm -f "$err"
+}
+
 # ── Parse args ───────────────────────────────────────────────────────────────
 REPO=""
 APPLY=false
@@ -157,37 +178,60 @@ current_default="$(jq -r '.default_branch // ""' <<<"$repo_json")"
 # A default branch may contain '/', so it must be encoded for the URL path.
 BRANCH_PATH="$(jq -rn --arg b "$DEFAULT_BRANCH" '$b|@uri')"
 
-branch_exists="$(gh api "repos/$REPO/branches/$BRANCH_PATH" >/dev/null 2>&1 && echo true || echo false)"
-[[ "$branch_exists" == "true" ]] || die "$REPO has no branch '$DEFAULT_BRANCH' to protect"
+# 404 here is the branch not existing; any other failure is a failed read, and
+# phrasing it as a missing branch would point the operator at the wrong thing.
+_gh_api_read "repos/$REPO/branches/$BRANCH_PATH"
+if [[ "$API_STATUS" -ne 0 ]]; then
+  [[ "$API_HTTP" == "404" ]] || die "cannot read $REPO/$DEFAULT_BRANCH: ${API_ERROR:-gh exited $API_STATUS}"
+  die "$REPO has no branch '$DEFAULT_BRANCH' to protect"
+fi
 
 # ── Legacy classic protection ────────────────────────────────────────────────
 # A classic rule layers with the ruleset and the most restrictive rule wins, so
 # a leftover one silently defeats the override. It is KEPT unless the caller
 # asks for --remove-classic-protection; its required status checks are carried
 # into the ruleset either way.
-classic_json="$(gh api "repos/$REPO/branches/$BRANCH_PATH/protection" 2>/dev/null || true)"
+# 404 is this endpoint saying "no protection here" — once the admin check above
+# has passed, which is what makes it that. It is the only answer read as absent;
+# every other failure is reported, because a token that cannot see the
+# protection would otherwise silently drop the checks it enforces.
+classic_json=""
 classic_protection=false
-# A 404 makes `gh api` print the error body to stdout as well as stderr, so a
-# non-empty capture alone does not mean protection exists. A real protection
-# object always carries enforce_admins.
-if [[ -n "$classic_json" ]] && jq -e 'has("enforce_admins")' <<<"$classic_json" >/dev/null 2>&1; then
+_gh_api_read "repos/$REPO/branches/$BRANCH_PATH/protection"
+if [[ "$API_STATUS" -eq 0 ]]; then
+  # A real protection object always carries enforce_admins. A 200 without it is
+  # not "no protection" — it is an answer this tool cannot interpret, and
+  # reading it as absent would drop the checks it enforces.
+  jq -e 'has("enforce_admins")' <<<"$API_BODY" >/dev/null 2>&1 ||
+    die "the classic protection on $REPO/$DEFAULT_BRANCH came back in an unexpected shape"
   classic_protection=true
-else
-  classic_json=""
+  classic_json="$API_BODY"
+elif [[ "$API_HTTP" != "404" ]]; then
+  die "cannot read classic protection on $REPO/$DEFAULT_BRANCH: ${API_ERROR:-gh exited $API_STATUS}"
 fi
 
 # ── Rules currently in force on the branch ──────────────────────────────────
 # The effective-rules endpoint already resolves layering, wildcards and
 # inheritance, which is more reliable than re-deriving each ruleset's ref
 # conditions. Any rule whose ruleset_id is not ours comes from another ruleset.
-pre_rules="$(gh api "repos/$REPO/rules/branches/$BRANCH_PATH" 2>/dev/null || echo '[]')"
+# This decides which checks are carried when --reset-other-rulesets deletes a
+# ruleset, so an unreadable answer must fail loudly rather than read as empty.
+_gh_api_read "repos/$REPO/rules/branches/$BRANCH_PATH"
+[[ "$API_STATUS" -eq 0 ]] ||
+  die "cannot read the rules in force on $REPO/$DEFAULT_BRANCH: ${API_ERROR:-gh exited $API_STATUS}"
+jq -e 'type == "array"' <<<"$API_BODY" >/dev/null 2>&1 ||
+  die "the rules in force on $REPO/$DEFAULT_BRANCH did not come back as a list"
+pre_rules="$API_BODY"
 
 # ── Repository rulesets only (includes_parents=false) ───────────────────────
 # --paginate --slurp collects every page; per_page alone truncates at 100 and
 # would make a later ruleset look absent (and be duplicated on create).
-rulesets_json="$(gh api --paginate --slurp "repos/$REPO/rulesets?per_page=100&includes_parents=false" 2>/dev/null |
-  jq -c 'add // [] | [.[] | select((.source_type // "Repository") == "Repository")]')" ||
-  die "cannot list rulesets for $REPO"
+_gh_api_read "repos/$REPO/rulesets?per_page=100&includes_parents=false" --paginate --slurp
+[[ "$API_STATUS" -eq 0 ]] ||
+  die "cannot list rulesets for $REPO: ${API_ERROR:-gh exited $API_STATUS}"
+jq -e 'type == "array" and (map(type == "array") | index(false) | not)' <<<"$API_BODY" >/dev/null 2>&1 ||
+  die "the ruleset list for $REPO did not come back as a list of pages"
+rulesets_json="$(jq -c 'add // [] | [.[] | select((.source_type // "Repository") == "Repository")]' <<<"$API_BODY")"
 
 # Only a branch ruleset of this name is ours to reset. A same-name tag ruleset
 # would be silently retargeted by a PUT, destroying its tag protection.

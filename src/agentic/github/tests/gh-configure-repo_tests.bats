@@ -46,6 +46,20 @@ echo "$*" >> "$GH_LOG"
 [[ "${1:-}" != "api" ]] && { echo "fake gh: only 'api' is supported" >&2; exit 1; }
 shift
 
+# A status the API may answer with, in the shape gh reports it: the error body
+# on stdout, the code on stderr, a non-zero exit.
+_http_fail() {
+  local code="$1" msg
+  case "$code" in
+    403) msg="Upgrade to GitHub Pro or make this repository public to enable this feature." ;;
+    404) msg="Not Found" ;;
+    *) msg="unexpected status $code" ;;
+  esac
+  printf '{"message":"%s","documentation_url":"https://docs.github.com/rest","status":"%s"}\n' "$msg" "$code"
+  printf 'gh: %s (HTTP %s)\n' "$msg" "$code" >&2
+  exit 1
+}
+
 method="GET"
 if [[ "${1:-}" == "--method" ]]; then method="$2"; shift 2; fi
 
@@ -98,6 +112,7 @@ case "$method $endpoint" in
     response="$(printf '{"default_branch":"%s","permissions":{"admin":%s}}' "$GH_BRANCH" "$admin")"
     ;;
   "GET repos/${GH_REPO}/branches/"*/protection)
+    [[ -n "${GH_FAIL_PROTECTION:-}" ]] && _http_fail "$GH_FAIL_PROTECTION"
     if [[ "$GH_CLASSIC" == "true" ]]; then
       response="$GH_CLASSIC_JSON"
     else
@@ -108,15 +123,18 @@ case "$method $endpoint" in
     fi
     ;;
   "GET repos/${GH_REPO}/branches/"*)
+    [[ -n "${GH_FAIL_BRANCH:-}" ]] && _http_fail "$GH_FAIL_BRANCH"
     response="$(printf '{"name":"%s"}' "${endpoint##*/}")"
     ;;
   "GET repos/${GH_REPO}/rulesets?per_page=100&includes_parents=false")
+    [[ -n "${GH_FAIL_RULESETS:-}" ]] && _http_fail "$GH_FAIL_RULESETS"
     response="$GH_RULESETS_JSON"
     ;;
   "GET repos/${GH_REPO}/rulesets/"*)
     response="$GH_RULESET_JSON"
     ;;
   "GET repos/${GH_REPO}/rules/branches/"*)
+    [[ -n "${GH_FAIL_PRE_RULES:-}" ]] && _http_fail "$GH_FAIL_PRE_RULES"
     if [[ -f "$GH_STATE/id" ]]; then
       id="$(cat "$GH_STATE/id")"
       # Echo the ruleset body the tool just wrote — the most faithful stand-in
@@ -490,6 +508,96 @@ _run() {
   assert_success
   assert_output --partial "legacy classic protection: none"
   ! grep -q "DELETE repos/${GH_REPO}/branches/${GH_BRANCH}/protection" "$GH_LOG"
+}
+
+# ── An unreadable read is not an empty one ──────────────────────────────────
+# A read that fails must report the API's answer. Reading it as "nothing there"
+# would write a ruleset built on a guess, and reading it as a list it is not
+# would fail in jq, far from the cause.
+
+@test "a 403 listing rulesets is reported instead of dying in jq" {
+  export GH_FAIL_RULESETS=403
+
+  _run
+
+  assert_failure
+  assert_output --partial "cannot list rulesets for ${GH_REPO}"
+  assert_output --partial "Upgrade to GitHub Pro"
+  refute_output --partial "jq: error"
+}
+
+@test "a 403 reading the rules in force is reported, not read as no rules" {
+  export GH_FAIL_PRE_RULES=403
+
+  _run
+
+  assert_failure
+  assert_output --partial "cannot read the rules in force on ${GH_REPO}/${GH_BRANCH}"
+  assert_output --partial "Upgrade to GitHub Pro"
+}
+
+@test "a 403 reading classic protection is reported, not read as absent" {
+  export GH_FAIL_PROTECTION=403
+
+  _run
+
+  assert_failure
+  assert_output --partial "cannot read classic protection on ${GH_REPO}/${GH_BRANCH}"
+  assert_output --partial "Upgrade to GitHub Pro"
+}
+
+@test "a ruleset body that is not a page list is refused before it is shaped" {
+  # --slurp wraps whatever came back, so an error object arrives as a one-item
+  # array: the guard has to look at the pages, not at the outer type.
+  export GH_RULESETS_JSON='{"message":"Not Found","status":"404"}'
+
+  _run
+
+  assert_failure
+  assert_output --partial "did not come back as a list of pages"
+  refute_output --partial "Cannot index string"
+}
+
+@test "a 200 whose rules-in-force body is not a list is refused" {
+  export GH_PRE_RULES_JSON='{"message":"Not Found","status":"200"}'
+
+  _run
+
+  assert_failure
+  assert_output --partial "the rules in force on ${GH_REPO}/${GH_BRANCH} did not come back as a list"
+  refute_output --partial "jq: error"
+}
+
+@test "a failed branch read is reported, not phrased as a missing branch" {
+  export GH_FAIL_BRANCH=403
+
+  _run
+
+  assert_failure
+  assert_output --partial "cannot read ${GH_REPO}/${GH_BRANCH}"
+  assert_output --partial "Upgrade to GitHub Pro"
+  refute_output --partial "has no branch"
+}
+
+@test "a successful protection response that is not one is refused" {
+  # Reading a 200 this tool cannot interpret as "absent" is how the checks it
+  # enforces get silently dropped.
+  export GH_CLASSIC="true"
+  export GH_CLASSIC_JSON='{"message":"Not Found","status":"200"}'
+
+  _run
+
+  assert_failure
+  assert_output --partial "came back in an unexpected shape"
+}
+
+@test "a 404 on the branch read still means the branch is missing" {
+  export GH_FAIL_BRANCH=404
+
+  _run
+
+  assert_failure
+  assert_output --partial "has no branch '${GH_BRANCH}' to protect"
 }
 
 # ── Ordering: protection first, deletions after ─────────────────────────────
