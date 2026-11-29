@@ -1275,6 +1275,37 @@ _devbot_get_harness() {
   esac
 }
 
+# ── Boot launcher (devbot's no-command entry) ─────────────────────────────────
+#
+# _devbot_boot_launcher <gui:true|false> <harness-arg-count>
+#   Prints "herdr" or "harness" — what a bare `devbot` hands the terminal to
+#   once the container stack is up.
+#
+#   herdr takes it only when the machine actually uses it: the module is enabled
+#   and the binary resolves (HERDR_BIN_PATH, else `herdr` on PATH). `--gui` and
+#   harness arguments ask for the harness itself, so both bypass herdr. So does a
+#   herdr PANE: herdr is already the parent there and restores the harness in its
+#   own session, so re-entering it would either recurse or steal the pane.
+#   HERDR_ENV/HERDR_PANE_ID are the same pair the pane-title plugins key off.
+
+_devbot_boot_launcher() {
+  local gui="${1:-false}" arg_count="${2:-0}"
+
+  if [[ "${gui}" == "true" || "${arg_count}" -gt 0 ]]; then
+    printf 'harness'
+    return 0
+  fi
+  if [[ "${HERDR_ENV:-}" == "1" && -n "${HERDR_PANE_ID:-}" ]]; then
+    printf 'harness'
+    return 0
+  fi
+  if _devbot_module_enabled herdr && command -v "${HERDR_BIN_PATH:-herdr}" >/dev/null 2>&1; then
+    printf 'herdr'
+    return 0
+  fi
+  printf 'harness'
+}
+
 # ── GUI launch (devbot --gui) ─────────────────────────────────────────────────────
 #
 # `devbot --gui` opens the harness's desktop app on the project instead of

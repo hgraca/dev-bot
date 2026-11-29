@@ -82,7 +82,10 @@ cmd_help() {
   echo "  devbot up is skipped when this project's start already ran here and its"
   echo "  docker services are still up, so a second start goes straight to the harness."
   echo "  A start that overlaps another one waits for it, then skips."
-  echo "  Harness flags (and args after --) are forwarded; an unknown command is refused."
+  echo "  With the herdr module enabled, herdr is started instead of the harness and"
+  echo "  restores its panes; inside one of those panes devbot starts the harness and"
+  echo "  only brings up what is missing. Harness flags (and args after --) go to the"
+  echo "  harness, so they bypass herdr. An unknown command is refused."
   echo "  --gui      Open the harness's desktop app (Claude / OpenCode) on this project"
   echo "             instead of its CLI, when installed. Services stay up until Ctrl-C."
   echo
@@ -654,10 +657,23 @@ cmd_harness() {
   local harness
   harness="$(_devbot_get_harness "$(pwd)")"
 
+  # herdr owns the panes; devbot owns the boot. Outside a herdr pane, a bare
+  # `devbot` brings the stack up and then hands the terminal to herdr, which
+  # restores its panes — each one already running the harness in the session it
+  # had when herdr last exited, so nothing is resumed here.
+  #
+  # herdr is started with no project argument on purpose: it restores its own
+  # workspace, which spans projects, and the stack that was just brought up
+  # covers every registered project so those panes can reach their services.
+  local launcher
+  launcher="$(_devbot_boot_launcher "${gui}" "${#harness_args[@]}")"
+
   # Run the harness as a child (not exec) so the EXIT/INT/TERM trap can
   # release the session after it returns; preserve the harness exit code.
   local harness_exit=0
-  if [[ "${DEV_BOT_GUI:-0}" == "1" ]]; then
+  if [[ "${launcher}" == "herdr" ]]; then
+    "${HERDR_BIN_PATH:-herdr}" || harness_exit=$?
+  elif [[ "${DEV_BOT_GUI:-0}" == "1" ]]; then
     # GUI mode: start.sh only opens the app and then holds (no TTY needed), so
     # run it in the background and `wait`. A trap does not fire while bash waits
     # on a FOREGROUND child, so a bare `kill -TERM <devbot>` would neither run

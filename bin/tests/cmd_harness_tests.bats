@@ -27,6 +27,9 @@ setup() {
   # resolve_project.py is the single implementation of the project-first
   # config precedence, and _devbot_get_config delegates to it.
   cp "${PROJECT_ROOT}/src/_shared/resolve_project.py" "${SANDBOX}/src/_shared/resolve_project.py"
+  # The module gate lives beside the library too; without it every gate answers
+  # "[]" and the launcher reads herdr as enabled.
+  cp "${PROJECT_ROOT}/src/_shared/module_gate.py" "${SANDBOX}/src/_shared/module_gate.py"
 
   # bin/devbot without the `main "$@"` tail — sourced so cmd_harness is
   # callable directly (same pattern as init_tests.bats).
@@ -119,6 +122,14 @@ EOF
   # Project dir: opencode harness chosen explicitly.
   PROJECT="$(mktemp -d)"
   echo '{"harness": "opencode"}' > "${PROJECT}/.devbot.project.jsonc"
+
+  # The launcher decides from the MACHINE, not from this sandbox: a developer
+  # with herdr installed would otherwise have `devbot` hand the terminal to a
+  # real TUI and no harness start would ever run here. Pin both inputs; the
+  # herdr branch is driven explicitly by the test that wants it.
+  export HERDR_BIN_PATH="${SANDBOX}/no-such-herdr"
+  unset HERDR_ENV HERDR_PANE_ID
+
   _write_baseline
 }
 
@@ -207,6 +218,41 @@ _run_cmd_harness() {
   run cat "${SANDBOX}/up-args.log"
   assert_output --partial "--if-needed"
   assert_output --partial "${PROJECT}"
+}
+
+# ── The launcher wiring: cmd_harness, not just the decision ───────────────────
+# _devbot_boot_launcher deciding "herdr" is worth nothing if cmd_harness ignores
+# the answer — this is the test that fails when the branch is deleted.
+
+@test "cmd_harness hands the terminal to herdr once the stack is up" {
+  local stub="${SANDBOX}/stub-herdr"
+  printf '#!/usr/bin/env bash\nprintf "herdr-ran\\n" > "%s/herdr.log"\n' "${SANDBOX}" >"${stub}"
+  chmod +x "${stub}"
+  export HERDR_BIN_PATH="${stub}"
+  rm -f "${SANDBOX}/herdr.log" "${SANDBOX}/start-args.log"
+
+  _run_cmd_harness
+
+  assert_success
+  run cat "${SANDBOX}/herdr.log"
+  assert_output "herdr-ran"
+  # herdr owns the panes: the harness start belongs to it, not to this process.
+  [ ! -f "${SANDBOX}/start-args.log" ]
+}
+
+@test "cmd_harness starts the harness itself inside a herdr pane" {
+  local stub="${SANDBOX}/stub-herdr"
+  printf '#!/usr/bin/env bash\nprintf "herdr-ran\\n" > "%s/herdr.log"\n' "${SANDBOX}" >"${stub}"
+  chmod +x "${stub}"
+  export HERDR_BIN_PATH="${stub}" HERDR_ENV=1 HERDR_PANE_ID=pane-3
+  rm -f "${SANDBOX}/herdr.log" "${SANDBOX}/start-args.log"
+
+  _run_cmd_harness
+
+  assert_success
+  run cat "${SANDBOX}/start-args.log"
+  assert_line --index 0 "start-opencode"
+  [ ! -f "${SANDBOX}/herdr.log" ]
 }
 
 @test "cmd_harness forwards all args unchanged when no -- is present" {
