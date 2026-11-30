@@ -132,13 +132,18 @@ PY
 
 @test "set-mcp-disabled flips the flag in place" {
   v2 merge-mcp "${CONFIG}" demo '{"type":"local","command":["echo"]}'
-  v2 set-mcp-disabled "${CONFIG}" demo true
+  # `1` = written, `0` = already held the value. Both exit 0, so the plugin
+  # reads stdout to log a real write instead of one that never happened.
+  run v2 set-mcp-disabled "${CONFIG}" demo true
+  assert_success
+  assert_output "1"
   run v2 get "${CONFIG}" mcp.servers
   assert_output --partial '"disabled": true'
   # Already correct is success: mcp-sync.ts treats a 0 as "the file holds the
   # wanted value" and only retries a real failure.
   run v2 set-mcp-disabled "${CONFIG}" demo true
   assert_success
+  assert_output "0"
   _valid_jsonc
 }
 

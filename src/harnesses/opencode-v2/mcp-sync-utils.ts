@@ -171,3 +171,16 @@ export function resolveProjectRoot(
 }
 
 
+
+/**
+ * Whether `set-mcp-disabled` actually wrote, from its stdout.
+ *
+ * The helper exits 0 both when it writes and when the file already held the
+ * value; only its stdout tells them apart (`1` written, `0` already correct).
+ * Anything else — an empty pipe, a failure exit, a future mode — reads as "no
+ * write", so the log can under-report but never claim a write that did not
+ * happen (audit-02 N4).
+ */
+export function didWrite(stdout: string): boolean {
+  return stdout.trim() === "1"
+}

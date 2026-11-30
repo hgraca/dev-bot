@@ -18,6 +18,7 @@ import { acquireLock, releaseLock } from "../../../_shared/mcp-sync-lock.ts"
 import { readJsoncFile } from "../on-hooks-utils"
 import {
   devbotDirFromConfig,
+  didWrite,
   planWrites,
   resolveProjectRoot,
   serversFrom,
@@ -29,8 +30,9 @@ import {
 const POLL_MS = 2000
 const DEV_BOT_ROOT = join(import.meta.dir, "../../../..")
 
-// v2config.py `set-mcp-disabled` exit codes.
-const WRITTEN = 0
+// v2config.py `set-mcp-disabled` exit codes. The helper prints `1` when it
+// wrote the value and `0` when the file already held it (audit-02 N4).
+const OK = 0
 const NOT_IN_PROJECT = 2
 
 export default Plugin.define({
@@ -71,15 +73,18 @@ export default Plugin.define({
       }
     }
 
-    // Returns the helper's exit code and, for a real failure, its stderr: 0
-    // written (or already correct), 2 the server belongs to another config.
-    async function apply(name: string, disabled: boolean): Promise<{ code: number; error: string }> {
+    // Returns the helper's exit code, whether it actually wrote, and for a real
+    // failure its stderr: 0 ok, 2 the server belongs to another config.
+    async function apply(
+      name: string,
+      disabled: boolean,
+    ): Promise<{ code: number; error: string; wrote: boolean }> {
       // Two sessions (or a reinit) rewrite the same file; without the lock one
       // update is lost, so re-check on the next tick instead.
       const token = acquireLock(lockPath)
       if (!token) {
         log(`${name}: locked by another session — retrying`)
-        return { code: 1, error: "locked by another session" }
+        return { code: 1, error: "locked by another session", wrote: false }
       }
       try {
         const proc = Bun.spawn(
@@ -87,13 +92,16 @@ export default Plugin.define({
           { cwd: root, stdout: "pipe", stderr: "pipe" },
         )
         const code = await proc.exited
+        // `1` written, `0` already held the value — both exit 0, so only the
+        // stdout tells them apart (the decision is unit-tested in utils).
+        const wrote = didWrite(await new Response(proc.stdout).text())
         // Keep the helper's stderr: a silent non-zero exit is what made a broken
         // write look like "nothing to do" for hours.
         let error = ""
         if (code !== 0 && code !== NOT_IN_PROJECT) {
           error = (await new Response(proc.stderr).text()).trim().split("\n").filter(Boolean).pop() ?? ""
         }
-        return { code, error }
+        return { code, error, wrote }
       } finally {
         releaseLock(lockPath, token)
       }
@@ -114,10 +122,14 @@ export default Plugin.define({
 
         const next = statusMap(servers)
         for (const write of planWrites(previous, servers)) {
-          const { code, error } = await apply(write.name, write.disabled)
-          if (code === WRITTEN) {
+          const { code, error, wrote } = await apply(write.name, write.disabled)
+          if (code === OK) {
             warned.delete(write.name)
-            log(`${write.name}: disabled=${write.disabled} → ${config}`)
+            log(
+              wrote
+                ? `${write.name}: disabled=${write.disabled} → ${config}`
+                : `${write.name}: already disabled=${write.disabled} — no write`,
+            )
           } else if (code === NOT_IN_PROJECT) {
             // Declared globally: this file has nothing to own.
             log(`${write.name}: not in ${config} — skipped`)

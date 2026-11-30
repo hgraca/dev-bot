@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test"
 import {
   desiredDisabled,
   devbotDirFromConfig,
+  didWrite,
   planWrites,
   projectRootCandidates,
   resolveProjectRoot,
@@ -189,5 +190,22 @@ describe("resolveProjectRoot", () => {
 
   test("trims a padded directory", () => {
     expect(resolveProjectRoot({ directory: " /work/nested " }, "/x", devbot)).toBe("/work/nested")
+  })
+})
+
+describe("didWrite", () => {
+  test("reads the helper's written/no-op answer", () => {
+    expect(didWrite("1")).toBe(true)
+    expect(didWrite("1\n")).toBe(true)
+    expect(didWrite("0")).toBe(false)
+    expect(didWrite("0\n")).toBe(false)
+  })
+
+  test("anything else is not a write", () => {
+    // An empty pipe is what a failed or unmatched run leaves: the log must not
+    // claim a config write out of it (audit-02 N4).
+    expect(didWrite("")).toBe(false)
+    expect(didWrite("2")).toBe(false)
+    expect(didWrite("written")).toBe(false)
   })
 })

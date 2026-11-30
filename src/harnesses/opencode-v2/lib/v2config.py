@@ -489,10 +489,12 @@ def cmd_ensure_external_directory(path):
 def cmd_set_mcp_disabled(path, key, value):
     """Set mcp.servers.<key>.disabled, preserving the rest of the file.
 
-    Exit codes are what mcp-sync.ts acts on: 0 means the file now holds the
-    wanted value (written, or already correct), 2 means this config does not
-    declare the server (a global server the project file must not own), and 1
-    means the file could not be understood.
+    Prints `1` when it wrote the value and `0` when the file already held it, so
+    a caller can log a real write instead of one that never happened (audit-02
+    N4: mcp-sync logged `disabled=false → config` for entries it never touched).
+    Exit codes are unchanged: 0 the file now holds the wanted value, 2 this
+    config does not declare the server (a global server the project file must
+    not own), 1 the file could not be understood.
     """
     want = value == "true"
     cfg = load(path)
@@ -500,6 +502,7 @@ def cmd_set_mcp_disabled(path, key, value):
     if key not in servers:
         return 2
     if bool(servers[key].get("disabled", False)) == want:
+        print("0")
         return 0
     text = read(path)
     open_i, close_i = _root(text)
@@ -524,6 +527,7 @@ def cmd_set_mcp_disabled(path, key, value):
         write(path, text[:key_at] + '"disabled": ' + literal + text[existing[1]:])
     else:
         write(path, _insert(text, (entry[0], value_close), '"disabled": ' + literal))
+    print("1")
     return 0
 
 
