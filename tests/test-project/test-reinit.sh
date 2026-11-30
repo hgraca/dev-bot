@@ -123,6 +123,21 @@ if [[ -f "${PWD}/opencode.jsonc" ]]; then
     "${PWD}/opencode.jsonc" "${_DEV_BOT_INSTALL}/**"
 fi
 
+# The memory self-heal prune lives in the harness `start.sh`, which the headless
+# launch path (`opencode run …` / `claude -p …`) bypasses — so §5 could never
+# observe it and recorded NOT-RUN on every opencode round (audit-04 §5). Launch
+# it here, the way start.sh does, so its synchronous marker is in
+# memory-index.log before the harness starts and the audit reads evidence
+# instead of writing NOT-RUN. The subshell keeps the library's variables out of
+# this script; the prune itself is detached inside the tool and outlives it.
+if [[ -f "${_DEV_BOT_INSTALL}/src/_shared/functions.sh" ]]; then
+  (
+    # shellcheck source=/dev/null
+    source "${_DEV_BOT_INSTALL}/src/_shared/functions.sh"
+    _devbot_prune_memories_detached "${PWD}"
+  ) || echo "WARN: memory prune marker not written — §5 will record NOT-RUN" >&2
+fi
+
 # Pre-seed the opencode-codebase-index plugin cache to a COMPLETE state
 # (including native/*.node) before opencode ever loads it. opencode's runtime
 # fetch extracts the package progressively, and the plugin resolves its native
