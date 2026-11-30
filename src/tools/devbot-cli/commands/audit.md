@@ -159,6 +159,7 @@ Then run the checks below; they verify the vault _works_ once warm:
 ## 6. Commands
 
 - Invoke another slash command (e.g. `/devbot:commit`) and confirm it runs.
+- **Two artifacts are the host's, not findings — read them once and move on.** On opencode a fresh server answers `opencode api get /api/command` with `data: []` for about 1.5 s while `serve --service` boots; retry after the server reports ready before judging the registry, never from a cold read. And a harness log carrying `FileSystem.DirectoryNotFoundError` for **host** paths (`/home/<user>/…`) is the shared server draining sessions whose directories are not in the container — an expected artifact of the fixture, not a project defect. Both cost a round a NOTE apiece (audit-02 N1, audit-04 §8); do not spend another one.
 - **Ask the host what it registered, not just what the farm holds.** The command id is host-derived, so a farm that looks right can still register nothing. On opencode, `opencode api get /api/command` (pass `--header "x-opencode-directory: <project>"` when the shell is elsewhere) must list every `devbot:<id>`; on claudecode, `claude -p "/devbot:<id>"` in the project must run the command body rather than echo the string. Checked against opencode 2.3.2 and claudecode 2.1.241 — record the versions you tested. FAIL when a command is linked in `.agents/commands/` but absent from the host's registry, or resolves under a different id.
 
 ## 7. Agents & orchestration
