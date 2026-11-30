@@ -73,7 +73,10 @@ _usage_stub() {
 }
 
 _run() {
-  run env PATH="${BIN}:${PATH}" \
+  # `-u DEV_BOT_ROOT`: the runner prefers it over its own location, and CI
+  # exports it — a test that inherited it would load the repo's predicate and
+  # assert against the wrong one (which is how this passed locally, failed in CI).
+  run env -u DEV_BOT_ROOT PATH="${BIN}:${PATH}" \
     FULL_AUDIT_CC_LAUNCHER="${CC_STUB}" \
     FULL_AUDIT_OC_LAUNCHER="${OC_STUB}" \
     FULL_AUDIT_USAGE_TOOL="$(_usage_stub "${USAGE_PERCENT:-40}")" \
@@ -287,6 +290,26 @@ STUB
   OC_STUB="$(_stub oc clean)"
 
   _run
+
+  assert_failure
+  assert_equal "$status" 2
+  assert_output --partial "could not load the FAIL-row predicate"
+}
+
+@test "DEV_BOT_ROOT's predicate is used when set, and refused when broken" {
+  # The first branch of the resolution: a set DEV_BOT_ROOT wins over the
+  # script's own location, so a broken library there must still refuse. bats
+  # owns and clears BATS_TEST_TMPDIR, so nothing is left behind.
+  local alt="${BATS_TEST_TMPDIR}/alt-root"
+  mkdir -p "${alt}/src/_shared"
+  printf 'this is not shell ((\n' >"${alt}/src/_shared/fail_rows.sh"
+  CC_STUB="$(_stub cc clean)"
+  OC_STUB="$(_stub oc clean)"
+
+  run env PATH="${BIN}:${PATH}" DEV_BOT_ROOT="${alt}" \
+    FULL_AUDIT_CC_LAUNCHER="${CC_STUB}" FULL_AUDIT_OC_LAUNCHER="${OC_STUB}" \
+    FULL_AUDIT_USAGE_TOOL="$(_usage_stub 40)" \
+    "${RUNNER_DIR}/full-audit.sh"
 
   assert_failure
   assert_equal "$status" 2
