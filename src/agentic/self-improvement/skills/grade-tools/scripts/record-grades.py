@@ -99,7 +99,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="print the last row id for this session and actor, then exit (no row is written)",
     )
-    parser.add_argument("--verbose", action="store_true", help="print the appended row id (debug aid)")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="kept for compatibility; a successful run already prints its row",
+    )
+    parser.add_argument(
+        "--silent",
+        action="store_true",
+        help="print nothing on success (a row is still written)",
+    )
     return parser.parse_args(argv)
 
 
@@ -418,8 +427,15 @@ def main(argv: list[str]) -> int:
         finally:
             fcntl.flock(lock_fh, fcntl.LOCK_UN)
 
-    if args.verbose:
-        print(f"{csv_path}: appended {new_row['session_id']}")
+    if not args.silent:
+        graded = ", ".join(
+            f"{column}={grade}" for column, grade in sorted(tools.items()) if grade
+        )
+        zeros = sum(1 for grade in tools.values() if not grade)
+        print(f"recorded {new_row['session_id']} -> {csv_path}")
+        print(f"  project: {project} | actor: {actor} | {now}")
+        print(f"  graded: {graded or '(nothing above 0)'}"
+              + (f" | {zeros} column(s) at 0" if zeros else ""))
     return 0
 
 

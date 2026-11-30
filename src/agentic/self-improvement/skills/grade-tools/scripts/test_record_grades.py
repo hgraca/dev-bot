@@ -53,7 +53,12 @@ class RecordGradesTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def run_main(
-        self, *args: str, session: str = "ses_test", now: str = NOW, actor: str | None = "devbot"
+        self,
+        *args: str,
+        session: str = "ses_test",
+        now: str = NOW,
+        actor: str | None = "devbot",
+        silence: bool = True,
     ) -> int:
         argv = [
             "--devbot-root", self.root,
@@ -67,7 +72,18 @@ class RecordGradesTest(unittest.TestCase):
         # actor=None to exercise the env-var fallback instead.
         if actor is not None:
             argv += ["--actor", actor]
-        return record_grades.main(argv)
+        # A successful write now reports itself, so a test that is not asserting
+        # on that line would otherwise spray it through the suite's output.
+        if not silence:
+            return record_grades.main(argv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            return record_grades.main(argv)
+
+    def run_main_stdout(self, *args: str, **kwargs) -> str:
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.run_main(*args, silence=False, **kwargs)
+        return stdout.getvalue()
 
     def read_rows(self) -> list[list[str]]:
         with open(self.csv_path, newline="", encoding="utf-8") as fh:
@@ -141,16 +157,27 @@ class RecordGradesTest(unittest.TestCase):
     # ── last-row helper ──────────────────────────────────────────────────────
 
     def last_row(self, *, session: str = "ses_test", actor: str = "devbot") -> str:
-        stdout = io.StringIO()
-        with contextlib.redirect_stdout(stdout):
-            self.run_main("--last-row", session=session, actor=actor)
-        return stdout.getvalue().strip()
+        return self.run_main_stdout("--last-row", session=session, actor=actor).strip()
 
     def test_last_row_prints_the_highest_matching_row(self) -> None:
         self.run_main("--notes", "", session="ses_test", actor="devbot")
         self.run_main("--notes", "", session="ses_test", actor="devbot")
 
         self.assertEqual(self.last_row(), "ses_test-02")
+
+    def test_a_successful_write_reports_its_row_and_file(self) -> None:
+        out = self.run_main_stdout("--mcp", "signoz=5", "--notes", "")
+
+        self.assertIn("recorded ses_test-01", out)
+        self.assertIn("tools-grades.csv", out)
+        self.assertIn("mcp:signoz=5", out)
+        self.assertIn("project: Get-e/positioning-activities", out)
+
+    def test_silent_writes_the_row_and_prints_nothing(self) -> None:
+        out = self.run_main_stdout("--mcp", "signoz=5", "--notes", "", "--silent")
+
+        self.assertEqual(out.strip(), "")
+        self.assertEqual(len(self.read_rows()), 2)  # header + the row
 
     def test_last_row_ignores_other_sessions_and_actors(self) -> None:
         self.run_main("--notes", "", session="ses_other", actor="devbot")
@@ -278,7 +305,9 @@ class RecordGradesTest(unittest.TestCase):
         self.assertEqual(record_grades.project_name("/solo"), "solo")
 
     def test_project_root_defaults_to_the_current_directory(self) -> None:
-        with patch("os.getcwd", return_value=self.project_root):
+        with patch("os.getcwd", return_value=self.project_root), contextlib.redirect_stdout(
+            io.StringIO()
+        ):
             record_grades.main(
                 ["--devbot-root", self.root, "--now", NOW, "--session-id", "ses_cwd",
                  "--actor", "devbot", "--skill", "git-report=5"]
