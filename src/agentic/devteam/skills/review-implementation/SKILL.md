@@ -420,7 +420,7 @@ Issue types that apply regardless of technology stack.
 - Check the migration's whole surface: a test asserting the new key alone does not notice the removal, so require one that pins the old contract until the alias is retired.
 - WARNING; BLOCKER when the field drives a caller's control flow or a gate.
 
-31. **A retry's guard reaches every request the mechanism issues** — when the change retries, replays or re-issues a call:
+31. **A retry's guard reaches every request the mechanism issues** — when the change retries, replays or re-issues a call, or its text asserts that a mechanism is bounded, safe or behaviour-equivalent:
 
 - Follow the guard — a flag on the request, an attempt counter, a state marker — into **every** request the mechanism creates itself: a token or cookie fetch, a refresh, a probe. Each of those is a new request with fresh state, so a guard stored on the original does not reach it, and a failure there re-enters the same handler: the retry is unbounded while reading as "once".
 - Check the dependency's failure modes, not only its success: a rejection, a **resolved non-answer** (a shared hook that returns nothing), a redirect, and a status other than the one the mechanism keys on. A mechanism that only distinguishes "worked" from "the error I retry" replays on the third shape.

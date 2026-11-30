@@ -92,6 +92,37 @@ setup() {
     assert_failure
 }
 
+@test "the retry check covers a shape-based claim, not only a retry" {
+    # Scoped to the item and ending where the next one starts: the clause
+    # elsewhere in the file does not satisfy it, and a rule moved out of the
+    # block cannot keep this green.
+    local block="$BATS_TEST_TMPDIR/retry-block.md"
+    awk '/^31\. \*\*A retry/ { print; on = 1; next }
+         on && /^[0-9]+\. \*\*/ { exit }
+         on { print }' "$SKILL" >"$block"
+    [ -s "$block" ] || fail "the retry-guard item was not found"
+    run grep -qF 'bounded, safe or behaviour-equivalent' "$block"
+    assert_success
+    run grep -qF 'shared interceptor' "$block"
+    assert_failure
+}
+
+@test "the agent carries none of the phrases it stopped restating" {
+    # Literal, and named for what it proves: a paraphrase of the same rule gets
+    # past this, so the property it guards is the deleted copy, not the rule.
+    local phrase
+    for phrase in 'v1 typings' 'do not read code'; do
+        run grep -qF "$phrase" "$AGENT"
+        assert_failure
+    done
+}
+
+@test "the industry-standard rule is stated once, not once per list" {
+    local n
+    n="$(grep -c 'industry-standard' "$AGENT")"
+    [ "$n" -eq 1 ] || fail "the industry-standard rule appears $n times in the agent"
+}
+
 @test "the wording names no codebase, vendor or reviewing tool" {
     # Generic technique: a step that names one incident is not reusable. Scoped to
     # the eight steps — the rest of the file has its own legitimate examples.
