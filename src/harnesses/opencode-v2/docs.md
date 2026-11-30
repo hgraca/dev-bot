@@ -397,10 +397,19 @@ other than the abort — an adapter that has gone blind must not look idle.
 
 Nothing outstanding for the event domains above: the `session.hook("context")`
 event carries `agent`, and `Tool.Result` is read through `resultText()` /
-`result.metadata.exitCode`. The three manifest-declared V1 **plugin** hooks
-(`agent-communication-idle`, `auto-recover`, `watchdog-silent-stall`) are still
-ported as V1 declarations only, so the adapter skips them and says so once in
-`hooks.log`.
+`result.metadata.exitCode`.
+
+The three manifest-declared V1 **plugin** hooks differ in where their behaviour
+lives on this host, and the adapter says which is which once in `hooks.log`:
+
+- `agent-communication-idle` **runs as a v2 package** — the module's
+  `hooks.json` names `.opencode/plugins/agent-communication-herdr` (via its
+  `v2CoveredBy` key), and the adapter logs it at info as relocated;
+- `auto-recover` and `watchdog-silent-stall` have **no v2 implementation**: a
+  V1 plugin factory does not run under v2, and nothing replaces them, so the
+  adapter warns, naming both. On this host a transient provider error is
+  therefore not recovered from and a stalled session is not nudged — porting
+  them is outstanding work, not a configuration problem.
 
 ## Operational notes
 

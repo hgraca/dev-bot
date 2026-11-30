@@ -38,7 +38,7 @@ The adapter contract is harness-agnostic — see [the `devbot stats` reference](
 
 `.claude/settings.json` carries the session agent (the dispatcher reads its `agent` key to name the primary agent); the hook registrations live in `src/harnesses/claudecode/hooks.json` and are wired by `init.sh`.
 
-**Who writes which settings file.** `init.sh` owns `.claude/settings.local.json`: it writes it from the dist, merges each module's `hooks/claudecode/*.json`, and grants `mcp__<server>__*` for the servers that run registered. `.claude/settings.json` is **not** dev-bot's alone — the `graphify` module's `graphify install --project` adds its hook guard to it after init runs, which is why the reinit byte-idempotency probe compares the three files dev-bot generates (`.devbot.project.jsonc`, `CLAUDE.md`, `.mcp.json`) and not `settings.json`: its mtime moves on every reinit for a reason that is not drift.
+**Who writes which settings file.** `init.sh` owns `.claude/settings.local.json`: it writes it from the dist, merges each module's `hooks/claudecode/*.json`, and grants `mcp__<server>__*` for the servers that run registered. `.claude/settings.json` is **not** dev-bot's alone — the `graphify` module's `graphify install --project` adds its hook guard to it after init runs, which is why the reinit byte-idempotency probe compares the five files dev-bot generates (`.devbot.project.jsonc`, `AGENTS.md`, `CLAUDE.md`, `opencode.jsonc`, `.mcp.json`) and not `settings.json`: its mtime moves on every reinit for a reason that is not drift.
 
 ## See also
 
