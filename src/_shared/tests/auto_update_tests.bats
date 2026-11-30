@@ -72,3 +72,12 @@ teardown() {
   assert_success
   [ ! -e "${DEV_BOT_ROOT}/update.log" ]
 }
+
+@test "DEVBOT_SKIP_AUTO_UPDATE=1 skips it even when auto_update is true" {
+  # The audit fixtures export this: an audit must not update the tree under test,
+  # and their container has no remote, so the check only produced a loud ERROR.
+  printf '{\n  "auto_update": true\n}\n' > "${CONFIG}"
+  DEVBOT_SKIP_AUTO_UPDATE=1 run _devbot_auto_update_if_enabled
+  assert_success
+  [ ! -e "${DEV_BOT_ROOT}/update.log" ]
+}

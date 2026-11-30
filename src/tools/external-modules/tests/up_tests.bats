@@ -318,6 +318,19 @@ publish() {
   [ ! -d "${DEST}" ]
 }
 
+@test "up: names the environment override, not the config, when it skips" {
+  # The predicate is false for both causes; reporting the config one for an
+  # override sends the reader to a key that is not the reason.
+  write_config '{"auto_update":true,"external_modules":{"mod1":{"url":"'"${URL}"'","paths":{"skills":"skills"}}}}'
+
+  DEVBOT_SKIP_AUTO_UPDATE=1 run bash "${SCRIPT}"
+
+  assert_success
+  assert_output --partial "auto-update skipped (DEVBOT_SKIP_AUTO_UPDATE=1) — external modules not checked"
+  refute_output --partial "auto_update=false"
+  [ ! -d "${DEST}" ]
+}
+
 @test "up: warns but succeeds when the remote is unreachable" {
   preclone
   local before

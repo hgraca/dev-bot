@@ -256,7 +256,14 @@ main() {
   modules_dir="${dev_bot_root}/vendor"
 
   if ! _devbot_auto_update_enabled "${config_file}"; then
-    _skip "auto_update=false — external modules not checked"
+    # The predicate is false for the config key AND for the environment
+    # override; name the one that applied (audit-02 note: a caller that
+    # reports "auto_update=false" for an override misstates the cause).
+    if [[ "${DEVBOT_SKIP_AUTO_UPDATE:-0}" == "1" ]]; then
+      _skip "auto-update skipped (DEVBOT_SKIP_AUTO_UPDATE=1) — external modules not checked"
+    else
+      _skip "auto_update=false — external modules not checked"
+    fi
     return 0
   fi
 

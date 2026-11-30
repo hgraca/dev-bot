@@ -2829,6 +2829,10 @@ _devbot_auto_reinit_if_config_changed() {
 #   self-update and the external-module check so the two cannot drift.
 #   Returns 0 when updates are enabled.
 _devbot_auto_update_enabled() {
+  # The e2e audit launchers export this: an audit must not update the
+  # tree it is auditing. Gates both consumers of this predicate.
+  [[ "${DEVBOT_SKIP_AUTO_UPDATE:-0}" == "1" ]] && return 1
+
   local config_file="${1:-$(_devbot_global_config)}"
   local enabled="true"
   if [[ -f "${config_file}" ]]; then
