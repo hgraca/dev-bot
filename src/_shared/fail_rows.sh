@@ -30,6 +30,8 @@ _fail_rows() {
     /^#{1,6}[[:space:]]/ {
       if (toupper($0) ~ /(^|[^A-Z])FAIL([^A-Z]|$)/) print NR": "$0
     }
-    /^\*\*FAIL/ { print NR": "$0 }
+    # A bold line states a failure only when FAIL is a word there too:
+    # `**FAIL** the reconciler never ran` counts, `**FAILs** were seen` does not.
+    toupper($0) ~ /^\*\*FAIL(ED|URE|-[0-9]+)?([^A-Z0-9]|$)/ { print NR": "$0 }
   ' "$1" 2>/dev/null
 }

@@ -117,6 +117,17 @@ EOF
   assert_output "3: | Hooks | PASS + FAIL-1 | one of two probes dropped |"
 }
 
+@test "a bold line whose FAIL is part of a longer word is not a finding" {
+  # `**FAILs** were seen` is prose: FAIL is not a word there (review W3).
+  cat >"${REPORT}" <<'EOF'
+**FAILs** were seen in the log
+
+**FAILURES** are listed below
+EOF
+  run _fail_rows "${REPORT}"
+  assert_output ""
+}
+
 @test "a clean report yields nothing" {
   cat >"${REPORT}" <<'EOF'
 # audit 05
