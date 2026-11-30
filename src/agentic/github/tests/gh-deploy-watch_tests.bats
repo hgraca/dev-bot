@@ -31,8 +31,29 @@ bump() {
 }
 
 run_json() { # id status conclusion sha createdAt
-    printf '{"databaseId":%s,"status":"%s","conclusion":"%s","workflowName":"Deploy staging","headBranch":"main","headSha":"%s","event":"workflow_dispatch","createdAt":"%s","startedAt":"%s","updatedAt":"2026-01-01T00:05:00Z","url":"https://github.com/%s/actions/runs/%s","displayTitle":"Deploy staging"}' \
+    printf '{"databaseId":%s,"status":"%s","conclusion":"%s","workflowName":"Deploy staging","headBranch":"main","headSha":"%s","event":"workflow_dispatch","createdAt":"%s","startedAt":"%s","updatedAt":"2026-01-01T00:05:00Z","url":"https://github.com/%s/actions/runs/%s","displayTitle":"Deploy staging","workflowDatabaseId":389619453}' \
         "$1" "$2" "$3" "$4" "$5" "$5" "${REPO:-GET-E/dev-bot}" "$1"
+}
+
+FIELD_OK_run="attempt conclusion createdAt databaseId displayTitle event headBranch headSha name number startedAt status updatedAt url workflowDatabaseId workflowName jobs"
+
+# gh rejects a --json field it does not export; a stub that accepts anything is
+# what let a bad field list pass CI and break production.
+check_json() { # <command-name> <allowed-fields> -- <args...>
+    local cmd="$1" allowed="$2"; shift 2
+    local want="" prev=""
+    for a in "$@"; do
+        [ "$prev" = "--json" ] && want="$a"
+        prev="$a"
+    done
+    [ -n "$want" ] || return 0
+    local f
+    for f in ${want//,/ }; do
+        case " $allowed " in
+            *" $f "*) ;;
+            *) echo "Unknown JSON field: \"$f\"" >&2; exit 1 ;;
+        esac
+    done
 }
 
 now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -72,6 +93,7 @@ if [ "${1:-}" = "api" ]; then
 fi
 
 if [ "${1:-}" = "run" ] && [ "${2:-}" = "view" ]; then
+    check_json run "$FIELD_OK_run" "$@"
     previous=""
     for arg in "$@"; do
         if [ "$previous" = "--repo" ]; then REPO="$arg"; fi
@@ -146,7 +168,22 @@ if [ "${1:-}" = "run" ] && [ "${2:-}" = "view" ]; then
     exit 0
 fi
 
+if [ "${1:-}" = "workflow" ] && [ "${2:-}" = "list" ]; then
+    check_json workflow "id name path" "$@"
+    if [ "${DEPLOY_WAIT_WORKFLOW_LIST_BAD:-}" = "1" ]; then
+        echo 'not json at all'
+        exit 0
+    fi
+    if [ "${DEPLOY_WAIT_WORKFLOW_LIST_FAIL:-}" = "1" ]; then
+        echo "could not find any workflows" >&2
+        exit 1
+    fi
+    echo '[{"id":389619453,"name":"Deploy staging","path":".github/workflows/deploy-staging.yml"}]'
+    exit 0
+fi
+
 if [ "${1:-}" = "run" ] && [ "${2:-}" = "list" ]; then
+    check_json run "$FIELD_OK_run" "$@"
     printf '%s\n' "$*" >>"$state/gh.log"
     case "$scenario" in
         list_fail)
@@ -175,6 +212,13 @@ if [ "${1:-}" = "run" ] && [ "${2:-}" = "list" ]; then
                 echo "[$(run_json 900 in_progress "" 0ldsha0000000000 2020-01-01T00:00:00Z)]"
             else
                 echo "[$(run_json 902 in_progress "" aaaa111122223333 2020-01-01T00:00:00Z)]"
+            fi
+            ;;
+        late_run)
+            if [ "$(bump list)" -le 3 ]; then
+                echo "[$(run_json 901 completed success aaaa111122223333 2020-01-01T00:00:00Z)]"
+            else
+                echo "[$(run_json 901 completed success aaaa111122223333 2020-01-01T00:00:00Z),$(run_json 902 in_progress "" aaaa111122223333 2026-01-01T00:00:00Z)]"
             fi
             ;;
         commit)
@@ -317,11 +361,66 @@ STUB
     grep -q -- '--commit bbbb444455556666' "$BATS_TEST_TMPDIR/gh.log"
 }
 
-@test "a completed run from before the call times out and points at --last" {
+@test "a completed run from before the call times out and names that run" {
     export DEPLOY_WAIT_SCENARIO=commit
     run bash "$TOOL" --workflow deploy-staging.yml --commit bbbb4444 --timeout 1 --interval 1
     assert_equal "$status" 4
     assert_output --partial "pass --last"
+    assert_output --partial "newest existing run predates this watch: #"
+}
+
+@test "an unresolvable workflow is reported as unresolved, not as no run" {
+    export DEPLOY_WAIT_SCENARIO=commit
+    run bash "$TOOL" --workflow no-such-workflow.yml --branch main --timeout 1 --interval 1
+    assert_equal "$status" 4
+    assert_output --partial "no workflow matches"
+    refute_output --partial "predates this watch"
+}
+
+@test "a workflow that resolves but has no run for the ref says exactly that" {
+    export DEPLOY_WAIT_SCENARIO=no_run
+    run bash "$TOOL" --workflow deploy-staging.yml --branch main --timeout 1 --interval 1
+    assert_equal "$status" 4
+    assert_output --partial 'no run of `deploy-staging.yml` exists for'
+}
+
+@test "a failed workflow lookup is not dressed up as no run" {
+    export DEPLOY_WAIT_SCENARIO=commit DEPLOY_WAIT_WORKFLOW_LIST_FAIL=1
+    run bash "$TOOL" --workflow deploy-staging.yml --branch main --timeout 1 --interval 1
+    assert_equal "$status" 4
+    assert_output --partial "the run lookup failed"
+    refute_output --partial "no run of"
+}
+
+@test "a run that appeared after the watch began is not called stale" {
+    export DEPLOY_WAIT_SCENARIO=late_run
+    run bash "$TOOL" --workflow deploy-staging.yml --branch main --timeout 1 --interval 1
+    assert_equal "$status" 4
+    assert_output --partial "predates this watch: #901"
+    refute_output --partial "#902"
+}
+
+@test "malformed workflow lookup output is a failure, not an absent workflow" {
+    export DEPLOY_WAIT_SCENARIO=commit DEPLOY_WAIT_WORKFLOW_LIST_BAD=1
+    run bash "$TOOL" --workflow deploy-staging.yml --branch main --timeout 1 --interval 1
+    assert_equal "$status" 4
+    assert_output --partial "the run lookup failed"
+    refute_output --partial "no workflow matches"
+}
+
+@test "json timeout output carries the stale-run diagnostic" {
+    export DEPLOY_WAIT_SCENARIO=commit
+    run bash "$TOOL" --workflow deploy-staging.yml --branch main --timeout 1 --interval 1 --json
+    assert_equal "$status" 4
+    assert_output --partial '"staleRun"'
+    assert_output --partial '"staleRunError"'
+}
+
+@test "the workflow can be named by its display name" {
+    export DEPLOY_WAIT_SCENARIO=commit
+    run bash "$TOOL" --workflow "Deploy staging" --commit bbbb4444 --timeout 1 --interval 1
+    assert_equal "$status" 4
+    assert_output --partial "predates this watch"
 }
 
 @test "a repeated deployment waits for the new run, not the previous one" {

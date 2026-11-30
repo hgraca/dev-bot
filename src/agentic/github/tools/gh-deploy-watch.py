@@ -45,7 +45,7 @@ EXIT_TIMEOUT = 4
 
 RUN_FIELDS = (
     "databaseId,status,conclusion,workflowName,headBranch,headSha,event,"
-    "createdAt,startedAt,updatedAt,url,displayTitle"
+    "createdAt,startedAt,updatedAt,url,displayTitle,workflowDatabaseId"
 )
 
 RUN_URL_RE = re.compile(
@@ -122,23 +122,14 @@ def run_by_id(repo: str, number: str, timeout: int = 60) -> dict:
 
 def list_runs(
     repo: str,
-    workflow: str,
+    workflow: str | None,
     branch: str | None,
     commit: str | None = None,
     timeout: int = 60,
 ) -> list[dict]:
-    args = [
-        "run",
-        "list",
-        "--repo",
-        repo,
-        "--workflow",
-        workflow,
-        "--limit",
-        "50",
-        "--json",
-        RUN_FIELDS,
-    ]
+    args = ["run", "list", "--repo", repo, "--limit", "50", "--json", RUN_FIELDS]
+    if workflow:
+        args += ["--workflow", workflow]
     if branch:
         args += ["--branch", branch]
     # A busy workflow can hide the run past the page; filter upstream.
@@ -152,6 +143,71 @@ def list_runs(
     except ValueError:
         raise GhError(err or "gh run list returned no JSON")
     return rows if isinstance(rows, list) else []
+
+
+DIAGNOSTIC_BUDGET = 5
+"""Seconds a timeout may spend explaining itself. The diagnostic runs after the
+deadline, so it is capped here rather than left unbounded: a digest that overruns
+--timeout by at most this is predictable, one that waits on gh is not."""
+
+
+def resolve_workflow_id(repo: str, workflow: str, timeout: int) -> str | None:
+    """The id `workflow` names, matched the way gh matches it: id, name or file.
+
+    Names match case-insensitively, as gh's own lookup does; a file name has to
+    be resolved here because `gh run list --json` does not export the workflow
+    path. Returns None when nothing matches, which is the one case gh itself
+    would have answered with an error rather than with no runs.
+    """
+    out, rc, err = gh(
+        ["workflow", "list", "--repo", repo, "--all", "--json", "id,name,path"], timeout
+    )
+    if rc != 0:
+        # A failed read is not "no such workflow", and reporting it as one sends
+        # the operator to check a name that was fine.
+        raise GhError(err or "gh workflow list failed")
+    try:
+        rows = json.loads(out) if out else []
+    except ValueError as exc:
+        raise GhError(f"gh workflow list returned unparsable JSON: {exc}") from exc
+    if not isinstance(rows, list):
+        raise GhError("gh workflow list returned a non-list value")
+    want = workflow.casefold()
+    for row in rows if isinstance(rows, list) else []:
+        ident = str(row.get("id") or "")
+        path = (row.get("path") or "").rsplit("/", 1)[-1]
+        if ident == workflow or (row.get("name") or "").casefold() == want:
+            return ident
+        if path and path.casefold() == want:
+            return ident
+    return None
+
+
+def newest_for_workflow(
+    repo: str,
+    workflow_id: str,
+    branch: str | None,
+    commit: str | None,
+    timeout: int,
+    baseline: int,
+) -> dict | None:
+    """The newest existing run of one resolved workflow id.
+
+    `gh run list` filters by identifier server-side, but a time-out has to explain
+    itself: it must name the run that already exists when one predates the watch,
+    and say so plainly when there is none for this branch or commit. Both answers
+    come from the same unfiltered listing, matched on the workflow id.
+    """
+    rows = list_runs(repo, workflow_id, branch, commit, timeout)
+    matched = [
+        row
+        for row in rows
+        if str(row.get("workflowDatabaseId") or "") == workflow_id
+        # A run created after the watch began is the deployment that just
+        # appeared, not one this wait is too late to see.
+        and (row.get("databaseId") or 0) <= baseline
+    ]
+    return max(matched, key=lambda row: row.get("databaseId") or 0) if matched else None
 
 
 def timestamp(value: object) -> datetime | None:
@@ -235,6 +291,9 @@ def render(
     failed: list[dict],
     code: int,
     timeout: int,
+    saw: dict | None = None,
+    saw_error: str | None = None,
+    where: str = "",
 ) -> str:
     if run:
         lines = [
@@ -260,9 +319,24 @@ def render(
             "",
             f"- repository: `{repo}`",
             f"- no run matched within {timeout}s",
-            "- if the newest run predates the call, pass --last",
-            "",
         ]
+        if saw:
+            lines += [
+                f"- newest existing run predates this watch: #{saw.get('databaseId')}"
+                f" ({saw.get('conclusion') or saw.get('status') or '?'})"
+                f" at {saw.get('createdAt') or '?'}",
+                "- pass --last to report that run instead of waiting for a new one",
+            ]
+        elif saw_error:
+            # A lookup that failed is not an empty result, and saying so is the
+            # difference between "your deploy is old" and "we could not tell".
+            lines.append(f"- the run lookup failed: {saw_error}")
+        else:
+            lines.append(
+                f"- no run of `{workflow or '?'}` exists for {where or 'this ref'}:"
+                " the workflow resolves, but it has no run there"
+            )
+        lines.append("")
     if failed:
         lines += ["### Failing jobs", ""]
         for row in failed:
@@ -400,6 +474,36 @@ def main(argv: list[str]) -> int:
 
     failed = failing_jobs(repo, current.get("databaseId")) if current and code == EXIT_FAILED else []
 
+    saw = None
+    saw_error = None
+    if code == EXIT_TIMEOUT and not current and not selected and args.workflow:
+        # One budget for both lookups: the second gets whatever the first left,
+        # so the pair can never overrun the cap the constant promises.
+        diagnostic_deadline = time.monotonic() + DIAGNOSTIC_BUDGET
+        try:
+            workflow_id = resolve_workflow_id(
+                repo, args.workflow, remaining(diagnostic_deadline)
+            )
+            left = diagnostic_deadline - time.monotonic()
+            if not workflow_id:
+                saw_error = f"no workflow matches `{args.workflow}`"
+            elif left <= 0:
+                # No budget left is not "no run": say which it was.
+                saw_error = "the diagnostic budget ran out before the run lookup"
+            else:
+                saw = newest_for_workflow(
+                    repo,
+                    workflow_id,
+                    args.branch,
+                    commit or tip,
+                    # Sub-second remainder is still budget: int() alone would
+                    # truncate it to zero and skip a lookup that could have run.
+                    max(1, int(left)),
+                    baseline,
+                )
+        except GhError as exc:
+            saw_error = str(exc)
+
     if args.json:
         outcome = {EXIT_OK: "success", EXIT_FAILED: "failed", EXIT_TIMEOUT: "timeout"}[code]
         print(
@@ -407,6 +511,16 @@ def main(argv: list[str]) -> int:
                 {
                     "status": outcome,
                     "repository": repo,
+                    "staleRun": (
+                        {
+                            "id": saw.get("databaseId"),
+                            "conclusion": saw.get("conclusion"),
+                            "createdAt": saw.get("createdAt"),
+                        }
+                        if saw
+                        else None
+                    ),
+                    "staleRunError": saw_error,
                     "workflow": (current or {}).get("workflowName") or args.workflow,
                     "run": {
                         "id": current.get("databaseId"),
@@ -428,7 +542,23 @@ def main(argv: list[str]) -> int:
             )
         )
     else:
-        print(render(repo, args.workflow, current, failed, code, args.timeout))
+        print(
+            render(
+                repo,
+                args.workflow,
+                current,
+                failed,
+                code,
+                args.timeout,
+                saw,
+                saw_error,
+                # The listing is pinned to the commit when one resolved — the
+                # branch tip is a commit filter too, not a branch filter.
+                f"commit `{(commit or tip or '')[:8]}`"
+                if (commit or tip)
+                else f"branch `{args.branch}`",
+            )
+        )
         print(f"_{waits} poll(s)_")
     return code
 
