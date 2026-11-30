@@ -61,7 +61,7 @@ _allow() {
 @test "one wildcard rule per registered server, scoped to that server" {
   _sandbox
   cat >"${MCP_CONFIG}" <<'EOF'
-{ "mcpServers": { "websearch": {}, "devbot-tools": {}, "my.server": {} } }
+{ "mcpServers": { "websearch": {}, "devbot-tools": {}, "my.server": {}, "a:b": {} } }
 EOF
   run _grant_mcp_tools "${MCP_CONFIG}"
   assert_success
@@ -69,8 +69,10 @@ EOF
   run _allow
   assert_line "mcp__websearch__*"
   assert_line "mcp__devbot-tools__*"
-  # A `.` in a server name becomes `_` (the host reads tool names that way).
+  # Every character outside [A-Za-z0-9_-] becomes `_` (the host reads tool
+  # names that way), not only a `.`.
   assert_line "mcp__my_server__*"
+  assert_line "mcp__a_b__*"
   refute_output --partial "mcp__*"
 }
 

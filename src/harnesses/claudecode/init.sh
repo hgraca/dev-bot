@@ -477,8 +477,8 @@ print(len(servers))
 # Additions only, one rule per server in the .mcp.json this run wrote, so a
 # project keeps whatever it already allows and a server it did not enable is
 # never granted. The rule shape is Claude Code's: the wildcard is legal only
-# after a literal `mcp__<server>__` prefix, and `.`/space in a server name
-# become `_`.
+# after a literal `mcp__<server>__` prefix, and every character outside
+# [A-Za-z0-9_-] in a server name becomes `_`.
 _grant_mcp_tools() {
   local mcp_config="$1"
   local settings="${CLAUDE_DIR}/settings.local.json"
@@ -504,7 +504,7 @@ if not isinstance(allow, list):
 
 added = []
 for name in servers:
-    rule = "mcp__%s__*" % re.sub(r"[.\s]", "_", name)
+    rule = "mcp__%s__*" % re.sub(r"[^A-Za-z0-9_-]", "_", name)
     if rule not in allow:
         allow.append(rule)
         added.append(rule)
