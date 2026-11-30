@@ -46,7 +46,11 @@ setup() {
 
 @test "the repair names the state it covers, not any failure" {
   # "Any failed launcher may be retried" would be the wrong rule: the class is
-  # runtime state that cannot resolve inside the mount.
-  run grep -c 'dangling runtime state\|cannot resolve inside the container' "${RUNNER}" "${COMMAND}"
-  assert_success
+  # runtime state that cannot resolve inside the mount. One assertion per
+  # carrier: a two-file grep exits 0 on a single match, which left the runner's
+  # copy (whose sentence wraps) unverified.
+  run grep -c "runtime state in the audited tree" "${RUNNER}"
+  assert_output "1"
+  run grep -c "cannot resolve inside the container" "${COMMAND}"
+  assert_output "1"
 }
