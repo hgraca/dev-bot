@@ -8,7 +8,7 @@ keywords: ["mcp", "reset", "reinit", "devbot"]
 `src/harnesses/opencode/reset.sh` prunes MCP keys through two paths, and both
 are keyed on the module's **canonical `mcp.json`**:
 
-- the stale-refresh list (`REFRESH_MODULES`) — `[[ -f "${local_tpl}" ]] || continue`;
+- the stale-refresh list (then `REFRESH_MODULES` in this file, now `refresh_modules` in `bin/init.sh` and `src/harnesses/opencode-v2/init.sh`) — `[[ -f "${local_tpl}" ]] || continue`;
 - the disabled-module prune — `if [[ -f "${mod_dir}/mcp.json" ]]`.
 
 So when a module **removes** its `mcp.json` entirely (qmd's MCP server was
