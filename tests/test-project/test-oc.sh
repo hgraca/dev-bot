@@ -129,9 +129,16 @@ read -r -a COMPOSER_ARGS <<< "$(composer_cache_args)"
 # runs its own install.sh, so an unmerged branch needs no push.
 LOCAL_SRC="${DEV_BOT_TEST_LOCAL_SRC:-}"
 LOCAL_SRC_ARGS=()
+# A copied worktree's `.git` points at a host path the container cannot see, so
+# `git rev-parse` fails inside and the report cannot name its revision. Resolve
+# it here, where the source is still a real checkout, and hand it over
+# (audit-01/-02 NOTE 1: both reports fell back to path + mtime).
+AUDIT_SHA_ARGS=()
 if [[ -n "${LOCAL_SRC}" ]]; then
   LOCAL_SRC="$(cd "${LOCAL_SRC}" && pwd)"
   LOCAL_SRC_ARGS=(-v "${LOCAL_SRC}:/opt/devbot-src:ro" -e "DEV_BOT_TEST_LOCAL_SRC=/opt/devbot-src")
+  _audit_sha="$(git -C "${LOCAL_SRC}" rev-parse HEAD 2>/dev/null || true)"
+  [[ -n "${_audit_sha}" ]] && AUDIT_SHA_ARGS=(-e "DEVBOT_AUDIT_SOURCE_SHA=${_audit_sha}")
 fi
 
 echo "Starting ${CONTAINER_NAME} (detached — phases run inside; log follows)..."
@@ -141,6 +148,7 @@ docker run -d --name "${CONTAINER_NAME}" \
   "${COMPOSER_ARGS[@]+"${COMPOSER_ARGS[@]}"}" \
   -v "${RUN_DIR}:/app" \
   "${LOCAL_SRC_ARGS[@]+"${LOCAL_SRC_ARGS[@]}"}" \
+  "${AUDIT_SHA_ARGS[@]+"${AUDIT_SHA_ARGS[@]}"}" \
   -v "${SCRIPT_DIR}/.agents/memory/thinking:/app/.agents/memory/thinking" \
   -v "${HOME}/.ssh:/tmp/ssh:ro" \
   -v "${HOME}/.local/share/opencode:/home/ubuntu/.local/share/opencode" \
