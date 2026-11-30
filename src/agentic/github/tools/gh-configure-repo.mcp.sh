@@ -368,7 +368,7 @@ settings_json="$(jq -n '{
   merge_commit_message: "PR_BODY",
   allow_squash_merge: true,
   squash_merge_commit_title: "PR_TITLE",
-  squash_merge_commit_message: "BLANK",
+  squash_merge_commit_message: "PR_BODY",
   allow_rebase_merge: true,
   allow_update_branch: true,
   allow_auto_merge: true,

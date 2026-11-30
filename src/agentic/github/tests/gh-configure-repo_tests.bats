@@ -235,7 +235,7 @@ _run() {
   run jq -r '[.has_pull_requests, .pull_request_creation_policy, .merge_commit_title,
               .merge_commit_message, .squash_merge_commit_title, .squash_merge_commit_message,
               .allow_update_branch, .allow_auto_merge, .delete_branch_on_merge] | @tsv' "$GH_SETTINGS"
-  assert_output "$(printf 'true\tall\tPR_TITLE\tPR_BODY\tPR_TITLE\tBLANK\ttrue\ttrue\ttrue')"
+  assert_output "$(printf 'true\tall\tPR_TITLE\tPR_BODY\tPR_TITLE\tPR_BODY\ttrue\ttrue\ttrue')"
 }
 
 @test "feature toggles are never sent" {
