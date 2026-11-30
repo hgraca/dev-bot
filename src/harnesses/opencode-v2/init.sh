@@ -724,6 +724,36 @@ _ensure_required_plugins() {
   )
 }
 
+# ── Reconcile the dist's agent model pins into an already-seeded config ──────
+# Additions only: a declared agent entry wins, with or without a model.
+_ensure_agent_model_pins() {
+  local reader="${DEV_BOT_ROOT}/src/_shared/read_jsonc.py"
+  [[ -f "${DIST_CONFIG}" && -f "${CONFIG}" && -f "${reader}" ]] || return 0
+
+  local dist_agents pins
+  dist_agents="$(python3 "${reader}" "${DIST_CONFIG}" agents 2>/dev/null)" || dist_agents=""
+  [[ -n "${dist_agents}" ]] || return 0
+  pins="$(printf '%s' "${dist_agents}" |
+    jq -r 'to_entries[] | select(.value.model) | "\(.key)\t\(.value.model)"' 2>/dev/null)" || pins=""
+  # A dist that declares model pins but yields none is a failed read, not an
+  # empty list: silently it leaves an existing install unpinned.
+  if [[ -z "${pins}" ]] && printf '%s' "${dist_agents}" | grep -q '"model"'; then
+    _warn "${CONFIG##*/}: could not read the dist's agent pins — agents may stay unpinned"
+    return 0
+  fi
+
+  local agent model wrote
+  while IFS=$'\t' read -r agent model; do
+    [[ -n "${agent}" && -n "${model}" ]] || continue
+    wrote="$(_v2 upsert-agent-model "${CONFIG}" "${agent}" "${model}" 2>/dev/null)" || {
+      _warn "${CONFIG##*/}: could not pin a model for '${agent}' (required by dev-bot)"
+      continue
+    }
+    [[ "${wrote}" == "1" ]] || continue
+    _ok "opencode.jsonc: pinned ${agent} → ${model} (absent from an existing config)"
+  done <<<"${pins}"
+}
+
 # ── Modules this harness already provides natively ───────────────────────────
 # OpenCode 2.x ships a first-class `websearch` tool. The devbot `websearch`
 # module adds one MCP server pinned to one tool (`web_search_exa`) plus its
@@ -1295,6 +1325,7 @@ _write_opencode_config
 _migrate_legacy_config
 _sweep_foreign_artifacts
 _ensure_required_plugins
+_ensure_agent_model_pins
 _ensure_agents_md
 _delegate_harness_dirs
 _link_skill_farm "${PROJECT_DIR}"

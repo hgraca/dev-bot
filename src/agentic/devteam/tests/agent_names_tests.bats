@@ -87,20 +87,41 @@ setup() {
 # prompt-less session: no persona, no session-start rules, no skill loading.
 # These two assert the dist's names are the flat ones the farm links.
 
-@test "every opencode-v2 agent override targets a declared agent" {
-  local keys key unknown=""
-  keys="$(python3 "${ROOT}/src/_shared/read_jsonc.py" \
-    "${ROOT}/src/harnesses/opencode-v2/opencode-v2.dist.jsonc" agents 2>/dev/null \
+# opencode's OWN agent ids: the host defines them, so an override keeps the
+# host's definition instead of booting a prompt-less session. `plan`/`build`
+# are the host's primary agents; `explore`/`general` (task-tool subagents) and
+# the internal three appear in `opencode debug agents`.
+HOST_BUILTIN_AGENTS="plan build explore general compaction summary title"
+
+# _undeclared_overrides <dist-config> — print the keys of its `agents` map that
+# name neither a declared agent nor a host built-in.
+_undeclared_overrides() {
+  local dist="$1" keys key unknown=""
+  keys="$(python3 "${ROOT}/src/_shared/read_jsonc.py" "${dist}" agents 2>/dev/null \
     | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin).keys()))')"
-  [ -n "${keys}" ]
+  [ -n "${keys}" ] || { echo "dist declares no agents map" >&2; return 2; }
 
   for key in ${keys}; do
-    # `plan` and `build` are opencode built-ins the dist disables.
-    [[ "${key}" == "plan" || "${key}" == "build" ]] && continue
+    [[ " ${HOST_BUILTIN_AGENTS} " == *" ${key} "* ]] && continue
     grep -q "^name: ${key}$" "${AGENT_FILES[@]}" || unknown="${unknown} ${key}"
   done
 
   [ -z "${unknown}" ] || { echo "overrides for undeclared agents:${unknown}"; return 1; }
+}
+
+@test "every opencode-v2 agent override targets a declared agent" {
+  run _undeclared_overrides "${ROOT}/src/harnesses/opencode-v2/opencode-v2.dist.jsonc"
+  assert_success
+  assert_output ""
+}
+
+@test "the override guard still rejects an undeclared, non-built-in agent" {
+  # Proves the allowlist did not swallow the check it exists to make.
+  local fake="${BATS_TEST_TMPDIR}/fake.dist.jsonc"
+  printf '{ "agents": { "devbot": { "model": "p/m" }, "not-an-agent": { "model": "p/m" } } }\n' >"${fake}"
+  run _undeclared_overrides "${fake}"
+  assert_failure
+  assert_output --partial "overrides for undeclared agents: not-an-agent"
 }
 
 @test "the opencode-v2 default agent names a declared agent" {

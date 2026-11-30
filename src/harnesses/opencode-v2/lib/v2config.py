@@ -20,6 +20,7 @@ Usage:
   v2config.py remove-mcp <config> <key>
   v2config.py ensure-external-directory <config>
   v2config.py set-default-agent <config> <agent>
+  v2config.py upsert-agent-model <config> <agent> <model>
 """
 
 import json
@@ -582,6 +583,32 @@ def cmd_set_default_agent(path, agent):
     return 0
 
 
+def cmd_upsert_agent_model(path, agent, model):
+    """Add `agents.<agent>` with a model pin when the config has no entry for it.
+
+    Prints `1` when it inserted the entry and `0` when the agent was already
+    declared; both exit 0, so a caller that reports what it did reads the
+    stdout. Additions only: a declared entry wins, with or without a model. A
+    config that has no `agents` object gets one built around the entry.
+    """
+    cfg = load(path)
+    if agent in (cfg.get("agents") or {}):
+        print("0")
+        return 0
+    text = read(path)
+    open_i, close_i = _root(text)
+    span = _member_container(text, open_i, close_i, "agents", "{")
+    entry = "%s: { \"model\": %s }" % (json.dumps(agent), json.dumps(model))
+    if not span:
+        # An older seed may carry no `agents` block at all — build it.
+        write(path, _insert(text, (open_i, close_i), '"agents": { %s }' % entry))
+        print("1")
+        return 0
+    write(path, _insert(text, span, entry))
+    print("1")
+    return 0
+
+
 def main(argv):
     if len(argv) < 3:
         print(__doc__, file=sys.stderr)
@@ -617,6 +644,8 @@ def main(argv):
         return cmd_ensure_mcp_cwd(path, rest[0])
     if cmd == "set-default-agent":
         return cmd_set_default_agent(path, rest[0])
+    if cmd == "upsert-agent-model":
+        return cmd_upsert_agent_model(path, rest[0], rest[1])
     print("ERROR: unknown command %s" % cmd, file=sys.stderr)
     return 2
 

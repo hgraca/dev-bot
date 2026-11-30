@@ -62,7 +62,11 @@
     "tester": { "model": "deepseek/deepseek-flash#high" },
     "reviewer": { "model": "deepseek/deepseek-flash#high" },
     "security": { "model": "deepseek/deepseek-flash#high" },
-    "scout": { "model": "deepseek/deepseek-flash#high" }
+    "scout": { "model": "deepseek/deepseek-flash#high" },
+    // OpenCode's own subagents, which the task tool advertises. Unpinned they
+    // inherited the free root model and died on its quota (audit-02 F1).
+    "explore": { "model": "deepseek/deepseek-flash#high" },
+    "general": { "model": "deepseek/deepseek-flash#high" }
   },
   // Ordered rules; the LAST match wins, and an unmatched action resolves to
   // `ask`. `external_directory` is allowed by default in v2, so the explicit

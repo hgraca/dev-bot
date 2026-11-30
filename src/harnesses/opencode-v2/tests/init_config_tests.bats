@@ -22,6 +22,68 @@ load 'init_test_helper'
   assert_output --partial '"action": "external_directory"'
 }
 
+@test "init seeds a model pin for opencode's own subagents" {
+  # Unpinned they inherit the root model, which is a free tier — @explore and
+  # @general then fail on its quota and the task tool advertises agents that
+  # cannot run (audit-02 F1).
+  scenario default
+  run v2 get "${CONFIG}" agents.explore.model
+  assert_output --partial 'deepseek/deepseek-flash#high'
+  run v2 get "${CONFIG}" agents.general.model
+  assert_output --partial 'deepseek/deepseek-flash#high'
+}
+
+@test "reinit pins an agent the config never declared, and keeps a project's own" {
+  cat >"${CONFIG}" <<'EOF'
+{
+  "model": "opencode/nemotron-3.5-lightning-free",
+  "agents": { "devbot": { "model": "mine/devbot#high" }, "explore": {} }
+}
+EOF
+  run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
+  assert_success
+
+  run v2 get "${CONFIG}" agents.general.model
+  assert_output --partial 'deepseek/deepseek-flash#high'
+  run v2 get "${CONFIG}" agents.devbot.model
+  assert_output --partial 'mine/devbot#high'
+  # Declared is declared: an entry with no model keeps inheriting the root.
+  run v2 get "${CONFIG}" agents.explore
+  assert_output '{}'
+  run v2 get "${CONFIG}" agents.explore.model
+  assert_failure
+
+  local first
+  first="$(md5sum "${CONFIG}" | cut -d' ' -f1)"
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  assert_equal "$(md5sum "${CONFIG}" | cut -d' ' -f1)" "${first}"
+}
+
+@test "reinit creates the agents block a config never had" {
+  # An older seed can predate the block entirely; without creating it the pins
+  # cannot land, and @explore/@general stay on the exhausted root model.
+  cat >"${CONFIG}" <<'EOF'
+{
+  "model": "opencode/nemotron-3.5-lightning-free"
+}
+EOF
+  run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
+  assert_success
+  refute_output --partial "could not pin"
+
+  run v2 get "${CONFIG}" agents.explore.model
+  assert_output --partial 'deepseek/deepseek-flash#high'
+  run v2 get "${CONFIG}" agents.general.model
+  assert_output --partial 'deepseek/deepseek-flash#high'
+  run v2 get "${CONFIG}" model
+  assert_output --partial 'nemotron-3.5-lightning-free'
+
+  local first
+  first="$(md5sum "${CONFIG}" | cut -d' ' -f1)"
+  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  assert_equal "$(md5sum "${CONFIG}" | cut -d' ' -f1)" "${first}"
+}
+
 @test "init is byte-idempotent across repeated runs" {
   bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
   local first
