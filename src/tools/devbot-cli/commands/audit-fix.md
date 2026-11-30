@@ -33,8 +33,14 @@ The link is whichever one the log names — `.env` in the common case, but `.kub
 identically:
 
 ```
-cd <worktree> && rm <link> && cp <main-checkout>/<link> <link>
+cd <worktree> && rm -f <link> && cp -a <main-checkout>/<link> <link>
 ```
+
+`-f` on the removal and `-a` on the copy because the target may be a directory
+(`.kube`, `.certs`): `rm` without `-f` prompts inside a non-interactive shell, and
+`cp` without `-a` refuses a directory outright. `rm -f` also refuses a real
+directory, so a worktree whose `.kube` is not a link is left alone rather than
+emptied.
 
 A second failure, or a failure whose cause you cannot name, keeps the stop rule — report it.
 
