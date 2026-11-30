@@ -15,3 +15,22 @@ try within the project root path itself `<devbot_dir>/memory/thinking/devbot-aud
 
 The label `<devbot_dir>` is the config `devbot_dir`, set in `.devbot.project.jsonc:devbot_dir`
 or `.devbot.global.jsonc:devbot_dir`, which is `.agents` by default.
+
+## When the pair never landed
+
+`make audit` exits `2` when a launcher failed or a report is missing, and that is a stop, not a
+retry: one report cannot tell "clean" from "not audited". There is exactly one exception, and it is
+about the **launch**:
+
+A launcher failing because runtime state in the audited tree cannot resolve inside the container —
+a `.env`, `.kube` or `.certs` symlink `worktree.sh create` pointed at an absolute host path, which
+`test-reinit.sh`'s `cp -a` preserves and the mount does not carry. The log says
+`cp: not writing through dangling symlink '…/.env'` and the install aborts before either audit
+starts.
+
+Then, and only then: diagnose it, materialise the file on the host
+(`cd <worktree> && rm .env && cp <main-checkout>/.env .env`), and re-run the audit **once**. A
+second failure, or a failure whose cause you cannot name, keeps the stop rule — report it.
+
+The exception covers the launch, never the reports: a pair still has to land with no `FAIL` row
+before any fix starts.

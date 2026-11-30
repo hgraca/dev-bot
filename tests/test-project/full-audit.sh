@@ -22,6 +22,17 @@
 # Exit 2 is a real outcome, not a nuisance: a harness-specific defect shows up
 # in one report and not the other, so one report cannot tell "clean" from "not
 # audited". Fixing on a single report is what this gate exists to prevent.
+#
+# ONE exception, and it is about the LAUNCH, never the reports. When a launcher
+# fails because runtime state in the audited tree cannot resolve inside the
+# container — a `.env`, `.kube` or `.certs` symlink `worktree.sh create` pointed
+# at an absolute host path, which `test-reinit.sh`'s `cp -a` preserves and the
+# mount does not carry — diagnose it, materialise the file on the host
+# (`rm .env && cp <main-checkout>/.env .env`), and re-run ONCE. A second failure,
+# or one whose cause you cannot name, keeps the rule above: stop and report.
+#
+# The class is narrow on purpose: "repair and re-run" must never become "retry
+# until green", and the FAIL/NOTE gate on the pair is unchanged either way.
 # =============================================================================
 set -uo pipefail
 
