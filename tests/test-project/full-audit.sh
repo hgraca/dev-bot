@@ -45,13 +45,17 @@ cd "${SCRIPT_DIR}" || exit 2
 # this script is a copy (the gate's own tests run one), else from this checkout.
 FAIL_ROWS_LIB="${DEV_BOT_ROOT:-${SCRIPT_DIR}/../..}/src/_shared/fail_rows.sh"
 [[ -f "${FAIL_ROWS_LIB}" ]] || FAIL_ROWS_LIB="${SCRIPT_DIR}/../../src/_shared/fail_rows.sh"
-if [[ ! -f "${FAIL_ROWS_LIB}" ]]; then
-  # Never run without it: a gate with no predicate reports every pair clean.
-  echo "FATAL: cannot load the FAIL-row predicate (src/_shared/fail_rows.sh)" >&2
+# Never run without it: a gate with no predicate reports every pair clean. The
+# existence check is not enough — a syntax error in the library would leave
+# `_fail_rows` undefined and every report "clean" (this script runs `set -u`
+# without `-e`, so a failed `source` is otherwise just a false condition).
+# shellcheck source=/dev/null
+if [[ ! -f "${FAIL_ROWS_LIB}" ]] ||
+  ! source "${FAIL_ROWS_LIB}" ||
+  ! declare -F _fail_rows >/dev/null; then
+  echo "FATAL: could not load the FAIL-row predicate (${FAIL_ROWS_LIB})" >&2
   exit 2
 fi
-# shellcheck source=/dev/null
-source "${FAIL_ROWS_LIB}"
 
 BRANCH="main"
 BRANCH_GIVEN=0

@@ -276,5 +276,19 @@ STUB
 
   assert_failure
   assert_equal "$status" 2
-  assert_output --partial "cannot load the FAIL-row predicate"
+  assert_output --partial "could not load the FAIL-row predicate"
+}
+
+@test "a predicate that fails to load is refused, not read as empty" {
+  # A syntax error leaves `_fail_rows` undefined; without this the command
+  # substitution yields nothing and the pair reports clean.
+  printf 'this is not shell ((\n' >"${SANDBOX}/src/_shared/fail_rows.sh"
+  CC_STUB="$(_stub cc clean)"
+  OC_STUB="$(_stub oc clean)"
+
+  _run
+
+  assert_failure
+  assert_equal "$status" 2
+  assert_output --partial "could not load the FAIL-row predicate"
 }
