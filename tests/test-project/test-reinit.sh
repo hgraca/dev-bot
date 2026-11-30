@@ -134,8 +134,13 @@ if [[ -f "${_DEV_BOT_INSTALL}/src/_shared/functions.sh" ]]; then
   (
     # shellcheck source=/dev/null
     source "${_DEV_BOT_INSTALL}/src/_shared/functions.sh"
-    _devbot_prune_memories_detached "${PWD}"
-  ) || echo "WARN: memory prune marker not written — §5 will record NOT-RUN" >&2
+    _devbot_prune_memories_detached "${PWD}" "audit fixture (headless launch)"
+  ) || true
+  # The helper returns 0 on every skip path (module disabled, no vault, engine
+  # missing), so the marker is what proves it fired — assert the evidence, not
+  # the exit code, or §5 cannot tell "skipped" from "fired".
+  grep -q "reindex-memories-prune-start" "${PWD}/.agents/logs/memory-index.log" 2>/dev/null \
+    || echo "WARN: memory prune did not fire — §5 will record NOT-RUN" >&2
 fi
 
 # Pre-seed the opencode-codebase-index plugin cache to a COMPLETE state

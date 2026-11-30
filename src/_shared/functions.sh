@@ -1392,6 +1392,10 @@ _devbot_check_session_logs() {
 #   harness launch.
 _devbot_prune_memories_detached() {
   local project_dir="${1:-$(pwd)}"
+  # Who fired it: start.sh on a normal launch, or a launcher that boots no
+  # start.sh (the audit fixture's headless path). The marker says which, so a
+  # log reader is not told the wrong origin.
+  local origin="${2:-devbot start.sh}"
   [[ -n "${project_dir}" && -d "${project_dir}" ]] || return 0
 
   # Disabled memory module → no prune (and no memory-index.log to write).
@@ -1426,7 +1430,7 @@ _devbot_prune_memories_detached() {
 
   # Marker line (synchronous) so a session can prove the prune fired; the
   # engine work itself runs detached inside the tool.
-  printf '[reindex-memories-prune-start] devbot start.sh: detached memory prune (%s) launched before harness\n' "${provider}" \
+  printf '[reindex-memories-prune-start] %s: detached memory prune (%s) launched before harness\n' "${origin}" "${provider}" \
     >> "${logs_dir}/memory-index.log" 2>/dev/null || true
 
   ( cd "${project_dir}" && bash "${tool}" prune ) >> "${logs_dir}/memory-index.log" 2>&1 &
