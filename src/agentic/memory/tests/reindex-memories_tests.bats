@@ -1137,3 +1137,41 @@ SCRIPT
   [ "$(wc -l < "$build_calls")" -gt "$before" ] \
     || fail "a mismatched global registration did not force a rebuild"
 }
+
+@test "mdctx provider: each build's engine output is bracketed by its collection" {
+  # The engine prints `Indexed N file(s) -> <index>` and names neither the
+  # collection nor the run; two builds in one log made those lines
+  # unattributable (audit-04 §5 NOTE). Every such line must directly follow a
+  # label naming the job that produced it.
+  local devroot="$WORK/devroot-attr"
+  local proj="$WORK/project-mdctx-attr"
+  _make_mdctx_env "$devroot" "$proj"
+  cat >"$STUB_DIR/mdctx" <<'SCRIPT'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  echo "0.1.0"
+  exit 0
+fi
+echo "Indexed 2 file(s) -> ${5:-}"
+exit 0
+SCRIPT
+  chmod +x "$STUB_DIR/mdctx"
+  local index_log="$proj/.agents/logs/memory-index.log"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --ensure
+  cd "$WORK"
+  assert_success
+
+  run grep -c 'Indexed 2 file(s)' "$index_log"
+  assert_output "2"
+
+  # Every engine line: the previous line must be a job label.
+  run bash -c "awk '/Indexed 2 file/ { if (prev !~ /\[reindex-memories\] .*: build /) exit 1 } { prev=\$0 }' '${index_log}'"
+  assert_success
+
+  # And the label names the collection kind, so the two builds differ.
+  run cat "$index_log"
+  assert_output --regexp '\[reindex-memories\] .*: build .+ \(project\)'
+  assert_output --regexp '\[reindex-memories\] .*: build .+ \(global\)'
+}

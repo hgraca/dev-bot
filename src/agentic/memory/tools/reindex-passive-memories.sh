@@ -660,8 +660,14 @@ _engine_build() {
     while IFS="$(printf '\t')" read -r key path kind _ index physical; do
       [[ -d "${path}" ]] || continue
       mkdir -p "$(dirname "${index}")"
+      # Bracket the engine's own output with the job that produced it: the
+      # bare `Indexed N file(s)` line names neither the collection nor the
+      # run, so in a log holding two builds it cannot be attributed
+      # (audit-04 §5 NOTE).
+      printf '[reindex-memories] %s: build %s (%s)\n' "${MODE}" "${key}" "${kind}"
       mdctx build "${path}" -o "${index}"
       rc=$?
+      printf '[reindex-memories] %s: %s rc=%s\n' "${MODE}" "${key}" "${rc}"
       case "${kind}" in
         project) PROJECT_BUILD_RC=$rc ;;
         global) GLOBAL_BUILD_RC=$rc ;;
