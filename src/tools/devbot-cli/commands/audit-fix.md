@@ -28,9 +28,15 @@ a `.env`, `.kube` or `.certs` symlink `worktree.sh create` pointed at an absolut
 `cp: not writing through dangling symlink '…/.env'` and the install aborts before either audit
 starts.
 
-Then, and only then: diagnose it, materialise the file on the host
-(`cd <worktree> && rm .env && cp <main-checkout>/.env .env`), and re-run the audit **once**. A
-second failure, or a failure whose cause you cannot name, keeps the stop rule — report it.
+Then, and only then: diagnose it, materialise the link on the host, and re-run the audit **once**.
+The link is whichever one the log names — `.env` in the common case, but `.kube` and `.certs` fail
+identically:
+
+```
+cd <worktree> && rm <link> && cp <main-checkout>/<link> <link>
+```
+
+A second failure, or a failure whose cause you cannot name, keeps the stop rule — report it.
 
 The exception covers the launch, never the reports: a pair still has to land with no `FAIL` row
 before any fix starts.
