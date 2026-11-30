@@ -17,6 +17,24 @@ agent's.
 `devbot stats` reads this matrix back, reporting each tool's average grade, its worst grade and the
 spread across uses, a keep/improve quadrant verdict, and the reasons behind its poor (1–3) ratings.
 
+## This is a CLI script, not an MCP tool
+
+There is no `grade` entry in the `devbot-tools` MCP catalogue, and searching for one returns nothing:
+the capability is `scripts/record-grades.py`, which sits beside this file and runs under `python3`.
+Concluding from a catalogue search that the tool is missing wastes the grading step that was due —
+read this procedure instead.
+
+```bash
+python3 <skill-base-dir>/scripts/record-grades.py --last-row
+python3 <skill-base-dir>/scripts/record-grades.py \
+  --mcp signoz=5 --mcp-tool gh-pr-watch=4 --skill devbot:reconcile-work=4 \
+  --notes "$notes"
+```
+
+It prints the row it wrote and the CSV it appended to, so a successful run is visible. Pass
+`--silent` when a success should print nothing — the finish flow's silence rule is about narrative
+text, not about this confirmation.
+
 ## When to Apply
 
 - **Primary trigger**: the finish flow (see `devbot:agent-communication`), immediately after
@@ -30,7 +48,8 @@ spread across uses, a keep/improve quadrant verdict, and the reasons behind its 
 ## MUST
 
 - **Silent on the finish flow**: emit ZERO narrative text — no status line, no "graded N tools".
-  The script call is the only visible effect.
+  The script's own one-block confirmation — the row it wrote and the file — is the only visible
+  effect: do not wrap it in prose, and pass `--silent` when even that must not appear.
 - **Always add a row**, even when the slice used no MCP server or skill (all-zero grades, note says so).
 - **Grade the slice in isolation**: only work since the previous row for _this project_, in this
   session, with your actor. A tool used earlier but not in this slice is `0`.
