@@ -463,7 +463,62 @@ print(len(servers))
 " 2>/dev/null)
   _ok ".mcp.json written with ${server_count} MCP server(s)"
 
+  # Claude Code asks for approval per MCP tool unless `permissions.allow` covers
+  # it, and an unattended session cannot answer — the audit's websearch probe was
+  # refused for exactly this (audit-01 NOTE 3). Scope the grant to the servers
+  # dev-bot just registered: never a blanket `mcp__*`, which Claude Code ignores
+  # as an unanchored glob anyway.
+  _grant_mcp_tools "${config}"
+
   rm -f "${tmp_servers}"
+}
+
+# ── Grant the registered servers' tools in settings.local.json ──────────────
+# Additions only, one rule per server in the .mcp.json this run wrote, so a
+# project keeps whatever it already allows and a server it did not enable is
+# never granted. The rule shape is Claude Code's: the wildcard is legal only
+# after a literal `mcp__<server>__` prefix, and `.`/space in a server name
+# become `_`.
+_grant_mcp_tools() {
+  local mcp_config="$1"
+  local settings="${CLAUDE_DIR}/settings.local.json"
+  [[ -f "${mcp_config}" && -f "${settings}" ]] || return 0
+
+  local added
+  added="$(python3 - "${mcp_config}" "${settings}" <<'PY' 2>/dev/null || true
+import json, re, sys
+
+mcp_path, settings_path = sys.argv[1], sys.argv[2]
+try:
+    servers = json.load(open(mcp_path)).get("mcpServers") or {}
+    settings = json.load(open(settings_path))
+except (OSError, ValueError):
+    sys.exit(0)  # never fail init on a settings file dev-bot did not write
+
+permissions = settings.setdefault("permissions", {})
+if not isinstance(permissions, dict):
+    sys.exit(0)
+allow = permissions.setdefault("allow", [])
+if not isinstance(allow, list):
+    sys.exit(0)
+
+added = []
+for name in servers:
+    rule = "mcp__%s__*" % re.sub(r"[.\s]", "_", name)
+    if rule not in allow:
+        allow.append(rule)
+        added.append(rule)
+if added:
+    with open(settings_path, "w") as handle:
+        json.dump(settings, handle, indent=2)
+        handle.write("\n")
+print(" ".join(added))
+PY
+)"
+
+  if [[ -n "${added}" ]]; then
+    _ok "settings.local.json: allowed ${added} (servers this run registered)"
+  fi
 }
 
 # ── Default agent ─────────────────────────────────────────────────────────────
