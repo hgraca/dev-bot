@@ -28,6 +28,12 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}" || exit 2
 
+# The finding predicate lives in src/_shared so the suite can pin it: the two
+# shapes it must ignore (a `FailingStreak: 0` cell, a `## Failures and notes`
+# heading) each cost a round a phantom FAIL row.
+# shellcheck source=../../src/_shared/fail_rows.sh
+source "${SCRIPT_DIR}/../../src/_shared/fail_rows.sh"
+
 BRANCH="main"
 BRANCH_GIVEN=0
 RUN_CC=1
@@ -144,19 +150,8 @@ if (( RUN_OC )); then oc_report="$(_report_for "${LOG_DIR}/oc.log")" || oc_repor
 # FAIL rows: the status cell of a summary-table row, or a top-level finding
 # heading. Prose that merely mentions FAIL is not a finding (audit.md: a row a
 # log contradicts is deleted, not downgraded), and a cell that answers a
-# question ("Yes — no FAILs.") is not a status.
-_fail_rows() {
-  awk -F'|' '
-    /^[[:space:]]*\|/ && NF >= 3 {
-      status = toupper($3)
-      gsub(/[[:space:]]/, "", status)
-      # FAILED / FAILURE / FAIL-1 all count; "no FAILs" answers a question.
-      if (status ~ /(^|[^A-Z])FAIL/ && status !~ /(^|[^A-Z])(NO|0)FAIL/) print NR": "$0
-    }
-    /^#{1,6}[[:space:]]/ && toupper($0) ~ /FAIL/ { print NR": "$0 }
-    /^\*\*FAIL/ { print NR": "$0 }
-  ' "$1" 2>/dev/null
-}
+# question ("Yes — no FAILs.") is not a status. The predicate itself lives in
+# src/_shared/fail_rows.sh, where src/_shared/tests pins both shapes it ignores.
 
 echo
 echo "━━━ audit summary ━━━"
