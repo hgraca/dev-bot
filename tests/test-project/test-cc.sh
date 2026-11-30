@@ -170,6 +170,11 @@ if [[ -n "${LOCAL_SRC}" ]]; then
   LOCAL_SRC="$(cd "${LOCAL_SRC}" && pwd)"
   LOCAL_SRC_ARGS=(-v "${LOCAL_SRC}:/opt/devbot-src:ro" -e "DEV_BOT_TEST_LOCAL_SRC=/opt/devbot-src")
   _audit_sha="$(git -C "${LOCAL_SRC}" rev-parse HEAD 2>/dev/null || true)"
+  # The container installs a copy of the WORKING TREE, so an uncommitted change
+  # is audited; say so rather than attributing it to a commit that lacks it.
+  if [[ -n "${_audit_sha}" ]] && [[ -n "$(git -C "${LOCAL_SRC}" status --porcelain 2>/dev/null)" ]]; then
+    _audit_sha="${_audit_sha}-dirty"
+  fi
   [[ -n "${_audit_sha}" ]] && AUDIT_SHA_ARGS=(-e "DEVBOT_AUDIT_SOURCE_SHA=${_audit_sha}")
 fi
 
