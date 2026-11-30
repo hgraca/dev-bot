@@ -71,6 +71,8 @@ For every added or modified test method:
 - Fixture files (`*.csv`, `*.json`, `*.xml`, snapshot files) updated in changeset but no longer loaded by any test are dead fixtures — flag as WARNING and require deletion or re-use.
 - Verify test classes do NOT import traits/mixins already provided by the base test class. Redundant traits can cause subtle behavior changes.
 - When a test pins documented behaviour by matching prose (a `grep` over a skill or doc file), require the property in **one** matcher: two independent greps each pass while the sentence between them is gone, so the promise in the test name — order, gating, adjacency — silently stops being asserted. WARNING.
+- When a **set** of items is documented in two artefacts that must agree — a skill and a tool's output, a table and the file generated from it — require **one** list asserted against both. A test asserting a representative sample of the items passes while the two artefacts diverge on the rest, and the divergence is what a reader acts on: name the check for the agreement, not for an example of it. WARNING.
+- **A test that pins prose must assert its clauses, not its vocabulary.** Enumerate what the pinned passage _requires_ — a threshold, a path, a single retry, one verdict per case, every named variant — and require one assertion per clause. A test naming every tool the passage mentions, while asserting the condition attached to none of them, stays green as those conditions are deleted, and it reads as coverage. Scope the assertions to the passage itself — extract it, assert the extraction is non-empty, and assert where it stops — so a rule moved elsewhere in the file cannot satisfy them; a whole-file matcher accepts the deletion of the block it was named for. WARNING; BLOCKER when the test is the only guard on the behaviour.
 - **Prove the new check can fail** — break the input it guards deliberately (delete the block, reword one bullet, remove the anchor) and confirm the test reports it. A test whose failing case has never been exercised is a claim, not a check. Three shapes pass while asserting nothing, and all three look correct when read: a scan whose path or glob resolves wrong, so its loop runs zero times; a matcher loose enough to accept a different input (a heading found anywhere above, rather than the one adjacent to what it labels); and a comparison that relates only the copies to each other, which a synchronized rewrite in all of them satisfies. Require a mutation check for each new guard, and a scan that asserts what it scanned — an **exact** count, never a floor, because a floor also passes when the reader starts and then dies part-way. WARNING; BLOCKER when the test is the only evidence for a behaviour change.
 
 ### 7. Decorator & Wrapper Integrity
@@ -261,6 +263,30 @@ When text assigns a behaviour to another document — "the loop owns the push", 
 - The failure is silent when the unowned action is one of a sequence — the push, the re-request, the gate — because the procedure still reads as complete.
 - WARNING; BLOCKER when the procedure cannot work at all without the unowned action.
 
+### 30. Every Rendering of a Command Carries the Same Facts
+
+When a change adds information to what a command reports — a warning, a consequence, a count, a reason:
+
+- Read the branches that produce the command's other renderings: a machine-readable mode (`--json`), a quiet mode, a digest, a summary line. A fact added to the prose output alone is invisible to every caller that parses another one, and nothing fails: both paths still succeed.
+- Require each rendering to carry the fact, or the text to say why that mode is deliberately excluded. The machine-readable mode is the one automation acts on — a consequence printed only to a human is a consequence no automated caller can weigh.
+- The mirror case counts too: a field added to the machine rendering with no human counterpart leaves the operator unable to see what the caller now depends on.
+- A fact that changes a decision must also reach whatever summary the caller consults instead of the output — a verdict line, an exit code, a digest — because that is what the next step reads.
+- WARNING; BLOCKER when the omitted rendering is the one an automated or destructive path acts on.
+
+### 31. A Shared Mutable Artefact Has One Writer at a Time
+
+When a change introduces, or relies on, state written by more than one process — a shared config or ignore file, a cache, a lock, a ledger, a counter — the reads and writes interleave, and a single-run test exercises none of them:
+
+- Name the artefact, every writer, and whether each write is a **whole-file rewrite** from a snapshot. A rewrite from a snapshot loses the other writer's entry whenever the windows overlap; a read-modify-write that merges is only safe if the read and the write happen under the same exclusion.
+- Treat "documented as a known lost update" as **not a resolution** when serialisation is expressible: documenting a race hands the loss to the operator, and the document goes stale the moment someone fixes the code without revisiting it. A lost update that leaves state the tool cannot recover — a file that blocks a later cleanup, a record no path repairs — is BLOCKER.
+- Judge the lock protocol on its own failure paths, not on its happy path. A lock that **writes unlocked when acquisition times out** is not a lock: the fallback re-admits the race it exists to prevent, so require a wait, a bounded failure, or a reclaim — never a silent bypass.
+- Require acquisition and ownership to be **one atomic step**, with the owner recorded by the same operation. A guard that creates the lock and then stamps it leaves a window where a holder is indistinguishable from a crash, and every rule downstream — reclaim, wait, fail — has to guess.
+- Require a reclaim rule that **cannot evict a live holder**: the staleness source is a timestamp written _after_ acquisition (never computed before a long wait), the takeover window is sized against the real critical section, and an unreadable owner record resolves to one named outcome rather than silence.
+- Check that the wait is bounded and that the bounded outcome is stated — and that the bound is short enough not to wedge an ordinary run, long enough not to fire on a slow machine.
+- Confirm the documentation describes the protocol that shipped: text claiming a run "can lose an entry" after serialisation, or naming a recovery the code no longer needs, misleads the operator into a repair that does nothing.
+- Require two tests, not zero: one that pins the reclaim path and one showing a live holder is waited for. A concurrency test cannot force the race, so check that it at least pins the decision each path makes.
+- WARNING; BLOCKER when the lost update is silent, permanent, or blocks a documented recovery path.
+
 ## Recurring issue types
 
 Check the changeset against these issue types distilled from past reviews. Report a finding when one applies, even if the code "works" in the happy path. Each type names the check and the expected property.
@@ -377,6 +403,7 @@ Issue types that apply regardless of technology stack.
 
 - Verify the operation uses the resolved physical target, not the path the caller named. `check-ignore`, copy and `git add` must all see the same target-relative path; a symlink checked in one repository and staged in another either fails as ignored or lands in the wrong tree.
 - Ask which repository owns the resolved path and which repository the command runs against, and test the path through the link. Resolving late — after the check but before the copy — is the same defect.
+- Decide **how much** of the path to resolve. When the path names a place to look (a directory the change reads or writes inside), resolve it whole. When it names the object itself, resolve the directory chain and keep the basename: a tracked symlink is an entry in its own right, and the listing that the code compares against reports the link's path, not its target. Resolving the final component turns `link -> target` into `target`, so the computed name no longer equals the one every listing returns and the match silently misses.
 - WARNING; BLOCKER when the miss silently drops the item or commits it to the wrong repository.
 
 31. **A gate reads the declaration, not the subset that currently exists** — when the change decides "is everything required here?" by querying for the items themselves (a required-check list, a replica set, a set of migrations, an expected set of files):
@@ -461,10 +488,12 @@ Issue types that apply regardless of technology stack.
     - Read the value the operation will actually use. A push writes to a remote's **push** URL, not its fetch URL, and a symlinked path acts on its target: a guard that inspects the convenient one of the pair approves the wrong destination.
     - Compare every component that distinguishes the two. Owner and name are not an identity when the host may differ, and a path is not a target until it is resolved — an equality that drops a component admits a lookalike.
     - Refuse configurations the comparison cannot represent as one value (several push destinations, several roots) instead of silently validating one of them.
+    - Ask the tool to resolve the target, and refuse when it will not. A spelled value is not the one the tool uses: a push applies `pushInsteadOf`/`insteadOf` to a URL argument and `pushurl` to a named remote, those rules differ by argument kind and do not chain, and the query that reports a resolved URL answers only part of them — so establish the destination by resolution, and refuse a target whose effective value cannot be read back rather than validating the spelling.
     - WARNING; BLOCKER when the approved destination receives an irreversible write.
 
-39. **A credential is graded by every surface it travels** — when the change moves a secret to a process, a file or an output:
+39. **A credential is graded by every surface it travels** — when the change moves a secret to a process, a file or an output, or echoes a caller-supplied value that can carry one:
 
+    - Treat a **new output** as a trigger in its own right, not only a moved secret. A line that interpolates a caller-supplied value — a URL, an endpoint, a header, a connection string — is graded even when that value is usually harmless: userinfo and query parameters carry tokens, and the new line echoes them on the success path, where nobody is looking for a leak. A pre-existing leak elsewhere in the file is not a reason to pass the new one.
     - Name each surface it reaches and grade that surface, not the intent: the process's **argv** (world-readable through `ps`), the child's **environment**, an on-disk **file** — its mode _and_ the mode of the directory holding it — the log and error paths, and any inspection or debug command the change adds (`--print-config`, `--dry-run`).
     - A fix that moves a value from the environment onto the command line has changed the surface, not removed it. The same holds for resolving a reference into a file: the file becomes the credential, so its permissions are now load-bearing.
     - An exposure noted as "acceptable if deliberate, worth one line in the docs" is not a grade. Grade by surface and reachability: argv, and a file another user can read, are findings.
@@ -566,7 +595,227 @@ Issue types that apply regardless of technology stack.
     - Separate the stores that answer "does this exist?" and ask which one decides. Git's index and `HEAD` disagree for a staged new file — the index has it, `HEAD` does not — so a test written against the index (`git ls-files`) takes the branch that assumes version control holds the path, and the restore it calls fails or does nothing. Ask `git cat-file -e "HEAD:$path"` for presence in history and the index only for what is staged; the same split appears in package manifests versus installed trees, and in a registry entry versus the artifact on disk.
     - Removing the artifact is not removing the record. A file deleted from the worktree leaves its index entry behind, so `git status` reports a deletion waiting to be committed — the same residue in a new shape. Clear every store the artefact occupies as part of the removal, and make that idempotent (`|| true`) for the paths that were never registered.
     - Do not decide what to undo from the current state when the goal is a pre-change state. Current dirt may predate the change, and reverting it destroys work the change never touched; only state the code itself created can be reverted safely, and any other path is reported.
-    - WARNING; BLOCKER when the wrong store makes the code act destructively — a delete taken for a restore, or a restore taken for a delete.
+    - **A name derived from a lossy key is not an owner.** When the identifier a delete or an adopt step is keyed on is built by normalising or truncating user input, several inputs collapse onto one identifier, so the lookup can land on something another actor created. Require an ownership marker written when the object was created, read it before any destructive step, and refuse a mismatch; a lookup that finds nothing is the same problem one step later, so distinguish "absent" from "could not be read" and never proceed on the second.
+    - WARNING; BLOCKER when the wrong store makes the code act destructively — a delete taken for a restore, a restore taken for a delete, or one actor's object taken for another's.
+
+54. **A change-detection gate reads the inputs the action consumes** — when a change decides whether to rebuild, re-apply or re-publish by comparing recorded state against a revision:
+
+    - Compare the thing the action actually reads. A build that runs from the working tree while the gate diffs `HEAD`, or a publish that copies the checkout while the gate compares commits, is satisfied by uncommitted edits — and then records the clean revision over an artifact that contains them, so every later run trusts it.
+    - Refuse what the gate cannot see: reject a dirty input under the paths the action consumes rather than proceeding, and prove the refusal with a test.
+    - WARNING; BLOCKER when the action ships or deploys what the gate has just declared unchanged.
+
+55. **A value that reaches a shell is data, never syntax** — when a change passes a value (a branch, a tag, a path, user input) into a shell command line, a Makefile recipe or a generated script:
+
+    - Pass it out of band — an environment variable, an argv list — or quote it for the shell that parses it. Substitution into a recipe is not quoting: one apostrophe closes the string, and a `$(…)` in the value runs.
+    - An argument that also names an existing command or target is a second trap: a positional value accepted beside a real target keeps that target's own prerequisites, so the command runs the target **and** the argument. Check the value against the command's names and refuse, naming the alternative spelling.
+    - Validate the value against the grammar it must satisfy — a ref format, a path segment, an identifier — and reject rather than sanitise.
+    - WARNING; BLOCKER when the value is attacker-influenced or the command is destructive.
+
+56. **Asynchronous state is judged by its settled, authoritative value** — when a change polls or waits on state produced by another party (a server session, a job, a deployed build):
+
+    - Apply the answer every time it is read, in both directions. A loop that only applies "now absent" keeps the previous state on screen when the answer flips back, and reports completion that did not happen.
+    - Key cleanup to the thing being cleaned, not to unrelated state: closing a spawned window once "the session is gone" leaves it open when a session reappears, and closing it before its work lands aborts the work.
+    - Place an assertion that something did not change **after** the operation settles, and assert the whole observable surface it could touch — every control, not only the one the test happened to name. Read at the moment the operation starts, it passes whether or not the operation later moves what it claims to hold.
+    - WARNING; BLOCKER when the polled state or the "unchanged" assertion is the only evidence for the behaviour.
+
+57. **A tolerance is scoped to the case that needs it** — when the change adds an exception, comparison tolerance or ignore rule to a shared helper (a field dropped before comparing, a value normalised away, a key exempted from a check):
+
+    - Name the writer that creates the tolerated value and the condition under which it appears, then verify the tolerance fires only there. A tolerance keyed on "the value looks familiar" rather than "this writer produced it" accepts that value from every caller and every shape the helper serves.
+    - Enumerate the helper's callers and the shapes it accepts, and ask of each whether the tolerated value can legitimately appear there. A tolerance wider than its producer compares a divergent record equal, so the helper reports it current — silently, and for good.
+    - Prefer the narrowest predicate that still covers the producer: the format, record type or option that writes the value. Widen it only with a stated reason, in the code and in the test.
+    - WARNING; BLOCKER when the widened tolerance masks the divergence the helper exists to detect.
+
+58. **A request-supplied identifier authorises, not merely scopes** — when a handler looks a row up by an id the requester supplied (query string, body, path segment):
+
+- Verify the lookup is constrained to what the caller is entitled to, not merely to the tenant, account or project the request already sits in. "It resolves inside this tenant" answers _whose_ data it is, not _whether this caller may have it_ — a built-in scope is not an authorisation check.
+- Check what happens on a miss: a refusal, or a silent substitution of a different row the caller _is_ entitled to? Substituting serves an object the caller never asked for and hides the denial; it also breaks any caller that bound a choice to one id (a page renders generation A while the follow-up request serves B).
+- Test the accessor with an id that exists and is not the caller's to see.
+- WARNING; BLOCKER when the id reaches stored files, another user's data, or an action.
+
+32. **A second write path reproduces the first path's side effects** — when a mutation is added beside an established one (a switch that patches directly next to a form that submits, a bulk action beside a single-row action):
+
+- Enumerate what the established path does after a successful write — success callbacks, cache or derived-state invalidation, dependent-view refresh, audit trail, notifications — and verify the new path does the same, or states why not.
+- Check the user-visible consequence, not the code shape: a view that keeps showing pre-write state until a manual reload is the symptom, and it is worst when it now shows the opposite of what was saved.
+- WARNING; BLOCKER when the stale view contradicts the write.
+
+33. **Every render site of a switched value honours the switch** — when a setting turns a value on or off:
+
+- Locate every place the value is printed, not only the one the change touched: the same fact is commonly repeated on a second surface, in a summary line, or inside a generated link's query parameters.
+- Verify each site reads the same flag. A guard applied to one of three render sites is a half-applied switch, and the leak is usually the one nobody looked at.
+- Decide explicitly which sites the flag governs and which belong to the data itself rather than the display (an event's location inside a calendar link is the event's, not the page's), and record that decision where the guard is written.
+- WARNING; BLOCKER when a value the switch was meant to silence still appears.
+
+34. **Generated controls carry distinct accessible names** — when a list of controls is rendered from data (switches, buttons, links, per-row actions):
+
+- Verify each control's accessible name includes its row's subject. A repeated label — "Shown", "Edit", "Remove" — renders a list that reads identically to a screen reader, and one a test cannot tell apart either.
+- Check that a test asserts the name, not merely the control's presence.
+- WARNING.
+
+58. **An obligation stated in one place is discharged where it is performed** — when the change adds or rewrites a document that assigns duties in one place and carries them out in another: a step-answer table, a requirements index, a checklist pointing at later sections, a policy summary above the procedure.
+
+- For every row, clause or pointer that says a thing must happen at a named place — "name it at hand-over", "the report lists it", "see step 7" — open that place and confirm it does it. A summary promising a disclosure the detailed step never instructs is the commonest shape: each half reads correctly alone, and the reader who acts follows the detail.
+- Check the inverse too: a rule stated only in the detail is invisible to a reader working from the summary, and the summary is usually all a surface-level read covers.
+- Confirm the two agree on terms as well as substance: the summary says "always" while the detail says "when available", or each names a different field of the same record.
+- Ask what a reader who follows only the summary produces against one who follows only the detail — the answer must be the same artifact.
+- #5 checks a document against the code; this checks a document against itself, one level inward.
+- WARNING; BLOCKER when the undischarged obligation is a safety, disclosure or gate step.
+
+59. **A served artefact has one writer, and it is not the tier that runs untrusted code** — when a change introduces or moves a path that is built or served:
+
+    - Name the writer of the served artefact and prove nothing else can write it. A build that can write its own "already built" marker or the served tree can vouch for a commit it did not build, and can serve whatever it likes.
+    - Keep the untrusted tier's reach minimal: the clone, the marker, the served tree and every credential should be outside its mount and its environment, and it should be handed an exported tree rather than a repository.
+    - Prefer a controller-owned publish (stage beside the target, rename over it) to in-place mutation, so a failed or killed build leaves the last good artefact serving.
+    - WARNING; BLOCKER when the tier that runs untrusted code can write what is served.
+
+60. **Moving what is served ships with a migration for what already exists** — when the served path or artefact layout changes:
+
+    - Ask what an installation built by the previous version serves after the deploy. It holds the old artefacts, not the new one, and a skip condition that compares only a revision marker will never rebuild it — every existing tenant answers nothing while a fresh environment is green.
+    - Require the migration explicitly (promote what is already built, or force one rebuild) and test it against a pre-change layout, never only from scratch.
+    - WARNING; BLOCKER when the deploy leaves existing installations serving nothing.
+
+61. **A rule that names destinations names the address the client really dials** — when a change adds an allow/deny rule that enumerates destinations (network policy, firewall, proxy allowlist, CSP, CORS):
+
+    - Check the transport's rewriting: a service address becomes a node address and port before the packet leaves the process, so a rule naming only the service address refuses the call it was written for.
+    - Prefer the narrowest selector the platform offers (pods by label) to a whole namespace, and ask what else lives in that namespace — "everything in the system namespace" includes every credential-bearing component.
+    - Verify against the running system, because a wrong rule usually fails silently or reports the pre-rewrite address and reads as "the service is down".
+    - WARNING; BLOCKER when the rule is what fences a credential-bearing process.
+
+62. **A token must carry what the provider's version requires, not only the role** — when a change authenticates to an external API with client credentials or a service account:
+
+    - Check the provider version's acceptance rule: an audience and a dedicated client scope are commonly required on top of the role, and a hand-made audience claim may not satisfy it.
+    - Treat a `401` as "this token is not acceptable here", not "the role is missing", until the token's own claims (`scope`, `aud`, `resource_access`) have been read.
+    - Anything that caches such a token must drop it and retry once on `401`, or a scope change under it looks permanent.
+    - WARNING; BLOCKER when the credential grants a privileged operation.
+
+63. **A periodic task changes nothing it did not need to change** — when a change adds or edits something that runs on a schedule (CronJob, timer, cron entry, watch loop):
+
+    - Require idempotence: a second run reports nothing to do and rewrites no secret, mints no credential and restarts no workload.
+    - Beware a probe that behaves differently where the task runs — a private CA, a DNS name that only resolves outside a pod: a liveness check that fails there turns reuse into "mint afresh on every run".
+    - Verify by running it twice and comparing the resulting state, never the exit code alone: a one-minute schedule hides the churn behind a workload that is always restarting.
+    - WARNING; BLOCKER when the task restarts a workload on every run.
+
+64. **A mirror step makes the destination equal the source, never merely newer** — when a change copies a tree into another location (a publish or staging step, an artifact export, a deploy bundle assembled by copying):
+
+    - Check the copy is a **sync**, not an addition: a recursive copy that overwrites without deleting leaves every file the source no longer has, so content removed in the change keeps being served from the destination. The destination must be a function of the source alone, minus what is deliberately excluded.
+    - Verify each exclusion is still intended and still protected: an exclude that keeps local state (a directory another party writes) is the one thing allowed to survive, and it must be excluded from the delete as well as from the copy — an exclude honoured only by the copy deletes the very state it protects.
+    - Ask what a **re-run** produces after a deletion in the source, not only what a first run produces into an empty destination. That second run is the ordinary case for a cache or a checkout the step reuses.
+    - WARNING; BLOCKER when the stale artifact is what the artifact's consumers serve.
+
+65. **A write to another system is confirmed, and an error answer is a failure** — when a change writes to an external system and then reports success (an HTTP call, a CLI mutation, a config push):
+
+    - Verify the client treats a non-2xx answer as a failure: HTTP clients commonly exit 0 on a 4xx/5xx unless told otherwise (`curl` without `-f`, a request helper that ignores the status), so a rejected write is reported as applied and the caller proceeds on state that never changed.
+    - Confirm the write landed rather than assuming it: read the object back and assert the property the write was for. This also covers the write that raced another writer of the same record — the periodic reconciler, a second operator — which the remote accepts and then overwrites; retry from a fresh read, and fail once retries are exhausted instead of reporting an update that is gone.
+    - When the record is shared, read **all** the parts the step meant to change, not only the first: a write that sets a primary field and an auxiliary one can lose the auxiliary half and still pass a check aimed at the primary.
+    - WARNING; BLOCKER when the reported success is the only evidence the write happened.
+
+66. **A behaviour gate is defined for every process that reads it** — when a change introduces a setting that switches a component's behaviour (a mode, a ref, a tenant, a read-only flag):
+
+    - Enumerate every workload, process and entry point that reads the setting, and verify each one is given it. A setting added to the controller's environment but not to the server's is read as "unset" by the server, which then takes the default branch — the gate exists, the code tests it, and nothing it guards is in force.
+    - Check the default is the safe side, because the unset case is the one that ships: an absent value must fall back to the old, restricted behaviour, never to the mode the flag was added to leave.
+    - Verify the setting survives the path that renders or overrides the deployment (a template, an overlay, a per-environment rewrite) for the workloads it was added to, not only for the one it was tested against.
+    - WARNING; BLOCKER when the flag is what keeps a preview, a sandbox or a tenant from writing shared state.
+
+67. **A successful read is validated before its absence is concluded** — when a change reads remote or stored state and treats "absent" as a legitimate answer:
+
+    - Count **three** outcomes, not two: the call failed, the call succeeded with the shape the code expects, and the call succeeded with something else. Folding the third into "absent" is how a guard disappears — a permissions or protection read that returns an unexpected object is reported as "nothing set", and the caller then writes state that drops what it could not read.
+    - Give each absence answer its own evidence. A status that means "not found" is absence; a successful response is absence only when its own body says so — an empty collection, or a documented marker — never merely because the expected field is missing from it.
+    - Validate the body's type before a filter consumes it, and validate what the serialisation wrapped: a flag that concatenates pages turns an error object into a one-item list that passes a bare array check and then fails, or yields nothing, inside the shaping step.
+    - WARNING; BLOCKER when the absence decides a write — a record created, a guard removed, a migration skipped — rather than only what is displayed.
+
+68. **A client is checked against the service's real wire format, and a tool against its runner's contract** — when the change adds code that talks to another process, service, or tool runner:
+
+    - Read what the counterpart actually sends, not what a stub returns. A client that parses a bare JSON body works against a fixture that answers JSON and fails against a real streamable-HTTP server that frames every response as `text/event-stream` — the stub proves the mapping, never the protocol. Name the transport in the check: framing, session or correlation ids, compression, pagination.
+    - Distinguish "the peer answered with an error" from "the peer answered something unparseable", and surface both. Decoding an unparseable body into an empty success reports a transport break as a clean result.
+    - Match the exit-code contract of whatever executes the code. A runner that treats any non-zero exit as a failure turns a structured refusal into an error the caller cannot read, so a tool whose answer includes a refusal must signal it in the payload and exit successfully; reserve non-zero for genuine failure.
+    - When the peer rejects a value, reject it at the boundary. A lookup table with a default converts a misspelled option into the default silently, which is indistinguishable from the caller's intent — validate against the documented set first, once, where every branch sees it.
+    - WARNING; BLOCKER when a real deployment cannot reach the code path the tests exercise.
+
+69. **One input parsed twice is parsed identically** — when a change makes two components derive their values from the same input (a display name split into profile fields, a header re-parsed downstream, a value re-split by a shell step):
+
+    - Compare the two parsers by rule, not by happy-path output: the whitespace class each splits on, empty and repeated separators, casing, and what each does past the first line. A `\s+` split and a `${value%% *}` disagree on a tab; a `read` consumes a single line and silently drops the rest.
+    - Pin the two together with a test on the input shapes the outermost one can carry — a newline, a repeated separator, a leading space — not the value the generator emits.
+    - WARNING; BLOCKER when the divergence changes a persisted or user-visible value.
+
+70. **A claim of ownership covers exactly what the code wrote** — when a change decides which entries in a shared file belong to it, so it may delete them later (generated config keys, plugin or hook declarations, provisioned records, injected lines in a file the user also edits):
+
+    - Name the writer set. Every path that inserts must record the insertion at the moment it succeeds, and a path whose insert is skipped must record nothing: a helper that exits 0 for "already present" makes a bare exit-status branch claim an entry it never wrote, and the next cleanup then deletes the user's own entry of that name.
+    - Never re-derive ownership from the current source of truth. Comparing the entry against the declaration that produced it orphans it as soon as a release changes that declaration — a renamed command, a new URL — leaving the stale entry in place and blaming the user for it. Treating the name as the code's namespace is the same mistake from the other side: a user can reuse any name.
+    - Bound the claim to what the code can actually write. A name present on a second surface the code never writes to (another config file, another table) is the user's entry, whatever it is called; a sweep that deletes from every surface carrying the name deletes state the code did not create.
+    - Give the record a lifecycle, not just an append. Drop the claim when its artefact is confirmed gone — a claim that outlives its entry deletes a later user entry of the same name — and fail the operation when the record cannot be rewritten, rather than reporting success with the claim still standing.
+    - Bootstrap honestly. A run with no record proves nothing, so it must leave every pre-existing entry untouched and say so. Residue the user can remove is recoverable; a silent deletion is not.
+    - WARNING; BLOCKER when the deletion removes state the code did not write, or removes it while printing success.
+
+71. **A sweep by name is anchored, and a list of "our old names" is still only a name** — when a change deletes or migrates entries by matching a name:
+
+    - Test the whole name or an anchored prefix. A fixed-string or substring search also matches mid-name, so a sweep for `db-` takes `mydb-extra` with it; anchoring with a caret under a literal match does not anchor, it looks for a literal caret.
+    - A hardcoded list of names the code once wrote is evidence of history, not of ownership. Whatever rule governs the live entries must govern the retired ones too — otherwise the cleanup reintroduces precisely the deletion that rule exists to prevent, on entries it can no longer attribute.
+    - Check the enumeration source as well as the match: a sweep that lists its candidates from the file it edits can never find a claimed entry that is already gone, so its claim is permanent. Enumeration must cover the record as well as the current state.
+    - WARNING; BLOCKER when a key outside the intended family would be deleted, or an unattributable entry is deleted on the strength of its name.
+
+72. **A rule extracted into one place leaves no inline copy behind** — when the change introduces a shared helper to replace logic that was inlined, the new helper is evidence of intent, not of completion:
+
+    - Enumerate by the **expression the helper replaced**, not by the files the diff touched: search the tree for the predicate, comparison or arithmetic the helper now owns. The copy left behind is exactly the one the author did not have open, so a diff-shaped reading never finds it.
+    - Check the copies that survive agree with the helper. Two sites holding the same rule with different bounds, a different default, or a different treatment of a malformed input are a defect the extraction was meant to end — and the new helper's own tests will not see them.
+    - Pin it where it can regress: when the rule has a single owner, a test asserting the other sites ask it is what stops the next inline copy appearing.
+    - WARNING; BLOCKER when the surviving copy disagrees with the helper, or when the helper is what a security or correctness decision depends on.
+
+73. **State filled from a session is cleared when the session ends, and an answer in flight cannot repaint it** — when a change adds or extends a view, panel or cache populated from an authenticated session:
+
+    - Name what **clears** it: signing out, expiry, or a different person signing in. A view that is only ever written leaves the previous person's data on screen for the next one, which is a disclosure rather than a stale render.
+    - Ask what an **in-flight request** does after that boundary. Clearing the view is not enough when a request issued before the sign-out can still resolve afterwards and write the old data back; order the answers with a generation or sequence token, and drop the ones older than the newest ask.
+    - Read the guard as the reader will: a component that hides its content on a flag while its rendered values stay in the document is not cleared, and a server that keeps its own copy of the changed field keeps answering with the old value however the client paints it.
+    - WARNING; BLOCKER when the leftover state is another person's data, or the value the page confirms to the user contradicts what was just saved.
+
+74. **A gate on "where this goes" validates the resolved destination, not the name it was handed** — when code refuses an operation based on its target (a remote, a branch, a host, an endpoint, a bucket):
+
+    - Enumerate the layers that can rewrite the target between the name and the operation: an override of the same setting under another key, a rewrite rule on the value, a mirror or fan-out to several destinations, an alias, an environment-scoped default. Validate what the operation actually reaches; a check that passes on the name proves nothing when the name resolves elsewhere.
+    - Treat an unresolvable target as a refusal, never as a default: no answer, more than one destination, or a destination outside the expected class is "undetermined", and an undetermined target is not a safe one. Falling back to a cached or local copy of the fact turns the gate into a formality.
+    - Ask whether the fact being read is a **snapshot** of something the source can be asked directly — a locally cached default branch, HEAD, tag, or version. A cache is written once and not refreshed by ordinary traffic, so a rename upstream leaves it answering the old value forever; require the live read, and require the code to fail closed when the live read is unavailable.
+    - WARNING; BLOCKER when the operation is destructive or irreversible and the gate can be satisfied by a target it never touches.
+
+75. **A wrapper allow-list is a sample, not a boundary** — when a scan, guard or sanitiser enumerates the commands that can carry or re-execute another command:
+
+    - Treat every such list as incomplete by construction. Check it against the shell's own builtins that re-execute their arguments (`command`, `builtin`, `exec`, `eval`) and the wrappers the platform adds (`env`, `xargs`, `sudo`, `su`, `timeout`, `nohup`, container and remote clients) — a builtin missing from the list is the cheapest bypass there is, because it needs no argument mangling at all.
+    - Prefer the grammar over the enumeration: the command position is reached by skipping leading assignments and option/value pairs, so derive it rather than matching names, and say what the scan does with a token it does not recognise.
+    - Read the claims written around the list. "Blocks every form", "the only route", "cannot be bypassed" are claims about a boundary the list does not provide; scope them to the forms the scan recognises and let the enforcement rest on something that is not an enumeration.
+    - Check the false-positive direction too: a value belonging to an option is not the option itself, so `-o +refspec` must not be read as a forced refspec, and a path argument must not be read as a flag.
+    - WARNING; BLOCKER when a security control's guarantee rests on the list, or when a miss lets a prohibited operation through unchanged.
+
+76. **An edit to a file changes nothing outside the region it targets** — when the change rewrites a file somebody else also owns (a shell init file, a generated config, a lockfile, a file with user content), it removes or renders one marked region:
+
+    - Establish the property as **bytes**: everything outside the region comes back identical, and the tests assert it by comparing the whole file, not by searching for expected substrings. A rewrite that reads correct line by line still differs byte for byte.
+    - Check the ends the middle tests never reach: a last line with **no trailing newline**, blank lines immediately before or after the region, and repeated trailing blank lines. Streaming tools that print records terminate each one — a `print`-per-line pass silently adds the newline the file never had, and a pass that buffers blank lines to preserve interior spacing drops the ones at EOF.
+    - Check the no-op path as well as the edit: a file that carries none of the region's markers must come back byte-identical and unwritten, because that is the case every user without the feature hits.
+    - Require a test per edge: no-final-newline, trailing blanks, and a file with no region at all. A single round-trip test against a fixture the code itself wrote proves only self-consistency.
+    - WARNING; BLOCKER when the file is the user's own configuration and the edit runs unattended, because nothing else will notice the damage.
+
+77. **Widening which inputs a step runs over is a behaviour change, not a selection change** — when the change makes a step run for a different, larger or broader set (one project instead of many, every target instead of the selected one, all tenants, an unset filter):
+
+    - Ask what the step **writes**, not only whether it runs. Read the script or handler it invokes for its side effects on the received argument: priming an index, recording a verification, writing a state file. A loop that now visits more callers multiplies every write it performs, including into the ones that had opted out.
+    - Separate the shared from the scoped resource before widening: a machine-level artifact (a container, a volume, a daemon) can be selected by the broadest set, while anything that lands in a caller's own tree has to keep the caller's own set. One change that moves both is the finding.
+    - Check that every input still gets what it needs from someone: if the narrowed set skips preparation a widened set used to guarantee, name the other path that now provides it — a later run, a probe, a reconciliation loop — or the gap is real.
+    - Require a test for each direction: an entity only the widened set includes, and one the scoping still excludes on purpose.
+    - WARNING; BLOCKER when the step writes into a caller that excluded itself, or when the widened selection starts a service nothing prepares.
+
+78. **An operation on a shared collection touches only entries the caller created** — when a change reads a store several actors write (a git index, a queue, a shared cache, a collaborative document) and then acts on what it finds there:
+
+    - Ask who created the entry, not whether it relates to the caller's arguments. An entry matched only because the caller named the other half of it belongs to whoever put it there, and completing it — deleting the source side of a rename, cancelling a paired job, closing a linked record — removes another actor's work from under them. This is decided **inside one operation**, which is what makes it a different question from the ownership record a later cleanup keeps (check 70).
+    - When the store cannot tell the two apart, make the completion opt-in: a flag the caller sets, or the entry named explicitly. A default that guesses produces a commit or a mutation that looks correct and carries someone else's change.
+    - Keep the conservative behaviour in the default path and say what the widened one does in the same description. A tool that advertises "nothing else can ride along" and then rides along on a matching name is the finding, not a documentation nit.
+    - Require a test for the foreign case: another actor's entry present, the caller's operation naming the related item, that entry still untouched afterwards — and a second test that the opt-in path does complete the caller's own.
+    - WARNING; BLOCKER when the completion publishes or destroys another actor's pending, staged or uncommitted work.
+
+79. **A narrowed contract is checked against every caller it already had** — when the change restricts what may pass (an allowlist, a permission, a route table, a matcher, a policy):
+
+    - Enumerate every caller the system already serves before calling it done: other routes, background jobs, scripts, and **the test suites**, which are callers too. An end-to-end probe that exercises the narrowed path is exactly the caller a hand-written table forgets.
+    - Distinguish the operations the table admits from the operations the flow performs. A batch endpoint and a per-item endpoint are different contracts, and admitting one does not admit the other; the same holds for read versus write on a single resource.
+    - Keep the narrowing where it belongs: refuse what the flow demonstrably does not use, but never widen the whole table to whatever makes the failing case pass. The property is "every existing caller still passes, and nothing else does".
+
+80. **A discriminator applied to one derivation is applied to every derivation of the same set** — when the change excludes something from a collection (a `select`, a `WHERE`, a filter in a loop):
+
+    - Find every other place the same collection is derived: a second query, a cached copy, an earlier or later stage of the same script. Excluding it once leaves the others serving it, and the excluded thing reappears downstream of the fix.
+    - Match on the **structure** of the thing excluded, not on its name. A machine or synthetic account routinely satisfies a pattern written for people; only a field that says what the entry _is_ identifies it. A name-based predicate is a guess that passes review.
+    - Assert the exclusion where the set is **consumed**, not only where it is first built: that is the site that would still see the excluded entry.
 
 ### Technology-specific
 
@@ -723,7 +972,7 @@ Save to `<issue-folder>/REVIEW-YYYY-MM-DD-NNN.md`.
 > - **Working-Directory Scope** — Every call scoped to the resolved target, not to the process cwd?
 > - **Procedure Described as Enforcement** — Is a document's instruction kept distinct from a platform guarantee?
 > - **Second-Order Damage While Fixing** — Would each applied fix survive re-reading against its own finding?
-> - **Recurring Issue Types (Generic)** — TOCTOU/concurrent modification? Config-like entity invariants? Migration `down()` restores exact schema? API contract round-trip? Docs match implementation (incl. docblocks)? Docs/runbooks issue only scoped, reversible commands? Architecture/design smells? Atomic commit structure? Configuration & rollout? Per-request performance? Deployment/queue rollout compatibility? Concurrent-race recovery guards the actual failing operation (`new()` vs `save()`)? Bootstrap path for newly-gated admin capabilities? Cached build artifacts renamed or invalidated when their inputs change? Request parameters validated rather than coerced? Blanket filters not defeating an always/never guarantee? Reused checkouts validated before writing? Generated refs unique under concurrency? Symlinked paths resolved before check/copy/stage? Gate reads the declaration rather than the subset that exists now? Serialized key renamed or dropped only with a compatibility path (vocabulary included)? Credential graded by every surface (argv, environment, file and directory mode, logs, inspection output) with permissions enforced rather than attempted? A hazard documented once applied everywhere it occurs? A timeout budget that exceeds the wait it wraps and survives every boundary it crosses? A contract quantifier ("every", "all") honoured by every case it names?
+> - **Recurring Issue Types (Generic)** — TOCTOU/concurrent modification? Config-like entity invariants? Migration `down()` restores exact schema? API contract round-trip? Docs match implementation (incl. docblocks)? Docs/runbooks issue only scoped, reversible commands? Architecture/design smells? Atomic commit structure? Configuration & rollout? Per-request performance? Deployment/queue rollout compatibility? Concurrent-race recovery guards the actual failing operation (`new()` vs `save()`)? Bootstrap path for newly-gated admin capabilities? Cached build artifacts renamed or invalidated when their inputs change? Request parameters validated rather than coerced? Blanket filters not defeating an always/never guarantee? Reused checkouts validated before writing? Generated refs unique under concurrency? Symlinked paths resolved before check/copy/stage, and no further than the object they name? Request-supplied ids authorised rather than merely scoped? Second write path repeats the first path's side effects? Every render site of a switched value honours the switch? Generated controls carry distinct accessible names? Gate reads the declaration rather than the subset that exists now? Serialized key renamed or dropped only with a compatibility path (vocabulary included)? Destination established by the tool's own resolution, rewrites included, or refused? Credential graded by every surface (argv, environment, file and directory mode, logs, inspection output, and a new output of a caller-supplied value) with permissions enforced rather than attempted? A hazard documented once applied everywhere it occurs? A timeout budget that exceeds the wait it wraps and survives every boundary it crosses? A contract quantifier ("every", "all") honoured by every case it names? An operation on a shared collection touching only entries the caller created?
 > - **Recurring Issue Types (Technology-specific)** — For each technology in use: PHP (SSRF/untrusted remote input, baselines not grown, `@phpstan-ignore` masking real type mismatches, extension guards cover all required extensions, global state restored in `finally`, `tearDown()` wrapped in nested `try/finally`, PSR-3 logs include `'exception' => $e`, no `@` operator, assumed third-party security defaults, credentials hashed before persistence), Laravel (async command correctness, real middleware stack on tested path, HTTP error/exception semantics, catch-all fallback & HTTP-method semantics, view/layout rendering, `authorize()`/policies use VOs, API resource serialization is scalar, validation bounded to DB column lengths, DB duplicate-key handlers name the violated field, case-sensitive identifiers use binary collation, single-use cache consumption atomic, route params constrained to VO constructors), Kubernetes (manifest consistency, `SkipDryRunOnMissingResource`, `kustomization.yaml` resources)?
 > - **Code Style** — Symbols imported? No FQCNs inline? Explicit guards? Sealed/final convention?
 > - **Role Compliance** — All code changes made by the developer?
