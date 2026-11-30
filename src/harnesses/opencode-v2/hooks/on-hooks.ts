@@ -14,7 +14,7 @@ import { createHash } from "crypto"
 import { join } from "path"
 import { execSync } from "child_process"
 import { createLogger } from "../../../_shared/logger.ts"
-import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, rememberAgent, resolveGlobalConfigPath, routeHookOutput, sessionEnvVars, stampShellCall, AGENT_NAME_ENV, canonicalToolName, eventPayload, toolFileTargets, type HookDecl, type FileChangeKind } from "../on-hooks-utils"
+import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, partitionV1PluginHooks, rememberAgent, resolveGlobalConfigPath, routeHookOutput, sessionEnvVars, stampShellCall, AGENT_NAME_ENV, canonicalToolName, eventPayload, toolFileTargets, type HookDecl, type FileChangeKind } from "../on-hooks-utils"
 
 const DEV_BOT_ROOT = join(import.meta.dir, "../../../..") // repo root
 
@@ -164,11 +164,18 @@ export default Plugin.define({
 
     // Module hooks declared with a `plugin:` factory are V1 plugin
     // implementations, which do not run on a V2 host. Report them once rather
-    // than silently dropping their behaviour.
-    const v1PluginHooks = manifests.flatMap(({ hooks }) => hooks.filter((h) => h.plugin))
-    if (v1PluginHooks.length > 0) {
+    // than silently dropping their behaviour — and say which of the two cases
+    // each one is, because "skipping" alone reads as a hole an audit cannot
+    // rule out.
+    const { covered, missing } = partitionV1PluginHooks(manifests.flatMap(({ hooks }) => hooks))
+    if (covered.length > 0) {
       logger.info(
-        `skipping ${v1PluginHooks.length} manifest-declared V1 plugin hook(s): ${v1PluginHooks.map((h) => h.id).join(", ")}`,
+        `V1 plugin hook(s) run as a v2 package: ${covered.map((h) => `${h.id} → ${h.v2CoveredBy}`).join(", ")}`,
+      )
+    }
+    if (missing.length > 0) {
+      logger.warn(
+        `no v2 implementation for ${missing.length} V1 plugin hook(s): ${missing.map((h) => h.id).join(", ")} — their behaviour is inactive on this host`,
       )
     }
 

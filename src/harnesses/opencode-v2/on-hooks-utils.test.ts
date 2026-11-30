@@ -14,7 +14,7 @@
 // =============================================================================
 
 import { describe, expect, test } from "bun:test"
-import { appendToToolResult, commandString, eventPayload, toolFileTargets, stampShellCall, stampShellIdentity } from "./on-hooks-utils"
+import { appendToToolResult, commandString, eventPayload, partitionV1PluginHooks, toolFileTargets, stampShellCall, stampShellIdentity } from "./on-hooks-utils"
 
 describe("stampShellIdentity", () => {
   const CHILD = "ses_child01"
@@ -173,5 +173,31 @@ describe("appendToToolResult", () => {
     const result: any = { content: "edited" }
     expect(appendToToolResult(result, "\n  ")).toBe(false)
     expect(result.content).toBe("edited")
+  })
+})
+
+describe("partitionV1PluginHooks", () => {
+  const hook = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, event: "session.idle", plugin: `{module}/${id}.ts`, ...extra }) as any
+
+  test("a hook naming its v2 package is covered, one that does not is missing", () => {
+    // A V1 factory never runs under v2: without the split, a hook the host has
+    // no implementation for reads exactly like one relocated to a v2 package
+    // (audit-04 §2 reported the skip line as a hole it could not rule out).
+    const { covered, missing } = partitionV1PluginHooks([
+      hook("agent-communication-idle", { v2CoveredBy: ".opencode/plugins/agent-communication-herdr" }),
+      hook("auto-recover"),
+      hook("watchdog-silent-stall"),
+    ])
+    expect(covered.map((h) => h.id)).toEqual(["agent-communication-idle"])
+    expect(missing.map((h) => h.id)).toEqual(["auto-recover", "watchdog-silent-stall"])
+  })
+
+  test("non-plugin hooks are neither covered nor missing", () => {
+    const { covered, missing } = partitionV1PluginHooks([
+      { id: "format-md", event: "file.edited", run: ["bash", "x.sh"] } as any,
+    ])
+    expect(covered).toEqual([])
+    expect(missing).toEqual([])
   })
 })

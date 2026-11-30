@@ -21,6 +21,14 @@ export interface HookDecl {
    * invoked with the same plugin context as this adapter, and any handlers it
    * returns are merged into this adapter's dispatch. */
   plugin?: string
+  /** Where this hook's behaviour runs on an opencode-v2 host, when it does.
+   * A V1 plugin factory does not run under v2 at all, so a manifest that
+   * declares one silently loses it unless something replaces it. Name the
+   * replacement package here and the adapter reports the hook as covered;
+   * leave it unset for a hook v2 has no implementation for, and the adapter
+   * says so as a warning instead of a neutral "skipping" line (an audit read
+   * that line as a hole it could not rule out). */
+  v2CoveredBy?: string
   blocking?: boolean
   log?: string
   /** Open-code only: skip dispatch when the file.edited is a file *create*
@@ -49,6 +57,21 @@ function appendLog(path: string, hookId: string, text: string) {
     appendFileSync(path, `[${ts}] ${hookId}\n${text}\n\n`, "utf8")
   } catch {
     // Fail open.
+  }
+}
+
+// Split the manifest's V1 plugin hooks by whether an opencode-v2 host has an
+// implementation for them. A V1 factory never runs under v2; the caller reports
+// the covered ones as relocated and the rest as inactive behaviour, so a reader
+// (or an audit) can tell "handled elsewhere" from "lost".
+export function partitionV1PluginHooks(hooks: HookDecl[]): {
+  covered: HookDecl[]
+  missing: HookDecl[]
+} {
+  const pluginHooks = hooks.filter((hook) => hook.plugin)
+  return {
+    covered: pluginHooks.filter((hook) => Boolean(hook.v2CoveredBy)),
+    missing: pluginHooks.filter((hook) => !hook.v2CoveredBy),
   }
 }
 
