@@ -75,6 +75,36 @@ EOF
   assert_output "1: **FAIL** the reconciler never ran"
 }
 
+@test "a formatted status cell is still a status" {
+  # A report may write the cell as a code span, in italics, or with a marker
+  # before it. Anchoring too tightly would read those as a clean round — the
+  # dangerous direction (review W3).
+  cat >"${REPORT}" <<'EOF'
+| Subsystem | Status | Evidence |
+| --- | --- | --- |
+| §3 Skills | `FAIL` | nothing loaded |
+| §4 Tools  | *FAIL* | 0 servers |
+| §5 Memory | ❌ FAIL | two probes |
+| §6 Commands | Fail | registry empty |
+EOF
+  run _fail_rows "${REPORT}"
+  assert_output "$(printf '%s\n' \
+    '3: | §3 Skills | `FAIL` | nothing loaded |' \
+    '4: | §4 Tools  | *FAIL* | 0 servers |' \
+    '5: | §5 Memory | ❌ FAIL | two probes |' \
+    '6: | §6 Commands | Fail | registry empty |')"
+}
+
+@test "a cell that only begins with the letters FAIL is not a status" {
+  cat >"${REPORT}" <<'EOF'
+| Check | FailingStreak | Failing since yesterday |
+| --- | --- | --- |
+| a | 0 | no |
+EOF
+  run _fail_rows "${REPORT}"
+  assert_output ""
+}
+
 @test "a clean report yields nothing" {
   cat >"${REPORT}" <<'EOF'
 # audit 05

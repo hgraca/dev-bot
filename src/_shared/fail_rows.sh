@@ -18,13 +18,14 @@
 # _fail_rows <report> — print "<line>: <row>" for every finding, nothing else.
 _fail_rows() {
   awk -F'|' '
-    # The status cell must BE a status: optional bold, then FAIL/FAILED/FAILURE
-    # or FAIL-<n>, then a boundary. "FAILing…" is a different word.
+    # The status cell must BE a status. Strip leading decoration — spaces,
+    # bold, a code span, an emoji — then anchor on the word: `FAIL`,
+    # `**FAIL (1)**`, `` `FAIL` `` and `❌ FAIL` are all statuses, while
+    # `FailingStreak: 0` and `no FAILs` are prose about failures.
     /^[[:space:]]*\|/ && NF >= 3 {
-      status = $3
-      sub(/^[[:space:]]+/, "", status)
-      sub(/^\*\*/, "", status)
-      if (status ~ /^FAIL(ED|URE|-[0-9]+)?([^A-Za-z]|$)/) print NR": "$0
+      status = toupper($3)
+      sub(/^[^A-Z0-9]+/, "", status)
+      if (status ~ /^FAIL(ED|URE|-[0-9]+)?([^A-Z0-9]|$)/) print NR": "$0
     }
     # A heading states a failure only when FAIL stands as its own word.
     /^#{1,6}[[:space:]]/ {
