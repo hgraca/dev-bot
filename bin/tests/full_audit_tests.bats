@@ -13,12 +13,14 @@ setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
   SANDBOX="$(mktemp -d)"
   BIN="${SANDBOX}/bin"
-  mkdir -p "${BIN}" "${SANDBOX}/.agents/memory/thinking"
-
-  # The runner resolves its report dir from its own location, so it runs from a
-  # copy and writes into the sandbox.
-  cp "${REPO_ROOT}/tests/test-project/full-audit.sh" "${SANDBOX}/full-audit.sh"
-  chmod +x "${SANDBOX}/full-audit.sh"
+  # Mirror the checkout layout: the runner resolves its report dir and its
+  # FAIL-row predicate from its own location (`../../src/_shared`), so a copy
+  # placed anywhere else either writes outside the sandbox or refuses to run.
+  RUNNER_DIR="${SANDBOX}/tests/test-project"
+  mkdir -p "${BIN}" "${RUNNER_DIR}/.agents/memory/thinking" "${SANDBOX}/src/_shared"
+  cp "${REPO_ROOT}/tests/test-project/full-audit.sh" "${RUNNER_DIR}/full-audit.sh"
+  chmod +x "${RUNNER_DIR}/full-audit.sh"
+  cp "${REPO_ROOT}/src/_shared/fail_rows.sh" "${SANDBOX}/src/_shared/fail_rows.sh"
 
   # A launcher may build the image; the stub daemon always has it.
   printf '#!/usr/bin/env bash\nexit 0\n' >"${BIN}/docker"
@@ -75,7 +77,7 @@ _run() {
     FULL_AUDIT_CC_LAUNCHER="${CC_STUB}" \
     FULL_AUDIT_OC_LAUNCHER="${OC_STUB}" \
     FULL_AUDIT_USAGE_TOOL="$(_usage_stub "${USAGE_PERCENT:-40}")" \
-    "${SANDBOX}/full-audit.sh" "$@"
+    "${RUNNER_DIR}/full-audit.sh" "$@"
 }
 
 @test "a clean pair exits 0 and names both reports" {
@@ -140,7 +142,7 @@ _run() {
 
 @test "the audit model defaults to sonnet" {
   run grep -qF 'DEVBOT_TEST_CLAUDE_MODEL="${DEVBOT_TEST_CLAUDE_MODEL:-sonnet}"' \
-    "${SANDBOX}/full-audit.sh"
+    "${RUNNER_DIR}/full-audit.sh"
 
   assert_success
 }
@@ -155,7 +157,7 @@ _run() {
   assert_failure
   assert_equal "$status" 3
   assert_output --partial "past 70%"
-  run find "${SANDBOX}/.agents/memory/thinking" -name 'devbot-audit-*.md'
+  run find "${RUNNER_DIR}/.agents/memory/thinking" -name 'devbot-audit-*.md'
   assert_output ""
 }
 
@@ -261,4 +263,18 @@ STUB
   assert_failure
   assert_equal "$status" 1
   assert_output --partial "FAILED"
+}
+
+@test "a runner that cannot load its predicate refuses to run" {
+  # A gate with no predicate finds no FAIL rows in anything — it would report
+  # every pair clean. Exit 2 is the "not fixing on this" code.
+  rm -f "${SANDBOX}/src/_shared/fail_rows.sh"
+  CC_STUB="$(_stub cc clean)"
+  OC_STUB="$(_stub oc clean)"
+
+  _run
+
+  assert_failure
+  assert_equal "$status" 2
+  assert_output --partial "cannot load the FAIL-row predicate"
 }

@@ -105,6 +105,18 @@ EOF
   assert_output ""
 }
 
+@test "a compound cell that mixes PASS with a FAIL token is a finding" {
+  # "| Hooks | PASS + FAIL-1 |" reports a failure beside a pass; the gate must
+  # not read it as clean (review B3).
+  cat >"${REPORT}" <<'EOF'
+| Subsystem | Status | Evidence |
+| --- | --- | --- |
+| Hooks | PASS + FAIL-1 | one of two probes dropped |
+EOF
+  run _fail_rows "${REPORT}"
+  assert_output "3: | Hooks | PASS + FAIL-1 | one of two probes dropped |"
+}
+
 @test "a clean report yields nothing" {
   cat >"${REPORT}" <<'EOF'
 # audit 05

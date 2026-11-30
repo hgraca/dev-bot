@@ -41,9 +41,17 @@ cd "${SCRIPT_DIR}" || exit 2
 
 # The finding predicate lives in src/_shared so the suite can pin it: the two
 # shapes it must ignore (a `FailingStreak: 0` cell, a `## Failures and notes`
-# heading) each cost a round a phantom FAIL row.
-# shellcheck source=../../src/_shared/fail_rows.sh
-source "${SCRIPT_DIR}/../../src/_shared/fail_rows.sh"
+# heading) each cost a round a phantom FAIL row. Resolved from DEV_BOT_ROOT when
+# this script is a copy (the gate's own tests run one), else from this checkout.
+FAIL_ROWS_LIB="${DEV_BOT_ROOT:-${SCRIPT_DIR}/../..}/src/_shared/fail_rows.sh"
+[[ -f "${FAIL_ROWS_LIB}" ]] || FAIL_ROWS_LIB="${SCRIPT_DIR}/../../src/_shared/fail_rows.sh"
+if [[ ! -f "${FAIL_ROWS_LIB}" ]]; then
+  # Never run without it: a gate with no predicate reports every pair clean.
+  echo "FATAL: cannot load the FAIL-row predicate (src/_shared/fail_rows.sh)" >&2
+  exit 2
+fi
+# shellcheck source=/dev/null
+source "${FAIL_ROWS_LIB}"
 
 BRANCH="main"
 BRANCH_GIVEN=0
