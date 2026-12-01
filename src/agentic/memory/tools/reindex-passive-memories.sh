@@ -519,7 +519,7 @@ _index_record_matches() {
   current_pairs="$(
     while IFS="$(printf '\t')" read -r key path kind _ index physical; do
       [[ -n "${physical}" && -d "${path}" ]] || continue
-      printf '%s\t%s\n' "${physical}" "$(_current_corpus_fingerprint "${path}")"
+      printf '%s|%s\t%s\n' "${physical}" "${index}" "$(_current_corpus_fingerprint "${path}")"
     done <<<"$(_collection_rows)"
   )"
   if ! python3 - "${BRANCH_RECORD}" "$(_current_branch)" "${PROVIDER}" "$(_current_vault_tree_sha)" "$(_current_corpus_fingerprint)" "$(_collections_fingerprint)" "${current_pairs}" <<'PY'
@@ -746,7 +746,10 @@ _engine_build() {
       mdctx build "${path}" -o "${index}"
       rc=$?
       printf '[reindex-memories] %s: %s rc=%s\n' "${MODE}" "${key}" "${rc}"
-      [[ ${rc} -eq 0 && -n "${physical}" ]] && BUILT_FPS="${BUILT_FPS}${physical}"$'\t'"${row_fp}"$'\n'
+      # The map is keyed by the row's identity — the (physical, index) pair the
+      # row dedupe uses — because a name alone can be shared by two rows with
+      # different destinations.
+      [[ ${rc} -eq 0 && -n "${physical}" ]] && BUILT_FPS="${BUILT_FPS}${physical}|${index}"$'\t'"${row_fp}"$'\n'
       case "${kind}" in
         project) PROJECT_BUILD_RC=$rc ;;
         global) GLOBAL_BUILD_RC=$rc ;;
@@ -788,6 +791,15 @@ _engine_build() {
     CLEANUP_BUILD_RC=$?
     qmd update
     PROJECT_BUILD_RC=$?
+    # Its update reindexes every registered collection, so a successful run has
+    # built them all. Record each row, or --ensure — which now matches per row —
+    # would find no entry and rebuild on every search.
+    if [[ "${PROJECT_BUILD_RC}" == "0" ]]; then
+      while IFS="$(printf '\t')" read -r key path kind _ index physical; do
+        [[ -d "${path}" && -n "${physical}" ]] || continue
+        BUILT_FPS="${BUILT_FPS}${physical}|${index}"$'\t'"$(_current_corpus_fingerprint "${path}")"$'\n'
+      done < <(_collection_rows)
+    fi
   fi
 }
 

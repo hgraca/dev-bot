@@ -142,10 +142,9 @@ _write_record() {
   fingerprint="$(PATH="$STUB_DIR:$PATH" bash "$TOOL" --fingerprint "${latent}")"
   global_fp="$(PATH="$STUB_DIR:$PATH" bash "$TOOL" --fingerprint "${global}")"
   collections_fp="$(_collections_fingerprint "$proj")"
-  # The map is keyed by the collection NAMES the resolver derives, not by paths —
-  # and it is what --ensure matches now: a record without it vouches for nothing
-  # and rebuilds once (the deliberate compatibility rule).
-  map_json="$(python3 - "${shared}" "${proj}" "${fingerprint}" "${global_fp}" <<'RECORD_MAP'
+  # The map is keyed by each row's identity: (physical, index), the pair the
+  # row dedupe uses. Both are derived the way the resolver derives them.
+  map_json="$(python3 - "${shared}" "${proj}" "${DEV_BOT_ROOT}" "${fingerprint}" "${global_fp}" <<'RECORD_MAP'
 import json
 import sys
 from pathlib import Path
@@ -154,7 +153,15 @@ sys.path.insert(0, sys.argv[1])
 import memory_collections as m
 
 proj = Path(sys.argv[2]).resolve()
-print(json.dumps({m._project_name(proj): sys.argv[3], m.GLOBAL_COLLECTION: sys.argv[4]}))
+root = Path(sys.argv[3]).resolve()
+print(
+    json.dumps(
+        {
+            "%s|%s" % (m._project_name(proj), proj / ".mdctx" / "context-index.json"): sys.argv[4],
+            "%s|%s" % (m.GLOBAL_COLLECTION, root / "storage" / ".mdctx" / "context-index.json"): sys.argv[5],
+        }
+    )
+)
 RECORD_MAP
 )"
   python3 -c '
