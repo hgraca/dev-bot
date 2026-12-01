@@ -135,14 +135,14 @@ Used by memory init, qmd init, the auto-recover and remember-session plugins, ha
     "type": "repo", // repo | polyrepo
     "commit_memory": false,
     "workflow": "worktrees", // worktrees | trunk
-    "allow_force_push": false,
+    "allow_force_push": true,
   },
 }
 ```
 
 **Type:** `object`
 **Default:** the block in `.devbot.global.jsonc` — `type: "repo"`, `commit_memory: false`,
-`workflow: "worktrees"`, `allow_force_push: false`
+`workflow: "worktrees"`, `allow_force_push: true`
 **Required:** no
 
 Holds the settings that describe how a workspace behaves. The global config carries the documented
@@ -196,7 +196,8 @@ Used by the `worktree` tool (`enabled` / `create`), `project-for-path`, and the 
 
 #### `workspace.allow_force_push`
 
-Off by default. While it stays `false`, the `git-force-push` tool refuses and the guards block the
+On by default in the shipped global config. A project sets it to `false` to withdraw the route.
+While it is `false`, the `git-force-push` tool refuses and the guards block the
 force-push forms they recognise (`--force`, `-f`, `--force-with-lease`, `--mirror`, a `+<src>:<dst>`
 refspec, and those wrapped in a command runner or an inline push-redirecting config), so the agent
 has no sanctioned route to one. Set it to `true` in the project config to unlock **exactly one**
