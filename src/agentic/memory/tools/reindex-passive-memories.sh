@@ -111,6 +111,16 @@ if [[ -n "${PATH_ARG}" ]]; then
   esac
 fi
 
+# Physical path of the edited file: which collection a passive trigger rebuilds.
+# Resolved through symlinks, so a note written to `latent/global` (a link into
+# the shared store) scopes to the global collection, not the project's. An empty
+# FILE (a manual run) leaves the scope at `all`.
+FILE_REAL=""
+if [[ -n "${FILE}" ]]; then
+  FILE_REAL="$(cd "$(dirname "${FILE}")" 2>/dev/null && pwd -P)" || FILE_REAL=""
+  [[ -n "${FILE_REAL}" && -e "${FILE}" ]] && FILE_REAL="${FILE_REAL}/$(basename "${FILE}")"
+fi
+
 # ── Engine dispatch ──────────────────────────────────────────────────────────
 # An engine is selected, never both. The selected engine's binary must exist:
 # a missing engine is a FATAL (the MCP tool relies on the loud failure; hooks
@@ -427,7 +437,7 @@ fi
 # may contain characters raw interpolation would break on (a double quote is
 # accepted by check-ref-format), producing a malformed or spoofed record.
 _emit_record_json() {
-  python3 - "$1" "$2" "$3" "$4" "$5" "$6" <<'PY'
+  python3 - "$1" "$2" "$3" "$4" "$5" "$6" "$7" <<'PY'
 import datetime
 import json
 import sys
@@ -441,6 +451,12 @@ json.dump(
         "corpus_fingerprint": sys.argv[4],
         "collections_fingerprint": sys.argv[5],
         "project_collection_path": sys.argv[6],
+        # What each collection's corpus looked like WHEN ITS INDEX WAS BUILT.
+        # The whole-index values above describe the checkout now; only this map
+        # can tell "built" from "vouched for", and it is what makes a scoped
+        # build safe: an unbuilt row keeps the fingerprint of the corpus the
+        # index it still has was made from.
+        "collection_fingerprints": json.loads(sys.argv[7] or "{}"),
         "recorded_at": datetime.datetime.now(datetime.timezone.utc).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
         ),
@@ -452,15 +468,33 @@ PY
 }
 
 _record_index_branch() {
-  local branch="$1" tree_sha="$2" fingerprint="$3" collections_fp="$4" project_path="$5" tmp
+  local branch="$1" tree_sha="$2" fingerprint="$3" collections_fp="$4" project_path="$5" map_json="$6" tmp
   mkdir -p "$(dirname "${BRANCH_RECORD}")" 2>/dev/null || true
   # Write-then-rename: never truncate the live record in place (a concurrent
   # reader could see a torn record, and a symlink planted at the path would be
   # followed). A failed write leaves the previous record intact.
   tmp="${BRANCH_RECORD}.tmp.$$"
-  if _emit_record_json "${branch}" "${PROVIDER}" "${tree_sha}" "${fingerprint}" "${collections_fp}" "${project_path}" > "${tmp}" 2>/dev/null; then
+  if _emit_record_json "${branch}" "${PROVIDER}" "${tree_sha}" "${fingerprint}" "${collections_fp}" "${project_path}" "${map_json}" > "${tmp}" 2>/dev/null; then
     mv -f "${tmp}" "${BRANCH_RECORD}" 2>/dev/null || rm -f "${tmp}" 2>/dev/null || true
   fi
+}
+
+# The record's per-collection fingerprints, one "<physical> TAB <fp>" line each.
+# Empty when the record predates the map; such a record then vouches for nothing
+# and every row rebuilds once.
+_record_collection_fps() {
+  [[ -f "${BRANCH_RECORD}" ]] || return 0
+  python3 - "${BRANCH_RECORD}" <<'RECORD_FPS'
+import json
+import sys
+
+try:
+    record = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(0)
+for physical, fp in (record.get("collection_fingerprints") or {}).items():
+    print("%s\t%s" % (physical, fp))
+RECORD_FPS
 }
 
 # Snapshot the checkout BEFORE a build. If HEAD moves while the engine runs, the
@@ -478,11 +512,21 @@ _snapshot_checkout() {
 # collection is rooted at the latent corpus.
 _index_record_matches() {
   [[ -f "${BRANCH_RECORD}" ]] || return 1
-  if ! python3 - "${BRANCH_RECORD}" "$(_current_branch)" "${PROVIDER}" "$(_current_vault_tree_sha)" "$(_current_corpus_fingerprint)" "$(_collections_fingerprint)" <<'PY'
+  # What every row's corpus looks like now, so the record can be asked which of
+  # them it actually covers. A row whose corpus moved without a build is the
+  # exact state a whole-index record could not express (audit-02 N2 / review B1).
+  local current_pairs key path kind _ index physical
+  current_pairs="$(
+    while IFS="$(printf '\t')" read -r key path kind _ index physical; do
+      [[ -n "${physical}" && -d "${path}" ]] || continue
+      printf '%s\t%s\n' "${physical}" "$(_current_corpus_fingerprint "${path}")"
+    done <<<"$(_collection_rows)"
+  )"
+  if ! python3 - "${BRANCH_RECORD}" "$(_current_branch)" "${PROVIDER}" "$(_current_vault_tree_sha)" "$(_current_corpus_fingerprint)" "$(_collections_fingerprint)" "${current_pairs}" <<'PY'
 import json
 import sys
 
-record_path, branch, provider, tree_sha, corpus_fp, collections_fp = sys.argv[1:7]
+record_path, branch, provider, tree_sha, corpus_fp, collections_fp, pairs = sys.argv[1:8]
 try:
     record = json.load(open(record_path))
 except Exception:
@@ -505,6 +549,15 @@ if record.get("branch") != branch:
 # uncommitted vault) — fall back to the branch + provider match alone.
 if tree_sha and record.get("tree_sha") != tree_sha:
     sys.exit(1)
+# Every row must be covered by a fingerprint taken when it was built. A record
+# without the map predates it and vouches for nothing.
+built = record.get("collection_fingerprints") or {}
+for line in pairs.splitlines():
+    if "\t" not in line:
+        continue
+    physical, fp = line.split("\t", 1)
+    if built.get(physical) != fp:
+        sys.exit(1)
 sys.exit(0)
 PY
   then
@@ -645,6 +698,26 @@ _repoint_qmd_collection() {
 
 # ── Engine build ─────────────────────────────────────────────────────────────
 
+# Which rows a build touches (`all` unless the caller narrows it), and what each
+# build actually rebuilt: "<physical> TAB <corpus fingerprint at build time>".
+BUILD_SCOPE="all"
+BUILT_FPS=""
+
+# Whether this build touches a row. `all` (a manual run, and every run under
+# qmd, whose cleanup/update reindexes everything regardless) takes everything; a
+# passive trigger takes only the collection holding the edited file — which is
+# the whole point: a note written to the project vault was rebuilding the
+# 1599-file global store for an index that could not have changed (audit-02 N2).
+_build_this_row() {
+  local path="$1"
+  [[ "${BUILD_SCOPE}" == "edited" ]] || return 0
+  [[ -n "${FILE_REAL:-}" ]] || return 0
+  case "${FILE_REAL}" in
+    "${path}"/*) return 0 ;;
+  esac
+  return 1
+}
+
 # Runs the selected engine's build. Sets PROJECT_BUILD_RC (project index build)
 # plus GLOBAL_BUILD_RC (mdctx global store) / CUSTOM_BUILD_RC (custom
 # collections) / CLEANUP_BUILD_RC (qmd cleanup). Engine output goes to
@@ -655,19 +728,25 @@ _engine_build() {
   CUSTOM_BUILD_RC=0
   CLEANUP_BUILD_RC=0
   PROJECT_REGISTERED_PATH=""
-  local key path kind physical index rc
+  local key path kind physical index rc row_fp
   if [[ "${PROVIDER}" == "mdctx" ]]; then
     while IFS="$(printf '\t')" read -r key path kind _ index physical; do
       [[ -d "${path}" ]] || continue
+      _build_this_row "${path}" || continue
       mkdir -p "$(dirname "${index}")"
       # Bracket the engine's own output with the job that produced it: the
       # bare `Indexed N file(s)` line names neither the collection nor the
       # run, so in a log holding two builds it cannot be attributed
       # (audit-04 §5 NOTE).
       printf '[reindex-memories] %s: build %s (%s)\n' "${MODE}" "${key}" "${kind}"
+      # Fingerprint the corpus BEFORE the engine runs, and only claim the row
+      # when the build succeeded: the record must describe the corpus the index
+      # now covers, and a failed row is not covered by anything.
+      row_fp="$(_current_corpus_fingerprint "${path}")"
       mdctx build "${path}" -o "${index}"
       rc=$?
       printf '[reindex-memories] %s: %s rc=%s\n' "${MODE}" "${key}" "${rc}"
+      [[ ${rc} -eq 0 && -n "${physical}" ]] && BUILT_FPS="${BUILT_FPS}${physical}"$'\t'"${row_fp}"$'\n'
       case "${kind}" in
         project) PROJECT_BUILD_RC=$rc ;;
         global) GLOBAL_BUILD_RC=$rc ;;
@@ -728,11 +807,33 @@ _record_if_built() {
   [[ "${CUSTOM_BUILD_RC:-0}" == "0" ]] || return 0
   [[ "${GLOBAL_BUILD_RC:-0}" == "0" ]] || return 0
   _any_collection_exists || return 0
-  local project_path
+  local project_path map_json
   project_path="${PROJECT_REGISTERED_PATH:-$(_previous_project_collection_path)}"
   [[ -n "${project_path}" ]] || project_path="$(_collection_field project path)"
+  # Merge this run's built rows into the map the record already holds: an
+  # untouched row keeps the fingerprint of the corpus its index still covers,
+  # which is what makes "built" and "vouched for" the same set for that row.
+  map_json="$(python3 - "${BRANCH_RECORD}" "${BUILT_FPS}" <<'MERGE_RECORD_MAP'
+import json
+import sys
+
+record_path, pairs = sys.argv[1], sys.argv[2]
+try:
+    record = json.load(open(record_path))
+except Exception:
+    record = {}
+built = dict(record.get("collection_fingerprints") or {})
+for line in pairs.splitlines():
+    if "\t" not in line:
+        continue
+    physical, fp = line.split("\t", 1)
+    if physical and fp:
+        built[physical] = fp
+print(json.dumps(built))
+MERGE_RECORD_MAP
+)" || map_json="{}"
   _record_index_branch "${BUILD_BRANCH}" "${BUILD_TREE_SHA}" \
-    "${BUILD_CORPUS_FP}" "${BUILD_COLLECTIONS_FP}" "${project_path}"
+    "${BUILD_CORPUS_FP}" "${BUILD_COLLECTIONS_FP}" "${project_path}" "${map_json}"
 }
 
 # The project collection path recorded by the last successful build. Used to
@@ -799,6 +900,7 @@ _stale() {
 }
 
 _foreground_build() {
+  BUILD_SCOPE="${1:-all}"
   mkdir -p "${LOGS_DIR}" 2>/dev/null || true
   _snapshot_checkout
   _engine_build >> "${LOG_FILE}" 2>&1
@@ -836,7 +938,10 @@ if [[ "${MODE}" == "ensure" ]]; then
     exit 0
   fi
 
-  _foreground_build
+  # A record that does not match means something really moved (a pull, a branch
+  # switch, a changed collection set) — rebuild every row. A passive write has
+  # already advanced its own row, so this is not reached for one (audit-02 N2).
+  _foreground_build all
 fi
 
 # ── Background build (default / prune) ───────────────────────────────────────
@@ -905,6 +1010,11 @@ fi
   set +e
   {
     echo "[reindex-memories] ${MODE} start $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    # A passive trigger rebuilds only the collection its edited file belongs to;
+    # a manual full/prune run rebuilds every collection.
+    BUILD_SCOPE="all"
+    [[ -n "${FILE_REAL:-}" ]] && BUILD_SCOPE="edited"
+    BUILT_FPS=""
     _snapshot_checkout
     _engine_build
     _record_if_built

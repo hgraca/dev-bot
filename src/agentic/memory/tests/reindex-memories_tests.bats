@@ -776,7 +776,11 @@ SCRIPT
 
   assert_success
   [ "$(wc -l < "$MDCTX_CALL_LOG")" -gt "$before" ]
-  grep -q "storage/.mdctx/collections/" "$MDCTX_CALL_LOG"
+  # The collection that was ADDED is the one that must be built. Asserting a
+  # generic `collections/` path passed for the wrong reason: while every row was
+  # rebuilt it matched an untouched collection's line, so a build that skipped
+  # the new one still looked right.
+  grep -q "build $DOCS " "$MDCTX_CALL_LOG"
 }
 
 @test "configured collections: qmd registers a custom collection by name" {
@@ -1174,4 +1178,57 @@ SCRIPT
   run cat "$index_log"
   assert_output --regexp '\[reindex-memories\] .*: build .+ \(project\)'
   assert_output --regexp '\[reindex-memories\] .*: build .+ \(global\)'
+}
+
+@test "mdctx provider: a scoped build never vouches for a collection it did not rebuild" {
+  # The review's BLOCKER, as a test. A passive write in the GLOBAL store builds
+  # only that row; the project row keeps the fingerprint of the corpus its index
+  # still covers. If the project vault changed out of band in the meantime,
+  # --ensure must see the project as stale and rebuild it — a scoped build must
+  # never let the record claim "current" for an index it did not touch.
+  local devroot="$WORK/devroot-scope-record"
+  local proj="$WORK/project-scope-record"
+  _make_mdctx_env "$devroot" "$proj"
+  local call_log="$WORK/mdctx-calls-record.log"
+  local index_log="$proj/.agents/logs/memory-index.log"
+
+  printf 'a\n' >"$proj/.agents/memory/latent/a.md"
+  printf 'g\n' >"$devroot/storage/global-memories/g.md"
+
+  # Baseline: both rows built and recorded, so --ensure is a no-op.
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" MDCTX_CALL_LOG="$call_log" bash "$TOOL" --sync
+  assert_success
+  run env PATH="$STUB_DIR:$PATH" MDCTX_CALL_LOG="$call_log" bash "$TOOL" --ensure
+  assert_success
+  assert_output --partial '"status":"current"'
+
+  # The project vault changes OUT OF BAND — nothing rebuilds it.
+  printf 'b\n' >"$proj/.agents/memory/latent/b.md"
+  # A write in the shared store fires the passive trigger for THAT file.
+  printf 'h\n' >"$devroot/storage/global-memories/h.md"
+  run env PATH="$STUB_DIR:$PATH" MDCTX_CALL_LOG="$call_log" \
+    bash "$TOOL" --file "$devroot/storage/global-memories/h.md"
+  assert_success
+  local i
+  for i in $(seq 1 50); do
+    grep -q "full: build global (global)" "$index_log" 2>/dev/null && break
+    sleep 0.1
+  done
+  # Scoped, not whole: the global row was rebuilt and the project row was not.
+  run cat "$index_log"
+  assert_output --partial "full: build global (global)"
+  refute_output --partial "full: build project (project)"
+
+  # The record still does not cover the changed project vault, so --ensure
+  # rebuilds instead of answering "current" — the false-fresh state the review
+  # reproduced.
+  run env PATH="$STUB_DIR:$PATH" MDCTX_CALL_LOG="$call_log" bash "$TOOL" --ensure
+  assert_success
+  assert_output --partial '"status":"rebuilt"'
+  # And once rebuilt, it is current again.
+  run env PATH="$STUB_DIR:$PATH" MDCTX_CALL_LOG="$call_log" bash "$TOOL" --ensure
+  cd "$WORK"
+  assert_success
+  assert_output --partial '"status":"current"'
 }
