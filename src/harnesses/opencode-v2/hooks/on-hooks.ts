@@ -14,7 +14,7 @@ import { createHash } from "crypto"
 import { join } from "path"
 import { execSync } from "child_process"
 import { createLogger } from "../../../_shared/logger.ts"
-import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, partitionV1PluginHooks, rememberAgent, resolveGlobalConfigPath, routeHookOutput, sessionEnvVars, stampShellCall, AGENT_NAME_ENV, canonicalToolName, eventPayload, toolFileTargets, type HookDecl, type FileChangeKind } from "../on-hooks-utils"
+import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, rememberAgent, resolveGlobalConfigPath, routeHookOutput, sessionEnvVars, stampShellCall, AGENT_NAME_ENV, canonicalToolName, eventPayload, toolFileTargets, v1HookReport, type HookDecl, type FileChangeKind } from "../on-hooks-utils"
 
 const DEV_BOT_ROOT = join(import.meta.dir, "../../../..") // repo root
 
@@ -167,17 +167,9 @@ export default Plugin.define({
     // than silently dropping their behaviour — and say which of the two cases
     // each one is, because "skipping" alone reads as a hole an audit cannot
     // rule out.
-    const { covered, missing } = partitionV1PluginHooks(manifests.flatMap(({ hooks }) => hooks))
-    if (covered.length > 0) {
-      logger.info(
-        `V1 plugin hook(s) run as a v2 package: ${covered.map((h) => `${h.id} → ${h.v2CoveredBy}`).join(", ")}`,
-      )
-    }
-    if (missing.length > 0) {
-      logger.warn(
-        `no v2 implementation for ${missing.length} V1 plugin hook(s): ${missing.map((h) => h.id).join(", ")} — their behaviour is inactive on this host`,
-      )
-    }
+    const report = v1HookReport(manifests.flatMap(({ hooks }) => hooks))
+    for (const line of report.info) logger.info(line)
+    for (const line of report.warn) logger.warn(line)
 
     // Run the `surface` file hooks inline, while the tool result is still in
     // hand, and fold their findings into it. Inline is the point: the debounced

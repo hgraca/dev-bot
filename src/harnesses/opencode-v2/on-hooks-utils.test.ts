@@ -14,7 +14,7 @@
 // =============================================================================
 
 import { describe, expect, test } from "bun:test"
-import { appendToToolResult, commandString, eventPayload, partitionV1PluginHooks, toolFileTargets, stampShellCall, stampShellIdentity } from "./on-hooks-utils"
+import { appendToToolResult, commandString, eventPayload, partitionV1PluginHooks, toolFileTargets, stampShellCall, stampShellIdentity, v1HookReport } from "./on-hooks-utils"
 
 describe("stampShellIdentity", () => {
   const CHILD = "ses_child01"
@@ -199,5 +199,33 @@ describe("partitionV1PluginHooks", () => {
     ])
     expect(covered).toEqual([])
     expect(missing).toEqual([])
+  })
+})
+
+describe("v1HookReport", () => {
+  const hook = (id: string, extra: Record<string, unknown> = {}) =>
+    ({ id, event: "session.idle", plugin: `{module}/${id}.ts`, ...extra }) as any
+
+  test("a relocated hook is info, one nothing replaces is warn, and neither is lost", () => {
+    // This is the line an audit reads. It must say which hook runs where, and
+    // which two do not run at all — a single neutral "skipping" line is what
+    // made two rounds record a documented relocation as an unruled-out hole.
+    const report = v1HookReport([
+      hook("agent-communication-idle", { v2CoveredBy: ".opencode/plugins/agent-communication-herdr" }),
+      hook("auto-recover"),
+      hook("watchdog-silent-stall"),
+    ])
+    expect(report.info).toHaveLength(1)
+    expect(report.info[0]).toContain("agent-communication-idle")
+    expect(report.info[0]).toContain("agent-communication-herdr")
+    expect(report.warn).toHaveLength(2)
+    expect(report.warn.join(" ")).toContain("auto-recover")
+    expect(report.warn.join(" ")).toContain("watchdog-silent-stall")
+    expect(report.warn.join(" ")).toContain("inactive")
+  })
+
+  test("no V1 plugin hooks reports nothing at all", () => {
+    const report = v1HookReport([{ id: "format-md", event: "file.edited", run: ["bash", "x"] } as any])
+    expect(report).toEqual({ info: [], warn: [] })
   })
 })

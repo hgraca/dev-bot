@@ -75,6 +75,19 @@ export function partitionV1PluginHooks(hooks: HookDecl[]): {
   }
 }
 
+// The one-line-per-outcome report of what a v2 host does with the manifest's V1
+// plugin hooks. Returned as data, not logged here, so the wording is testable and
+// the adapter cannot quietly drop the distinction: `info` for a hook a v2 package
+// carries, `warn` for one nothing replaces.
+export function v1HookReport(hooks: HookDecl[]): { info: string[]; warn: string[] } {
+  const { covered, missing } = partitionV1PluginHooks(hooks)
+  const info = covered.map((h) => `V1 plugin hook(s) run as a v2 package: ${h.id} → ${h.v2CoveredBy}`)
+  const warn = missing.map(
+    (h) => `no v2 implementation for ${h.id} — its behaviour is inactive on this host`,
+  )
+  return { info, warn }
+}
+
 // Default hook log path, as a function: opencode's plugin loader rejects any
 // module export that is not a function (or {server} object) — a plain string
 // export makes the whole plugin fail to load with "Plugin export is not a
