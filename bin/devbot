@@ -575,12 +575,6 @@ cmd_harness() {
     args+=("${arg}")
   done
 
-  if ! _devbot_project_initialized "$(pwd)"; then
-    _error "Not a dev-bot project: $(pwd)"
-    _error "Run 'devbot init' here first."
-    exit 1
-  fi
-
   # Harness-arg passthrough: `devbot ... -- arg-X` forwards only the tail
   # after the first `--` to the harness (pre-`--` args are devbot's own and
   # are consumed). No `--` → all args forward unchanged. Args keep their
@@ -603,6 +597,16 @@ cmd_harness() {
     unset DEV_BOT_GUI
   fi
 
+  # herdr runs its panes in their own projects, so
+  # this boot owns none — it may run anywhere.
+  local launcher
+  launcher="$(_devbot_boot_launcher "${gui}" "${#harness_args[@]}")"
+  if [[ "${launcher}" != "herdr" ]] && ! _devbot_project_initialized "$(pwd)"; then
+    _error "Not a dev-bot project: $(pwd)"
+    _error "Run 'devbot init' here first."
+    exit 1
+  fi
+
   # Bring the install to the newest release before wiring/up. Non-fatal: an
   # offline or conflicting update must never block the start, and update.sh is
   # a clean no-op when already on the newest release. The `version` it writes
@@ -613,7 +617,10 @@ cmd_harness() {
   # BEFORE up.sh so the whole start sequence runs on up-to-date state (e.g.
   # docker services or up-scripts that depend on the new config). A failed
   # reinit aborts the start — the harness must never run on half-built wiring.
-  if ! _devbot_auto_reinit_if_config_changed "$(pwd)"; then
+  # Reinit needs a project: a bare folder has none,
+  # and its missing baseline would scaffold it.
+  if _devbot_project_initialized "$(pwd)" \
+    && ! _devbot_auto_reinit_if_config_changed "$(pwd)"; then
     _fatal "Start aborted — fix the reinit failure, or run 'devbot reinit' manually."
     exit 1
   fi
@@ -660,9 +667,6 @@ cmd_harness() {
   # herdr is started with no project argument on purpose: it restores its own
   # workspace, which spans projects, and the stack that was just brought up
   # covers every registered project so those panes can reach their services.
-  local launcher
-  launcher="$(_devbot_boot_launcher "${gui}" "${#harness_args[@]}")"
-
   # Run the harness as a child (not exec) so the EXIT/INT/TERM trap can
   # release the session after it returns; preserve the harness exit code.
   local harness_exit=0

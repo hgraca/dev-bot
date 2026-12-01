@@ -653,7 +653,9 @@ EOF
 
 # ── Start refusal outside an initialised project ────────────────────────────
 # A bare `devbot` in a folder that was never initialised must say so and point
-# at `devbot init`; it must not fall through to up.sh and the harness.
+# at `devbot init`; it must not fall through to up.sh and the harness. The one
+# exception is herdr taking the terminal (module on AND its binary resolving),
+# covered by its own tests below.
 
 @test "cmd_harness refuses to start a folder that was never initialised" {
   local bare
@@ -665,9 +667,46 @@ EOF
     cmd_harness
   "
   cd "${PROJECT_ROOT}"
-  rmdir "${bare}"
 
   assert_failure
+  assert_output --partial "Not a dev-bot project:"
   assert_output --partial "devbot init"
   refute_output --partial "up-called"
+  rm -rf "${bare}"
+}
+
+# ── herdr boot owns no project ──────────────────────────────────────────────
+# herdr restores its own workspace and each pane starts the harness in its own
+# project, so the boot that hands over to herdr owns none — and it must leave
+# the folder it was started from untouched.
+
+@test "cmd_harness hands an uninitialised folder to herdr" {
+  local stub="${SANDBOX}/stub-herdr"
+  printf '#!/usr/bin/env bash\nprintf "herdr-ran\\n" > "%s/herdr.log"\n' "${SANDBOX}" >"${stub}"
+  chmod +x "${stub}"
+  export HERDR_BIN_PATH="${stub}"
+  local bare
+  bare="$(mktemp -d)"
+  rm -f "${SANDBOX}/herdr.log" "${SANDBOX}/start-args.log" \
+    "${SANDBOX}/up.log" "${SANDBOX}/reinit.log"
+
+  cd "${bare}"
+  DEV_BOT_ROOT="${SANDBOX}" run bash -c "
+    source '${SANDBOX}/bin/devbot'
+    cmd_harness
+  "
+  cd "${PROJECT_ROOT}"
+
+  assert_success
+  run cat "${SANDBOX}/herdr.log"
+  assert_output "herdr-ran"
+  # The stack still comes up: herdr's panes reach their projects' services.
+  run cat "${SANDBOX}/up.log"
+  assert_output "sessions-at-up=1"
+  # herdr owns the panes — and nothing here may touch this folder: the wiring
+  # reinit would scaffold it, and its baseline is missing by construction.
+  [ ! -f "${SANDBOX}/start-args.log" ]
+  [ ! -f "${SANDBOX}/reinit.log" ]
+  [ -z "$(ls -A "${bare}")" ]
+  rm -rf "${bare}"
 }

@@ -94,6 +94,12 @@ fi
 
 _run_up_scripts() {
   _header_2 "Up Scripts"
+  # A module up.sh writes into the project folder, so a folder
+  # that is not a project has no scripts to run.
+  if [[ ! -f "${PROJECT_DIR}/.devbot.project.jsonc" ]]; then
+    _skip "no project here — module up scripts are project-scoped"
+    return 0
+  fi
   # Deliberately THIS project's set, unlike the compose selection above. A module
   # script is project-scoped: it receives PROJECT_DIR and writes to it
   # (codebase-memory primes that project's index, aws records its verification),

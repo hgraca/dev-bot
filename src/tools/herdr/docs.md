@@ -20,6 +20,11 @@ herdr last exited, so nothing is resumed by dev-bot. Inside one of those panes `
 harness directly, having brought up only what was missing; `--gui` and harness arguments bypass herdr
 entirely, because they ask for the harness itself.
 
+Because herdr restores its own workspace, a boot that hands over to it needs no project of its own:
+`devbot` starts from **any** folder in that case and writes nothing there — no project config, no
+wiring baseline, and no project-scoped module `up.sh` scripts. With the module enabled but the binary
+missing, the harness is started instead — and that still needs an initialised project.
+
 That is why this module no longer owns the docker stack. An older release rendered a shell function
 that ran `devbot up --owner herdr` around the TUI and released the claim on exit; `devbot install` and
 `devbot update` now strip that marked block from both rc files, so a machine that ran the old release
