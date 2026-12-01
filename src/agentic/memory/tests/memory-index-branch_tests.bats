@@ -134,10 +134,29 @@ PY
 }
 
 _write_record() {
-  local proj fingerprint collections_fp
+  local proj fingerprint collections_fp latent global map_json shared global_fp
   proj="$(dirname "$(dirname "$(dirname "$1")")")"
-  fingerprint="$(PATH="$STUB_DIR:$PATH" bash "$TOOL" --fingerprint "${proj}/.agents/memory/latent")"
+  latent="${proj}/.agents/memory/latent"
+  global="${DEV_BOT_ROOT}/storage/global-memories"
+  shared="$(cd "${MODULE_DIR}/../../_shared" && pwd)"
+  fingerprint="$(PATH="$STUB_DIR:$PATH" bash "$TOOL" --fingerprint "${latent}")"
+  global_fp="$(PATH="$STUB_DIR:$PATH" bash "$TOOL" --fingerprint "${global}")"
   collections_fp="$(_collections_fingerprint "$proj")"
+  # The map is keyed by the collection NAMES the resolver derives, not by paths —
+  # and it is what --ensure matches now: a record without it vouches for nothing
+  # and rebuilds once (the deliberate compatibility rule).
+  map_json="$(python3 - "${shared}" "${proj}" "${fingerprint}" "${global_fp}" <<'RECORD_MAP'
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+import memory_collections as m
+
+proj = Path(sys.argv[2]).resolve()
+print(json.dumps({m._project_name(proj): sys.argv[3], m.GLOBAL_COLLECTION: sys.argv[4]}))
+RECORD_MAP
+)"
   python3 -c '
 import json, sys
 json.dump(
@@ -148,11 +167,12 @@ json.dump(
         "corpus": "latent",
         "corpus_fingerprint": sys.argv[5],
         "collections_fingerprint": sys.argv[6],
+        "collection_fingerprints": json.loads(sys.argv[7]),
         "recorded_at": "2026-01-01T00:00:00Z",
     },
     open(sys.argv[1], "w"),
 )
-' "$1" "$2" "$3" "$4" "$fingerprint" "$collections_fp"
+' "$1" "$2" "$3" "$4" "$fingerprint" "$collections_fp" "${map_json}"
 }
 
 # ── AC1: missing record → build + record ─────────────────────────────────────
