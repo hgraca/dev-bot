@@ -11,7 +11,7 @@
     "type": "repo",
     "commit_memory": false,
     "workflow": "worktrees", // worktrees | trunk — how a task is carried end to end; see the Workflows section of the software-development skill
-    "allow_force_push": true // let the agent force-push through the git-force-push tool; the shell guard stays on and the default branch stays protected
+    "allow_force_push": false // let the agent force-push through the git-force-push tool; the shell guard stays on and the default branch stays protected
   },
   "ollama_local_api": "http://localhost:18434", // Ollama API endpoint for model pulls; read only by the opencodebase-index engine — inert when another codebase engine is selected
   "codebase_index_provider": "codebase-memory", // opencodebase-index | codebase-memory (absent => codebase-memory); pin "opencodebase-index" to keep the Ollama-based engine
