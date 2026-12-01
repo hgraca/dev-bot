@@ -69,6 +69,7 @@ For every added or modified test method:
 - If assertions removed or narrowed (e.g. full-row content comparison reduced to header-only), flag as WARNING unless test name also updated to reflect reduced scope.
 - Test named `amounts_are_converted_using_billing_rate` that no longer asserts anything about amounts or conversion is BLOCKER — test name makes promise body must keep.
 - Fixture files (`*.csv`, `*.json`, `*.xml`, snapshot files) updated in changeset but no longer loaded by any test are dead fixtures — flag as WARNING and require deletion or re-use.
+- **A payload shape change breaks the tests you did not touch.** When the changeset adds, removes or renames a field on a value the code emits or accepts — a response payload, a DTO, a serialized array, an event — search the whole suite for assertions on the **old** shape (exact-array comparisons, literal JSON, snapshot files) and require each updated in the same changeset. A new key is not additive to a test that compares the whole array: it turns an untouched, green test red, and a scoped run of only the changed files will not show it. WARNING; BLOCKER when that stale assertion is the only coverage of the shape the change shipped.
 - Verify test classes do NOT import traits/mixins already provided by the base test class. Redundant traits can cause subtle behavior changes.
 - When a test pins documented behaviour by matching prose (a `grep` over a skill or doc file), require the property in **one** matcher: two independent greps each pass while the sentence between them is gone, so the promise in the test name — order, gating, adjacency — silently stops being asserted. WARNING.
 - When a **set** of items is documented in two artefacts that must agree — a skill and a tool's output, a table and the file generated from it — require **one** list asserted against both. A test asserting a representative sample of the items passes while the two artefacts diverge on the rest, and the divergence is what a reader acts on: name the check for the agreement, not for an example of it. WARNING.
@@ -326,6 +327,7 @@ Issue types that apply regardless of technology stack.
     - **Bound by the current revision**: an append-only history keeps old answers forever, so "an entry exists" is not "the current state is answered". Compare against the current head/version, or track a cursor taken before the action.
     - Distinguish "the call failed" from "the answer was empty": a failure mapped to empty looks like a settled result and turns into a timeout or a silent skip.
     - **Push the filter into the query.** A predicate applied client-side after a bounded page (the newest N) silently drops a match that exists beyond the bound; filter upstream, or paginate until the match is found. When the upstream filter needs a canonical value — a full SHA, a resolved id — resolve it first: the short form matches nothing, and that empty answer reads as "no such record".
+    - **An existence probe is a paginated read too.** "Is this already there?" answered from page one turns an item that sits beyond it into a duplicate create — and the API's own duplicate rejection, or the retry it provokes, then reads as the caller's bug rather than the lookup's. Walk the pages before deciding, cap the walk so it terminates, and let an unreadable page mean "unknown" rather than aborting a flow that used to succeed. Require the fixture to place the item on a later page: a single-page fixture passes against both implementations and is no evidence at all.
     - WARNING; BLOCKER when the read drives an irreversible action or a gate.
 15. **A hand-written guard enforces the whole contract, not one token of it** — when the change validates an identifier, name or path segment itself (rather than through a framework validator):
     - Derive the contract from what the code does with the value — a filename, a namespace key, a URL segment, a user-visible id — then check the guard against every form that contract forbids: empty, whitespace, the separator alone, a trailing delimiter. A prefix or presence test that admits an empty remainder (`foo:`, `foo: bar`) passes every happy path and ships a malformed identifier into the place the guard was added to protect.
@@ -817,6 +819,61 @@ Issue types that apply regardless of technology stack.
     - Match on the **structure** of the thing excluded, not on its name. A machine or synthetic account routinely satisfies a pattern written for people; only a field that says what the entry _is_ identifies it. A name-based predicate is a guess that passes review.
     - Assert the exclusion where the set is **consumed**, not only where it is first built: that is the site that would still see the excluded entry.
 
+81. **A derived set is not totalled when it is known incomplete** — when a response combines
+    stored rows with data re-derived at read time:
+
+    - If the derivation can be short (a rejected row, an asynchronous refresh that has not run), the
+      reported totals must not be computed from it. Count only what the response actually serves, and
+      say the answer is behind rather than publishing a number the data cannot justify.
+    - A summary that mixes "rows I have" with "groups I just derived" needs a stated rule for the
+      mismatch window — the state a consumer sees seconds after an edit, which is exactly when they
+      look.
+    - WARNING; BLOCKER when the number is presented as authoritative or drives a decision.
+
+82. **A deliberate absence is not a difference** — when a flag such as stale/changed/outdated is
+    computed by comparing two sets:
+
+    - Exclude the categories that never produce the compared artefact by design. A group that stores
+      no row on purpose (out of scope, not applicable) must not read as "behind"; including it makes
+      the flag permanently true and it stops carrying information.
+    - The mirror case is the same check: an artefact whose category disappeared is stale, so compare
+      only within the categories the derivation actually owns.
+    - WARNING; BLOCKER when the flag becomes a constant for the population it exists to serve.
+
+83. **Sibling writes that must agree are written atomically** — when one logical mutation writes two or more values that have to move together (a cost and the sales figure derived from it, a balance and its ledger row, a row and its denormalised copy):
+
+    - Establish where each write happens: two calls, two `update()`s, a loop over related rows. Two sequential writes are two chances to stop in between, and a guard or exception raised by the second leaves the first committed.
+    - Require them to be one transaction, or require the failure to leave nothing behind — and say which guarantee the code relies on. "The two calls are adjacent" is not a guarantee.
+    - Where a transaction is added, check what the first write already fired that the rollback cannot retract: events, queued jobs, cache invalidation, index refreshes. The transaction makes the database whole; it does not make the notifications whole.
+    - BLOCKER when a partial state is reachable and the second write can refuse.
+
+84. **A side effect dispatched during a write is deferred until that write commits — along every path to it** — when a mutation emits notifications, webhooks, projection or search refreshes, queue jobs or bus commands:
+
+    - Enumerate **every** path from the write to the effect before calling it deferred: the model's own observers and events, any event the write dispatches whose listeners dispatch further work, and any static binding that maps a dispatched event to a queued command — listener tables, routing or bus configuration. Covering the call site the diff touches while a routing table still maps an event to the same effect is the commonest miss, because the mapping is the path nobody greps.
+    - Check each path's timing against the open transaction: work queued inside it can run for a write that later rolls back, and an external signal cannot be recalled.
+    - Establish what the dispatch layer already guarantees before adding a wrapper. A queue or bus that defers to commit by default makes a manual wrapper redundant, and a redundant wrapper is its own defect: it invites the opposite correction from the next reader.
+    - BLOCKER when a rolled-back write still emits an external effect; WARNING when the timing is unspecified and the change neither establishes nor states it.
+
+85. **An operand that looks like an option is passed after `--`** — when a command receives a value
+    that begins with `-`: a literal flag being searched for, a pattern, a file named `-`:
+
+    - Put `--` before it. `grep -qF '--no-track' file` reads the value as `grep`'s own option, exits 2,
+      and never searches the file.
+    - Read what the tool does with the unparsed operand before trusting the shape of the check: many
+      exit 2 rather than 1 or 0, so a probe written as `cmd … || absent` reports "absent" on every
+      input, present or not.
+    - Prove the operand reached the tool: run the command against an input that carries the value and
+      confirm the match, then against one that does not and confirm the miss. A check whose only
+      failing case is an option error has never tested its subject.
+    - WARNING; BLOCKER when the check is the only guard on the behaviour it names.
+
+86. **The architecture linter passing is not evidence that the dependency rule holds** — when a change adds a class, a port, an adapter, or any import that crosses a layer boundary:
+
+    - Read the imports of every file the change touches and decide which layer each belongs to. A lint tool enforces only the rules its configuration encodes: a rule naming the modules that may not be imported leaves every other pair allowed, so a domain class importing a concrete adapter exception passes the arch target, CI's static job and a local review alike while inverting the dependency the layering exists to protect.
+    - When a layer needs a failure contract, an identifier or a value from an adapter, the contract belongs in the port both sides already share — define the exception or value object beside the interface and let the adapter throw or build it. That is the only shape that needs no exception to the rule.
+    - Treat "the tool is green" as a claim about the configuration, not about the code. Name the rule you checked and the files it applied to.
+    - BLOCKER: the inversion reintroduces exactly the coupling the layering exists to prevent, and no automated gate will report it again.
+
 ### Technology-specific
 
 Apply the section for each technology the project uses. Each list merges issue types distilled from past reviews with technology-specific pitfalls of the generic checks above.
@@ -861,6 +918,19 @@ Apply the section for each technology the project uses. Each list merges issue t
    - The same principle applies to any security-relevant library knob the change depends on: check the default, set it explicitly, and say so.
 10. **Credentials hashed before persistence** — for every path that writes a password or credential (provisioning services, factories, seeders, imports):
     - Verify the value is hashed (`Hash::make`, bcrypt, etc.) before storage. A generated credential (`Str::random(...)`) passed raw to a model constructor or repository is stored as plaintext — flag as BLOCKER even when the password is unusable (e.g. SAML-provisioned users excluded from password login).
+
+11. **A cast normalises, so a parsed string is not its value** — when an identifier, amount or date
+    is extracted from a string and then cast:
+
+    - `(int)`/`(float)` accept non-canonical input: `000001` becomes `1`, and a value past the
+      integer range saturates to `PHP_INT_MAX`. A regex that bounds the shape (`\d+`) does not bound
+      the value, so `prefix:000001:000002` resolves a row the caller never named — a 404 turned into
+      someone else's record.
+    - Require a canonical round-trip — `(string) (int) $digits === $digits` — or an equivalent
+      check, next to the pattern itself.
+    - Anchor the pattern with `\z`, not `$`: `$` also matches before a trailing newline, which the
+      round-trip does not catch.
+    - WARNING; BLOCKER on an identifier or a permission-bearing value.
 
 #### Laravel
 
@@ -912,6 +982,13 @@ Apply the section for each technology the project uses. Each list merges issue t
     - Verify the **edge values**: `'/'` is the root path itself, not an empty prefix — trimming slashes from every entry turns it into `''`, which then matches everything or nothing depending on the matcher. Read the framework's implementation (`Illuminate\Routing\Route::hasMatchingPath`, `CorsService::isOriginAllowed`) and copy its normalisation instead of inventing one.
     - Require a test per shape the key can take — flat list, host-keyed, root path — because the flat-list test passes while the other two are dead.
     - WARNING; BLOCKER when the dropped shape or value is the one the deployment actually configures.
+
+14. **A query-builder read bypasses the model's casts** — when a change reads a column with `value()`, `pluck()`, `DB::table()` or a raw `select` instead of loading the model:
+
+    - Verify the caller expects the raw driver type. `Model::query()->whereKey($id)->value('is_backoffice')` returns `1`/`0`, not the `boolean` the model's `casts()` produces, so a strict `=== true` is false and the branch taken is the wrong one. The same holds for dates, enums, decimals and JSON columns.
+    - Prefer the cast attribute off a loaded model (`$model->is_backoffice`); where the scalar route is deliberate, cast explicitly (`(bool) $value`, `(int)`, `CarbonImmutable::parse()`) and say why.
+    - Require a test covering the value the cast decides — both sides, not only the one the fixture happens to produce.
+    - WARNING; BLOCKER when the value decides authorisation, attribution, a status transition or a destructive action.
 
 #### Kubernetes
 
@@ -973,7 +1050,7 @@ Save to `<issue-folder>/REVIEW-YYYY-MM-DD-NNN.md`.
 > - **Procedure Described as Enforcement** — Is a document's instruction kept distinct from a platform guarantee?
 > - **Second-Order Damage While Fixing** — Would each applied fix survive re-reading against its own finding?
 > - **Recurring Issue Types (Generic)** — TOCTOU/concurrent modification? Config-like entity invariants? Migration `down()` restores exact schema? API contract round-trip? Docs match implementation (incl. docblocks)? Docs/runbooks issue only scoped, reversible commands? Architecture/design smells? Atomic commit structure? Configuration & rollout? Per-request performance? Deployment/queue rollout compatibility? Concurrent-race recovery guards the actual failing operation (`new()` vs `save()`)? Bootstrap path for newly-gated admin capabilities? Cached build artifacts renamed or invalidated when their inputs change? Request parameters validated rather than coerced? Blanket filters not defeating an always/never guarantee? Reused checkouts validated before writing? Generated refs unique under concurrency? Symlinked paths resolved before check/copy/stage, and no further than the object they name? Request-supplied ids authorised rather than merely scoped? Second write path repeats the first path's side effects? Every render site of a switched value honours the switch? Generated controls carry distinct accessible names? Gate reads the declaration rather than the subset that exists now? Serialized key renamed or dropped only with a compatibility path (vocabulary included)? Destination established by the tool's own resolution, rewrites included, or refused? Credential graded by every surface (argv, environment, file and directory mode, logs, inspection output, and a new output of a caller-supplied value) with permissions enforced rather than attempted? A hazard documented once applied everywhere it occurs? A timeout budget that exceeds the wait it wraps and survives every boundary it crosses? A contract quantifier ("every", "all") honoured by every case it names? An operation on a shared collection touching only entries the caller created?
-> - **Recurring Issue Types (Technology-specific)** — For each technology in use: PHP (SSRF/untrusted remote input, baselines not grown, `@phpstan-ignore` masking real type mismatches, extension guards cover all required extensions, global state restored in `finally`, `tearDown()` wrapped in nested `try/finally`, PSR-3 logs include `'exception' => $e`, no `@` operator, assumed third-party security defaults, credentials hashed before persistence), Laravel (async command correctness, real middleware stack on tested path, HTTP error/exception semantics, catch-all fallback & HTTP-method semantics, view/layout rendering, `authorize()`/policies use VOs, API resource serialization is scalar, validation bounded to DB column lengths, DB duplicate-key handlers name the violated field, case-sensitive identifiers use binary collation, single-use cache consumption atomic, route params constrained to VO constructors), Kubernetes (manifest consistency, `SkipDryRunOnMissingResource`, `kustomization.yaml` resources)?
+> - **Recurring Issue Types (Technology-specific)** — For each technology in use: PHP (SSRF/untrusted remote input, baselines not grown, `@phpstan-ignore` masking real type mismatches, extension guards cover all required extensions, global state restored in `finally`, `tearDown()` wrapped in nested `try/finally`, PSR-3 logs include `'exception' => $e`, no `@` operator, assumed third-party security defaults, credentials hashed before persistence), Laravel (async command correctness, real middleware stack on tested path, HTTP error/exception semantics, catch-all fallback & HTTP-method semantics, view/layout rendering, `authorize()`/policies use VOs, API resource serialization is scalar, validation bounded to DB column lengths, DB duplicate-key handlers name the violated field, case-sensitive identifiers use binary collation, single-use cache consumption atomic, route params constrained to VO constructors, query-builder reads bypass model casts), Kubernetes (manifest consistency, `SkipDryRunOnMissingResource`, `kustomization.yaml` resources)?
 > - **Code Style** — Symbols imported? No FQCNs inline? Explicit guards? Sealed/final convention?
 > - **Role Compliance** — All code changes made by the developer?
 > - **Documentation** — Manual config steps documented? Obsolete steps removed?
