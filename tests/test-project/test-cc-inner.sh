@@ -230,12 +230,17 @@ if [[ "${DEVBOT_TEST_HEADLESS:-0}" == "1" ]]; then
   # launcher's flag, never through a rule in a settings file: no project's
   # consent boundary moves, and the disputed `mcp__<server>__*` glob form is not
   # needed. `devbot` forwards every arg but `--gui`, so the flag reaches claude.
+  #
+  # The PROMPT comes first on purpose: `--allowedTools` is variadic, so a flag
+  # placed before the prompt swallows it as another tool name and claude exits
+  # with "Input must be provided ... when using --print" (caught by a container
+  # round, not by anything local).
   ALLOWED_ARGS=(--allowedTools mcp__websearch__web_search_exa)
   if [[ -n "${DEVBOT_TEST_CLAUDE_MODEL:-}" ]]; then
-    devbot -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" "${ALLOWED_ARGS[@]}" "/devbot:audit" 2>&1 \
+    devbot -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" "/devbot:audit" "${ALLOWED_ARGS[@]}" 2>&1 \
       | tee /app/.agents/logs/devbot-audit-run.log
   else
-    devbot -p "${ALLOWED_ARGS[@]}" "/devbot:audit" 2>&1 | tee /app/.agents/logs/devbot-audit-run.log
+    devbot -p "/devbot:audit" "${ALLOWED_ARGS[@]}" 2>&1 | tee /app/.agents/logs/devbot-audit-run.log
   fi
   AUDIT_RC=${PIPESTATUS[0]}
   set -e
@@ -266,7 +271,7 @@ if [[ "${DEVBOT_TEST_HEADLESS:-0}" == "1" ]]; then
       # report only; a second miss is a real failure the gate must see.
       echo "↻ audit ended without a report — asking for it once more"
       retry_report="/app/.agents/memory/thinking/devbot-audit-${DEVBOT_AUDIT_NN:-next}.md"
-      claude -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" "${ALLOWED_ARGS[@]}" \
+      claude -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" \
         "You ran the /devbot:audit checklist and stopped before writing the report. Write it now to ${retry_report}, covering the sections you verified and naming the FAIL rows you found with their evidence. Do not re-run any checks; write the report, then stop." \
         2>&1 | tee -a /app/.agents/logs/devbot-audit-run.log
       audit_report=""
