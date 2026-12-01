@@ -787,18 +787,23 @@ _engine_build() {
       fi
     done < <(_collection_rows)
     [[ "${PROJECT_BUILD_RC}" == "0" ]] || return 1
+    # Sample every row's fingerprint BEFORE the update runs: a file that changes
+    # while it runs would otherwise be recorded as covered by an index that
+    # never saw it (the mdctx branch samples before its build for the same
+    # reason).
+    local pending_fps=""
+    while IFS="$(printf '\t')" read -r key path kind _ index physical; do
+      [[ -d "${path}" && -n "${physical}" ]] || continue
+      pending_fps="${pending_fps}${physical}|${index}"$'\t'"$(_current_corpus_fingerprint "${path}")"$'\n'
+    done < <(_collection_rows)
     qmd cleanup
     CLEANUP_BUILD_RC=$?
     qmd update
     PROJECT_BUILD_RC=$?
     # Its update reindexes every registered collection, so a successful run has
-    # built them all. Record each row, or --ensure — which now matches per row —
-    # would find no entry and rebuild on every search.
+    # built them all — record the fingerprints sampled before it.
     if [[ "${PROJECT_BUILD_RC}" == "0" ]]; then
-      while IFS="$(printf '\t')" read -r key path kind _ index physical; do
-        [[ -d "${path}" && -n "${physical}" ]] || continue
-        BUILT_FPS="${BUILT_FPS}${physical}|${index}"$'\t'"$(_current_corpus_fingerprint "${path}")"$'\n'
-      done < <(_collection_rows)
+      BUILT_FPS="${BUILT_FPS}${pending_fps}"
     fi
   fi
 }
