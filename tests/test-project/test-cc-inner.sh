@@ -224,11 +224,18 @@ if [[ "${DEVBOT_TEST_HEADLESS:-0}" == "1" ]]; then
   AUDIT_START=$(date +%s)
   ( while :; do sleep 60; echo "  ⏱ audit still running ($(( $(date +%s) - AUDIT_START ))s)…"; done ) & AUDIT_HB=$!
   set +e
+  # Claude Code asks approval per MCP tool the first time it is called, and an
+  # unattended run cannot answer — the audit's websearch probe was refused for
+  # exactly that (audit-01 NOTE 3). Grant the one tool for THIS run through the
+  # launcher's flag, never through a rule in a settings file: no project's
+  # consent boundary moves, and the disputed `mcp__<server>__*` glob form is not
+  # needed. `devbot` forwards every arg but `--gui`, so the flag reaches claude.
+  ALLOWED_ARGS=(--allowedTools mcp__websearch__web_search_exa)
   if [[ -n "${DEVBOT_TEST_CLAUDE_MODEL:-}" ]]; then
-    devbot -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" "/devbot:audit" 2>&1 \
+    devbot -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" "${ALLOWED_ARGS[@]}" "/devbot:audit" 2>&1 \
       | tee /app/.agents/logs/devbot-audit-run.log
   else
-    devbot -p "/devbot:audit" 2>&1 | tee /app/.agents/logs/devbot-audit-run.log
+    devbot -p "${ALLOWED_ARGS[@]}" "/devbot:audit" 2>&1 | tee /app/.agents/logs/devbot-audit-run.log
   fi
   AUDIT_RC=${PIPESTATUS[0]}
   set -e
@@ -259,7 +266,7 @@ if [[ "${DEVBOT_TEST_HEADLESS:-0}" == "1" ]]; then
       # report only; a second miss is a real failure the gate must see.
       echo "↻ audit ended without a report — asking for it once more"
       retry_report="/app/.agents/memory/thinking/devbot-audit-${DEVBOT_AUDIT_NN:-next}.md"
-      claude -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" \
+      claude -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" "${ALLOWED_ARGS[@]}" \
         "You ran the /devbot:audit checklist and stopped before writing the report. Write it now to ${retry_report}, covering the sections you verified and naming the FAIL rows you found with their evidence. Do not re-run any checks; write the report, then stop." \
         2>&1 | tee -a /app/.agents/logs/devbot-audit-run.log
       audit_report=""
