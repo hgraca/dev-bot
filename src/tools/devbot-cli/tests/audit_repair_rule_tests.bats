@@ -20,6 +20,7 @@ setup() {
   ROOT="$(cd "${TEST_DIR}/../../../.." && pwd)"
   RUNNER="${ROOT}/tests/test-project/full-audit.sh"
   COMMAND="${ROOT}/src/tools/devbot-cli/commands/audit-fix.md"
+  AUDIT_MD="${ROOT}/src/tools/devbot-cli/commands/audit.md"
 }
 
 @test "the runner's header carries the repair-once exception" {
@@ -53,4 +54,14 @@ setup() {
   assert_output "1"
   run grep -c "cannot resolve inside the container" "${COMMAND}"
   assert_output "1"
+}
+
+@test "the audit cites the v2 hook decision instead of failing on it" {
+  # Left unpinned, every round re-raises the decided absence as a FAIL row.
+  run grep -c "ADRs/20261201112851-v2-declares-unported-v1-hooks.md" "${AUDIT_MD}"
+  assert_output "1"
+  run grep -c "verified, no change" "${AUDIT_MD}"
+  assert_success
+  run grep -c "never a FAIL row" "${AUDIT_MD}"
+  assert_success
 }
