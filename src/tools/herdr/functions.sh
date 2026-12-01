@@ -18,23 +18,35 @@ source "${MODULE_DIR}/../../_shared/functions.sh"
 HERDR_SHELL_RCS=(".bashrc" ".zshrc")
 
 _herdr_installed() {
-  command -v herdr >/dev/null 2>&1
+  _herdr_binary >/dev/null
+}
+
+# The installer lands the binary in ~/.local/bin, which is often not on PATH —
+# a host where herdr runs fine and `command -v herdr` still fails.
+_herdr_binary() {
+  if command -v "${HERDR_BIN_PATH:-herdr}" >/dev/null 2>&1; then
+    command -v "${HERDR_BIN_PATH:-herdr}"
+    return 0
+  fi
+  local installed="${HERDR_INSTALL_DIR:-${HOME}/.local/bin}/herdr"
+  [[ -x "${installed}" ]] && printf '%s\n' "${installed}"
 }
 
 # Official installer: fetches the release manifest, verifies the SHA-256 and
 # drops the binary in ~/.local/bin (or HERDR_INSTALL_DIR). Linux and macOS.
 _herdr_install() {
   if _herdr_installed; then
-    _skip "herdr already installed: $(command -v herdr)"
+    _skip "herdr already installed: $(_herdr_binary)"
     return 0
   fi
 
   _info "installing herdr…"
-  if ! curl -fsSL https://herdr.dev/install.sh | sh; then
+  # Bounded: a boot may call this with the user waiting for a terminal.
+  if ! curl -fsSL --connect-timeout 10 --max-time 60 https://herdr.dev/install.sh | sh; then
     _error "herdr install failed — see https://herdr.dev"
     return 1
   fi
-  if ! _herdr_installed; then
+  if ! command -v herdr >/dev/null 2>&1; then
     _warn "herdr is installed but not on PATH — add ~/.local/bin to it"
     return 0
   fi
@@ -42,14 +54,15 @@ _herdr_install() {
 }
 
 _herdr_update_binary() {
-  if ! _herdr_installed; then
+  local binary
+  if ! binary="$(_herdr_binary)"; then
     _herdr_install
     return $?
   fi
 
   _info "updating herdr…"
-  if herdr update; then
-    _ok "herdr updated: $(herdr --version 2>/dev/null | head -1)"
+  if "${binary}" update; then
+    _ok "herdr updated: $("${binary}" --version 2>/dev/null | head -1)"
   else
     _warn "herdr update failed — keeping the installed version"
   fi
@@ -75,13 +88,17 @@ _herdr_merge_config() {
   local cfg="${XDG_CONFIG_HOME:-${HOME}/.config}/herdr/config.toml"
   local setting='window_title = "{terminal_title}"'
   local header='^[[:space:]]*\[[[:space:]]*ui[[:space:]]*\][[:space:]]*(#.*)?$'
+  # Every herdr call below goes through the resolved path: the installer lands
+  # it off PATH, where a bare `herdr` does not run at all.
+  local binary
+  binary="$(_herdr_binary)" || true
 
   # A config that already fails to parse would make every post-merge check fail
   # and turn the revert into an accusation of this key: establish the baseline
   # first, and say what is actually wrong instead of touching the file.
-  if _herdr_installed; then
+  if [[ -n "${binary}" ]]; then
     local baseline
-    baseline="$(herdr config check 2>&1 || true)"
+    baseline="$("${binary}" config check 2>&1 || true)"
     if [[ "${baseline}" == *"parse error"* ]]; then
       _warn "herdr: ${cfg} does not parse already — window_title not merged:"
       printf '%s\n' "${baseline}" | sed -e 's/^/      /' | head -3 >&2
@@ -127,16 +144,16 @@ _herdr_merge_config() {
     return 0
   fi
 
-  if _herdr_installed; then
+  if [[ -n "${binary}" ]]; then
     local diagnostics
-    diagnostics="$(herdr config check 2>&1 || true)"
+    diagnostics="$("${binary}" config check 2>&1 || true)"
     if [[ "${diagnostics}" == *"parse error"* ]]; then
       _warn "herdr: window_title would break ${cfg} — reverting"
       cat "${cfg}.devbot-bak" >"${cfg}"
       rm -f "${cfg}.devbot-bak"
       return 0
     fi
-    herdr server reload-config >/dev/null 2>&1 \
+    "${binary}" server reload-config >/dev/null 2>&1 \
       && _info "herdr: config reloaded into the running server"
   fi
 

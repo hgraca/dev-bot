@@ -1086,29 +1086,77 @@ _devbot_get_harness() {
 #   Prints "herdr" or "harness" — what a bare `devbot` hands the terminal to
 #   once the container stack is up.
 #
-#   herdr takes it only when the machine actually uses it: the module is enabled
-#   and the binary resolves (HERDR_BIN_PATH, else `herdr` on PATH). `--gui` and
-#   harness arguments ask for the harness itself, so both bypass herdr. So does a
-#   herdr PANE: herdr is already the parent there and restores the harness in its
-#   own session, so re-entering it would either recurse or steal the pane.
-#   HERDR_ENV/HERDR_PANE_ID are the same pair the pane-title plugins key off.
+#   The bypasses and the module gate are `_devbot_herdr_wanted`'s; on top of
+#   them herdr takes the terminal only when its binary resolves (HERDR_BIN_PATH,
+#   else `herdr` on PATH).
+
+# herdr may take the boot: nothing asked for the harness,
+# this is no herdr pane, and the module is enabled.
+_devbot_herdr_wanted() {
+  local gui="${1:-false}" arg_count="${2:-0}"
+
+  if [[ "${gui}" == "true" || "${arg_count}" -gt 0 ]]; then
+    return 1
+  fi
+  if [[ "${HERDR_ENV:-}" == "1" && -n "${HERDR_PANE_ID:-}" ]]; then
+    return 1
+  fi
+  _devbot_module_enabled herdr
+}
 
 _devbot_boot_launcher() {
   local gui="${1:-false}" arg_count="${2:-0}"
 
-  if [[ "${gui}" == "true" || "${arg_count}" -gt 0 ]]; then
-    printf 'harness'
-    return 0
-  fi
-  if [[ "${HERDR_ENV:-}" == "1" && -n "${HERDR_PANE_ID:-}" ]]; then
-    printf 'harness'
-    return 0
-  fi
-  if _devbot_module_enabled herdr && command -v "${HERDR_BIN_PATH:-herdr}" >/dev/null 2>&1; then
+  if _devbot_herdr_wanted "${gui}" "${arg_count}" \
+    && command -v "${HERDR_BIN_PATH:-herdr}" >/dev/null 2>&1; then
     printf 'herdr'
     return 0
   fi
   printf 'harness'
+}
+
+# herdr runs only with its binary; without one the
+# boot starts the harness — install it here.
+_devbot_resolve_herdr() {
+  local installed="${1:-}"
+  if command -v "${HERDR_BIN_PATH:-herdr}" >/dev/null 2>&1; then
+    return 0
+  fi
+  if [[ -n "${installed}" && -x "${installed}" ]]; then
+    export HERDR_BIN_PATH="${installed}"
+    return 0
+  fi
+  return 1
+}
+
+_devbot_install_herdr_if_wanted() {
+  local gui="${1:-false}" arg_count="${2:-0}"
+  local installed="${HERDR_INSTALL_DIR:-${HOME}/.local/bin}/herdr"
+
+  _devbot_herdr_wanted "${gui}" "${arg_count}" || return 0
+  _devbot_resolve_herdr "${installed}" && return 0
+
+  # Two starts on one machine must not install at once,
+  # and the one that waited re-checks what the winner wrote.
+  local lock="${DEV_BOT_ROOT}/storage/run/herdr-install.lock"
+  if ! _devbot_lock_wait "${lock}" 90 \
+    "waiting for another devbot to install herdr"; then
+    _warn "herdr install skipped — could not take its lock"
+    return 0
+  fi
+  if _devbot_resolve_herdr "${installed}"; then
+    { exec 200>&-; } 2>/dev/null || true
+    return 0
+  fi
+
+  bash "${DEV_BOT_ROOT}/src/tools/herdr/install.sh" \
+    || _warn "herdr install failed — starting the harness instead"
+  { exec 200>&-; } 2>/dev/null || true
+
+  # It lands in ~/.local/bin, often not on PATH.
+  # The launch needs the path, not the name.
+  _devbot_resolve_herdr "${installed}" || true
+  return 0
 }
 
 # ── GUI launch (devbot --gui) ─────────────────────────────────────────────────────

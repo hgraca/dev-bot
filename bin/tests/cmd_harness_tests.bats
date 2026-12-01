@@ -130,6 +130,18 @@ EOF
   export HERDR_BIN_PATH="${SANDBOX}/no-such-herdr"
   unset HERDR_ENV HERDR_PANE_ID
 
+  # A boot with the module enabled and no binary installs herdr, so the sandbox
+  # needs the installer target: it records the call and plants nothing, leaving
+  # the harness path every other test asserts on. The landing dir is pinned so a
+  # real ~/.local/bin/herdr cannot leak into the decision.
+  mkdir -p "${SANDBOX}/src/tools/herdr" "${SANDBOX}/local-bin"
+  export HERDR_INSTALL_DIR="${SANDBOX}/local-bin"
+  cat >"${SANDBOX}/src/tools/herdr/install.sh" <<EOF
+#!/usr/bin/env bash
+printf 'install-ran\n' >> "${SANDBOX}/herdr-install.log"
+exit 0
+EOF
+
   _write_baseline
 }
 
@@ -673,6 +685,32 @@ EOF
   assert_output --partial "devbot init"
   refute_output --partial "up-called"
   rm -rf "${bare}"
+}
+
+# ── The boot installs herdr when the module is enabled and it is missing ─────
+
+@test "cmd_harness installs herdr and hands it the terminal" {
+  # The boot runs the module's own installer, and what it lands is what the
+  # launcher sees: a binary outside PATH still takes the terminal, because the
+  # helper resolves its path.
+  cat >"${SANDBOX}/src/tools/herdr/install.sh" <<INSTALL
+#!/usr/bin/env bash
+cat > "${HERDR_INSTALL_DIR}/herdr" <<'SH'
+#!/usr/bin/env bash
+printf 'herdr-ran\n' > "\$(dirname "\$0")/../herdr.log"
+SH
+chmod +x "${HERDR_INSTALL_DIR}/herdr"
+exit 0
+INSTALL
+  rm -f "${SANDBOX}/herdr.log" "${SANDBOX}/start-args.log"
+
+  _run_cmd_harness
+
+  assert_success
+  run cat "${SANDBOX}/herdr.log"
+  assert_output "herdr-ran"
+  # herdr owns the panes: the harness start belongs to it.
+  [ ! -f "${SANDBOX}/start-args.log" ]
 }
 
 # ── herdr boot owns no project ──────────────────────────────────────────────

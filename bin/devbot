@@ -597,6 +597,10 @@ cmd_harness() {
     unset DEV_BOT_GUI
   fi
 
+  # Install a missing herdr first, so the launcher
+  # hands over instead of starting the harness.
+  _devbot_install_herdr_if_wanted "${gui}" "${#harness_args[@]}"
+
   # herdr runs its panes in their own projects, so
   # this boot owns none — it may run anywhere.
   local launcher

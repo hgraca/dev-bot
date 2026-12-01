@@ -72,4 +72,6 @@ that does not hold the pane, and a source that takes the pane from `herdr:openco
 
 **Disabled by default**: opt in with `"modules": { "herdr": true }` in `.devbot.global.jsonc`, then run `devbot install`. The **global** map is the switch: install and update provision the machine, not a project, so a project-file entry changes nothing here. A disabled module installs no binary — but it still retires the old wrapper block, because that block must not keep running `up` on a machine that has moved on.
 
+A bare `devbot` also installs a missing binary before it decides what takes the terminal, so enabling the module and starting devbot is enough — no separate install step. A binary the installer already landed in `~/.local/bin` counts as installed even when that directory is not on `PATH`, so the install runs once. A failed install (offline, say) warns and starts the harness, and is retried on the next boot; `--gui`, harness arguments and a herdr pane never trigger one.
+
 The `1.25.0` migration writes the explicit `false` for a config that names neither module, and leaves a value the machine set itself alone — the module scripts run before the reconciler, so the default has to be there first.

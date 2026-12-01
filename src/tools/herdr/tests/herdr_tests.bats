@@ -50,6 +50,9 @@ EOF
   # A deterministic PATH: the host's own ~/.local/bin/herdr must not be
   # mistaken for this module's install.
   export PATH="${SANDBOX_BIN}:/usr/local/bin:/usr/bin:/bin"
+  # Nor may a herdr-provided path count: this suite runs inside a herdr pane,
+  # whose environment carries the host binary.
+  unset HERDR_BIN_PATH
   : >"${BATS_TEST_TMPDIR}/herdr.calls"
 
   # A curl stub that "installs" herdr from the official script: what the module
@@ -94,6 +97,23 @@ _with_herdr_back() {
   assert_output --partial "https://herdr.dev/install.sh"
   run test -x "${SANDBOX_BIN}/herdr"
   assert_success
+}
+
+@test "an installed binary off PATH still counts as installed" {
+  # The installer lands in ~/.local/bin, which is often not on PATH: a boot that
+  # (or an update that) only asked `command -v` would download it again.
+  _without_herdr
+  mkdir -p "${HOME}/.local/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${HOME}/.local/bin/herdr"
+  chmod +x "${HOME}/.local/bin/herdr"
+
+  run _herdr_installed
+  assert_success
+
+  run _herdr_install
+  assert_success
+  assert_output --partial "already installed"
+  [ ! -s "${BATS_TEST_TMPDIR}/curl.calls" ]
 }
 
 @test "install leaves an installed herdr alone" {
@@ -281,6 +301,25 @@ EOF
   _herdr_merge_config
 
   run cat "${BATS_TEST_TMPDIR}/herdr.calls"
+  assert_output --partial "server reload-config"
+}
+
+@test "config merge calls the resolved binary, not the bare name" {
+  # The installer lands herdr off PATH: a bare `herdr` would silently skip both
+  # the validation and the reload.
+  _without_herdr
+  mkdir -p "${HOME}/.local/bin"
+  cat >"${HOME}/.local/bin/herdr" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"${BATS_TEST_TMPDIR}/herdr.calls"
+exit 0
+EOF
+  chmod +x "${HOME}/.local/bin/herdr"
+
+  _herdr_merge_config
+
+  run cat "${BATS_TEST_TMPDIR}/herdr.calls"
+  assert_output --partial "config check"
   assert_output --partial "server reload-config"
 }
 
