@@ -2,9 +2,12 @@
 date: 2026-11-11
 keywords: ["agent-communication", "session.idle", "opencode", "validator"]
 supersedes: ["learnings/20260928095501-session-idle-nudge-system-removed.md"]
+superseded_by: ["ADRs/20261202212000-01-idle-validator-nudges-instead-of-logging.md"]
 ---
 
 # agent-communication runs a log-only validator on session.idle
+
+> **Superseded in part by** `ADRs/20261202212000-01-idle-validator-nudges-instead-of-logging.md` (2026-12-02) — the pass now nudges an unbacked `[WAITING_FOR_PTY]` on opencode v2 and Claude Code; it stays log-only on opencode v1.
 
 `agent-communication` is still a marker/PR-URL validator, but it now has an OpenCode plugin:
 `hooks/opencode/on-session-idle-validate.ts`, registered by `hooks.json` for `session.idle`. On each
