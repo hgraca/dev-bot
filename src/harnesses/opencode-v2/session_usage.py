@@ -24,11 +24,7 @@ def _connect(path):
     return sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True)
 
 
-def _session_model(row):
-    try:
-        meta = json.loads(row or "{}")
-    except ValueError:
-        return "", ""
+def _model_ids(meta):
     if not isinstance(meta, dict):
         return "", ""
     return str(meta.get("providerID") or ""), str(
@@ -36,8 +32,18 @@ def _session_model(row):
     )
 
 
+def _session_model(row):
+    try:
+        meta = json.loads(row or "{}")
+    except ValueError:
+        return "", ""
+    return _model_ids(meta)
+
+
 def _context_tokens(tokens):
-    cache = tokens.get("cache") or {}
+    cache = tokens.get("cache")
+    if not isinstance(cache, dict):
+        cache = {}
     return (
         int(tokens.get("input") or 0)
         + int(tokens.get("output") or 0)
@@ -77,12 +83,23 @@ def gather(session_id, db_path=None):
     total = 0
     for (raw,) in messages:
         try:
-            tokens = json.loads(raw).get("tokens") or {}
+            data = json.loads(raw)
         except (ValueError, AttributeError):
             continue
-        total = _context_tokens(tokens)
-        if total > 0:
-            break
+        if not isinstance(data, dict) or total > 0:
+            continue
+        tokens = data.get("tokens")
+        if not isinstance(tokens, dict):
+            continue
+        row_tokens = _context_tokens(tokens)
+        if row_tokens <= 0:
+            continue
+        total = row_tokens
+        # session_v2.model is NULL for some 2.3.x sessions, so take the model
+        # from the row that supplied the usage — a newer in-flight row may
+        # record a different model, and its limit would not describe this count.
+        if not model:
+            provider, model = _model_ids(data.get("model"))
     if total <= 0:
         return {"error": "no-usage", "session": session_id}
     return {

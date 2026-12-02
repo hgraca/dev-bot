@@ -133,3 +133,50 @@ PY
   assert_success
   assert_output --partial '"harness": "claudecode"'
 }
+
+@test "resolves the limit for a v2 session whose session row carries no model" {
+  # 2.3.2 leaves session_v2.model NULL while every assistant row records the
+  # model, so the tool must reach the percentage through the message.
+  V2DB="$TMP/opencode-v2.db"
+  python3 - "$V2DB" <<'PY'
+import json, sqlite3, sys
+conn = sqlite3.connect(sys.argv[1])
+conn.executescript(
+    """
+    CREATE TABLE session_v2 (id text PRIMARY KEY, model text);
+    CREATE TABLE session_message (
+        session_id text NOT NULL, type text NOT NULL,
+        seq integer NOT NULL, data text NOT NULL
+    );
+    """
+)
+conn.execute("INSERT INTO session_v2 (id, model) VALUES (?, NULL)", ("ses_v2null",))
+conn.execute(
+    "INSERT INTO session_message (session_id, type, seq, data) VALUES (?, ?, ?, ?)",
+    (
+        "ses_v2null",
+        "assistant",
+        0,
+        json.dumps(
+            {
+                "model": {"id": "deepseek-flash", "providerID": "deepseek"},
+                "tokens": {"input": 262144, "output": 0},
+                "content": [],
+            }
+        ),
+    ),
+)
+conn.commit()
+conn.close()
+PY
+
+  run env \
+    OPENCODE_DB_PATH="$V2DB" \
+    OPENCODE_MODELS_JSON="$CATALOG" \
+    DEV_BOT_SESSION_USAGE_HARNESS=opencode-v2 \
+    "$TOOL" --session ses_v2null
+
+  assert_success
+  assert_output --partial "(25.0%)"
+  assert_output --partial "deepseek/deepseek-flash"
+}
