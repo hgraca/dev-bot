@@ -20,6 +20,7 @@
   // key alone decides which one is wired, and a harness name in this map is
   // silently ignored.
   "modules": {
+    "amplitude": false,
     "atlassian": false,
     "aws": false,
     "figma": false,
@@ -149,6 +150,13 @@
   //   }
   // },
   "autobot": {},
+  // Amplitude MCP connection. `host` names the data-residency region: `eu`
+  // (default) or `us`. The module is opt-in and registers an `amplitude` server
+  // disabled by default (set `enabled: true` to wire it on). A project value
+  // overrides this global one.
+  // Example:
+  // "amplitude": { "host": "us", "enabled": true },
+  "amplitude": { "host": "eu" },
   // NetSuite MCP connection. `account_id` is the NetSuite account the project
   // connects as; the module ships enabled and registers a `netsuite-<account>`
   // server disabled by default (set `enabled: true` to wire it on). A project

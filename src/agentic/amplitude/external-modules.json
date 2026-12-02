@@ -1,0 +1,14 @@
+{
+  "amplitude-analytics-skills": {
+    "url": "https://github.com/amplitude/builder-skills.git",
+    "paths": {
+      "skills": "analytics-skills/skills"
+    }
+  },
+  "amplitude-engineering-skills": {
+    "url": "https://github.com/amplitude/builder-skills.git",
+    "paths": {
+      "skills": "engineering-skills/skills"
+    }
+  }
+}

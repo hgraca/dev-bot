@@ -971,6 +971,42 @@ own access keys, so a misconfigured profile would otherwise have the agent
 acting as the source identity with whatever that key can do — a silent
 escalation, visible only later in CloudTrail.
 
+### `amplitude`
+
+Amplitude organisation for the MCP server. The `amplitude` module is **opt-in**
+(`modules.amplitude: true`); its `init.sh` builds the region's URL from this
+value and emits an `amplitude-<region>` dynamic manifest with the server
+`enabled: false` — wired but not started, so it is connected from the harness
+when needed. The region is part of the server name because opencode stores MCP
+authentication per server name: one shared `amplitude` key would make an EU and
+a US project overwrite each other's credential.
+
+```jsonc
+// .devbot.global.jsonc — machine default
+"amplitude": { "host": "eu" }
+
+// .devbot.project.jsonc — overrides the global value for this project
+"amplitude": { "host": "us", "enabled": true }
+```
+
+`host` names the data-residency region and must be `eu` (the default when unset)
+or `us`; the two regions run separate hosts (`mcp.eu.amplitude.com` and
+`mcp.amplitude.com`). An unrecognised value removes the server from the project
+and warns rather than registering a host that would answer with nothing — the
+wrong region does not fail loudly, it fails at OAuth and lists no projects. The
+value is not a secret — authentication is OAuth 2.0, run once per machine by the
+harness (`opencode mcp auth amplitude-<region>`, or `/mcp` in Claude Code). See the
+[Amplitude module page](/modules/agentic/amplitude) for the skills it vendors and
+the RBAC actions that gate writes.
+
+`enabled` (default `false`) sets the emitted server's initial state. opencode can
+also flip it from its MCP dialog; set it here when the harness is Claude Code,
+where a disabled server is omitted from `.mcp.json` and there is no per-server
+toggle.
+
+A project that sets `modules.amplitude: false` gets no server, and a reinit
+prunes a key a previous run registered.
+
 ### `netsuite`
 
 NetSuite account for the MCP server. The `netsuite` module ships **enabled by
