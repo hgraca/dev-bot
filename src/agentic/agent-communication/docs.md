@@ -22,6 +22,27 @@ is opt-in because only a caller holding the message's tool parts can judge it; a
 invocation keeps marker-only semantics. The same pass names the marker the message actually ends on
 (the one leading the last line), so a caller never has to re-derive it.
 
+## When the claim has nothing behind it
+
+An unbacked claim is not only logged. The host that can reach the agent says so, in the same
+execution, so the turn is never taken as final.
+
+| Host        | What it checks                       | What it does                                       |
+| ----------- | ------------------------------------ | -------------------------------------------------- |
+| opencode v2 | the host's own list of running work  | steers a synthetic message into the same execution |
+| Claude Code | `--require-wait` over the transcript | answers the `Stop` with the sentence as guidance   |
+
+The v2 pass decides the wait from what the harness says is still running, so it infers nothing from
+the message's tool parts; it reads the message only to see which marker ends the turn, and it stays
+quiet when the host reports no background state at all. There is no nudge limit — a turn that repeats
+the claim is corrected again. On Claude Code the platform itself stops honouring consecutive `Stop`
+continuations past its own limit: the hook still runs, but its guidance is no longer acted on. A v2
+host has no such ceiling, so an agent that never starts the wait keeps being steered.
+
+The validator reports this case as exit **3**. Both `1` and `3` are findings — the idle pass marks the
+message checked on either — and `3` names this one specifically, so a caller can tell an unbacked
+claim from any other failure. Hosts that can only log still do exactly that.
+
 ## Reporting to herdr
 
 Inside a [herdr](/modules/tools/herdr) pane the same idle pass publishes that marker to the pane as
@@ -36,9 +57,10 @@ publishes: it shares the pane, so its marker is not the pane's turn end.
 
 The pass runs on **opencode v1** through this module's hook. A v2 host skips module plugin hooks, so
 the harness ships `agent-communication-idle`, a v2 adapter package that wraps the same pass against a
-v2 context. On **Claude Code** the Stop hook hands its transcript to `tools/claudecode-idle.sh`, which
-rebuilds the last assistant turn, validates it, and publishes the same token — there is no plugin API
-to wrap there.
+v2 context, and `agent-communication-wait-nudge`, which carries the nudge above. On **Claude Code**
+the Stop hook hands its transcript to `tools/claudecode-idle.sh`, which rebuilds the last assistant
+turn, validates it, answers an unbacked wait with guidance, and publishes the same token — there is
+no plugin API to wrap there.
 
 A turn that pauses also labels the pane's `idle` state: `working (pty)` for `[WAITING_FOR_PTY]` and
 `unfinished` for `[PARTIAL]`, with every other marker clearing the label. This is the state's _text_,

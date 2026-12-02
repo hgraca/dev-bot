@@ -408,6 +408,13 @@ lives on this host, and the adapter says which is which once in `hooks.log`:
 - `agent-communication-idle` **runs as a v2 package** — the module's
   `hooks.json` names `.opencode/plugins/agent-communication-idle` (via its
   `v2CoveredBy` key), and the adapter logs it at info as relocated;
+- `agent-communication-wait-nudge` is a **harness-owned package with no V1
+  counterpart**. It hooks the host's own `experimental.idle` pass, whose
+  `background` list says what is still running, and steers a synthetic message
+  back when a turn ends on `[WAITING_FOR_PTY]` with nothing behind it. Input
+  admitted by that hook runs in the same execution, so the session never
+  reaches the idle state a separate turn would have to be woken from; the
+  handler swallows its own failures rather than break the turn;
 - `auto-recover` and `watchdog-silent-stall` have **no v2 implementation**: a
   V1 plugin factory does not run under v2, and nothing replaces them, so the
   adapter warns, naming both. On this host a transient provider error is
