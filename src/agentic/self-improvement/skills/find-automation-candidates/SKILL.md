@@ -1,5 +1,5 @@
 ---
-name: find-automation-candidates
+name: devbot:find-automation-candidates
 description: "Use when the recurring command chains an agent types should be turned into scripts. Triggers on 'find automation candidates', 'what can we automate', 'which commands deserve a script', 'mine the session history', 'what do I keep typing'."
 ---
 

@@ -41,7 +41,9 @@ disk_commands() {
 
 @test "the skill declares its front matter" {
     run front_matter "$SKILL"
-    assert_output --partial "name: find-automation-candidates"
+    # Prefixed like every other devbot skill: an unprefixed id registers the
+    # skill under its bare name, which the host then resolves differently.
+    assert_output --partial "name: devbot:find-automation-candidates"
     assert_output --partial "description: "
 }
 
