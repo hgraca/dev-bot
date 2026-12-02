@@ -107,6 +107,40 @@ load 'init_test_helper'
   grep -q "agent-communication-idle/index.ts" "${pkg}/index.ts" || fail "index.ts does not re-export the adapter"
 }
 
+@test "init links the agent-communication wait nudge as a server plugin" {
+  # Harness-owned and absent from the module's hooks.json, so nothing but this
+  # test proves the package survives _retire_stale_plugin_dirs.
+  scenario default
+
+  local pkg="${PROJECT}/.opencode/plugins/agent-communication-wait-nudge"
+  [ -f "${pkg}/index.ts" ] || fail "no server part at ${pkg}"
+  grep -q "agent-communication-wait-nudge/index.ts" "${pkg}/index.ts" ||
+    fail "index.ts does not re-export the plugin"
+}
+
+@test "every hook package is declared, so no package is retired on the next init" {
+  # The declaration list is hand-maintained: a new package, directory or bare
+  # .ts file, that omits it is linked and then deleted, which no other test can
+  # see.
+  local declared
+  declared="$(python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" \
+    "${MODULE_DIR}/required-plugins.jsonc" server)"
+
+  local path name
+  for path in "${MODULE_DIR}"/hooks/*; do
+    if [ -d "${path}" ]; then
+      [ -f "${path}/index.ts" ] || continue
+      name="$(basename "${path}")"
+    elif [[ "${path}" == *.ts && "${path}" != *.test.ts ]]; then
+      name="$(basename "${path%.ts}")"
+    else
+      continue
+    fi
+    [[ "${declared}" == *".opencode/plugins/${name}"* ]] ||
+      fail "${name} is not declared in required-plugins.jsonc"
+  done
+}
+
 @test "init retires the TTFT package an earlier build shipped" {
   scenario_copy default
   mkdir -p "${PROJECT}/.opencode/plugins/provider-ttft"

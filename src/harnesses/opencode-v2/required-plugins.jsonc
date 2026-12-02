@@ -21,6 +21,10 @@
     ".opencode/plugins/herdr-pane-title",
     // The agent-communication idle pass: a v2 host skips V1 plugin hooks, so
     // the module's hook is wrapped in this package to run here at all.
-    ".opencode/plugins/agent-communication-idle"
+    ".opencode/plugins/agent-communication-idle",
+    // Steers a turn that claims a wait while nothing is running. Harness-owned:
+    // no module hooks.json names it, so only this list keeps init from retiring
+    // it, and init_plugins_tests.bats fails when a package is missing here.
+    ".opencode/plugins/agent-communication-wait-nudge"
   ]
 }
