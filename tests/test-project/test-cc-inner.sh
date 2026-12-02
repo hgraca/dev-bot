@@ -231,11 +231,11 @@ if [[ "${DEVBOT_TEST_HEADLESS:-0}" == "1" ]]; then
   # consent boundary moves, and the disputed `mcp__<server>__*` glob form is not
   # needed. `devbot` forwards every arg but `--gui`, so the flag reaches claude.
   #
-  # The PROMPT comes first on purpose: `--allowedTools` is variadic, so a flag
-  # placed before the prompt swallows it as another tool name and claude exits
-  # with "Input must be provided ... when using --print" (caught by a container
-  # round, not by anything local).
-  ALLOWED_ARGS=(--allowedTools mcp__websearch__web_search_exa)
+  # Empty since init grants the registered servers' tools through
+  # `permissions.allow` (one `mcp__<server>__*` rule per server). Kept as an
+  # argument array so a run that must grant something else can pass it without
+  # re-plumbing this call.
+  ALLOWED_ARGS=()
   if [[ -n "${DEVBOT_TEST_CLAUDE_MODEL:-}" ]]; then
     devbot -p --model "${DEVBOT_TEST_CLAUDE_MODEL}" "/devbot:audit" "${ALLOWED_ARGS[@]}" 2>&1 \
       | tee /app/.agents/logs/devbot-audit-run.log

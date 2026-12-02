@@ -463,7 +463,97 @@ print(len(servers))
 " 2>/dev/null)
   _ok ".mcp.json written with ${server_count} MCP server(s)"
 
+  _grant_mcp_tools "${config}"
+
   rm -f "${tmp_servers}"
+}
+
+# ── Allow the registered servers' tools in settings.local.json ──────────────
+# An unattended session cannot answer Claude Code's per-MCP-tool approval
+# prompt, so a server dev-bot registered would simply be unusable headlessly
+# (the audit's websearch probe was refused for exactly that). One rule per
+# server this run registered — `mcp__<server>__*`, the documented allow form —
+# so the grant tracks what dev-bot wired and nothing else: enabling a module
+# adds its server's rule, disabling it retires it, and a rule the project wrote
+# itself is never touched.
+#
+# Opt out with `"claude_mcp_allow": false` in .devbot.project.jsonc; a project
+# that opts out also has the rules dev-bot previously wrote retired.
+#
+# Recorded in .claude/.devbot-managed-permissions — the record is what makes
+# "ours to remove" decidable without guessing from the rule's shape.
+_grant_mcp_tools() {
+  local mcp_config="$1"
+  local settings="${CLAUDE_DIR}/settings.local.json"
+  local record="${CLAUDE_DIR}/.devbot-managed-permissions"
+  [[ -f "${mcp_config}" && -f "${settings}" ]] || return 0
+
+  local allow_flag
+  allow_flag="$(python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" \
+    "${PROJECT_DIR}/.devbot.project.jsonc" claude_mcp_allow 2>/dev/null || true)"
+  [[ "${allow_flag}" == "false" ]] && _skip "claude_mcp_allow=false — dev-bot MCP rules not granted"
+
+  local report
+  report="$(python3 - "${mcp_config}" "${settings}" "${record}" "${allow_flag}" <<'GRANT_MCP'
+import json
+import re
+import sys
+
+mcp_path, settings_path, record_path, optout = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+try:
+    servers = json.load(open(mcp_path)).get("mcpServers") or {}
+    settings = json.load(open(settings_path))
+except (OSError, ValueError):
+    sys.exit(0)  # never fail init on a settings file dev-bot did not write
+
+# A rule the host accepts names the server, then a wildcard tool segment:
+# `mcp__puppeteer__*`. A `.` or space in a server name becomes `_`.
+# Opting out does not skip the reconciliation: the desired set is empty, so the
+# rules dev-bot wrote before are retired.
+if optout == "false":
+    desired = set()
+else:
+    desired = {"mcp__%s__*" % re.sub(r"[^A-Za-z0-9_-]", "_", name) for name in servers}
+try:
+    with open(record_path) as handle:
+        recorded = {line.strip() for line in handle if line.strip()}
+except OSError:
+    recorded = set()
+
+permissions = settings.get("permissions")
+if not isinstance(permissions, dict):
+    permissions = {}
+    settings["permissions"] = permissions
+allow = permissions.get("allow")
+if not isinstance(allow, list):
+    allow = []
+    permissions["allow"] = allow
+
+removed = sorted(recorded - desired)
+if removed:
+    allow[:] = [rule for rule in allow if rule not in removed]
+added = sorted(rule for rule in desired if rule not in allow)
+allow.extend(added)
+
+if added or removed:
+    with open(settings_path, "w") as handle:
+        json.dump(settings, handle, indent=2)
+        handle.write("\n")
+with open(record_path, "w") as handle:
+    for rule in sorted(desired):
+        handle.write(rule + "\n")
+
+print(json.dumps({"added": added, "removed": removed}))
+GRANT_MCP
+)"
+
+  [[ -n "${report}" ]] || return 0
+  local added removed
+  added="$(printf '%s' "${report}" | python3 -c 'import json,sys; print(", ".join(json.load(sys.stdin)["added"]))' 2>/dev/null || true)"
+  removed="$(printf '%s' "${report}" | python3 -c 'import json,sys; print(", ".join(json.load(sys.stdin)["removed"]))' 2>/dev/null || true)"
+  [[ -n "${added}" ]] && _ok "settings.local.json: allowed ${added}"
+  [[ -n "${removed}" ]] && _ok "settings.local.json: retired ${removed} (server no longer registered)"
+  return 0
 }
 
 # ── Default agent ─────────────────────────────────────────────────────────────
