@@ -288,6 +288,15 @@ When a change introduces, or relies on, state written by more than one process �
 - Require two tests, not zero: one that pins the reclaim path and one showing a live holder is waited for. A concurrency test cannot force the race, so check that it at least pins the decision each path makes.
 - WARNING; BLOCKER when the lost update is silent, permanent, or blocks a documented recovery path.
 
+### 32. A Resolved Dependency Is Resolved Everywhere It Is Used
+
+When the change introduces or alters how an external tool, binary, client or endpoint is obtained — a resolver, a pinned path, a base URL, a configured directory — the other uses of that dependency in the same module do not inherit it:
+
+- Grep the bare form — the executable's name, `command -v <tool>`, the old constant or URL — across every file the module ships, and list the remaining call sites before calling the fix complete. A call that still asks the environment keeps the old failure everywhere the resolution was added to fix it.
+- Check the failure shape of each bypass: a call that swallows its error (`|| true`, `2>/dev/null`, a discarded exit status) makes the skip silent, which is usually why it survives a review — the happy path where the tool happens to be on `PATH` passes.
+- Require a test that exercises the bypassing path in the resolving state (the tool reachable only through the new resolution), not only the state where the two agree.
+- WARNING; BLOCKER when the bypassing call is the one the change exists to fix, or when its failure is silent.
+
 ## Recurring issue types
 
 Check the changeset against these issue types distilled from past reviews. Report a finding when one applies, even if the code "works" in the happy path. Each type names the check and the expected property.
@@ -874,6 +883,84 @@ Issue types that apply regardless of technology stack.
     - Treat "the tool is green" as a claim about the configuration, not about the code. Name the rule you checked and the files it applied to.
     - BLOCKER: the inversion reintroduces exactly the coupling the layering exists to prevent, and no automated gate will report it again.
 
+87. **A guard that can fail open is not a guard** — when the change adds a check, a gate or a predicate loaded from a file, a module or a shared library:
+    - Verify success is tested, not mere presence. `[[ -f "$lib" ]] && source "$lib"` leaves the predicate undefined when the library is unparseable, and the caller then reads "no findings" where it should read "cannot run" — the same for an import that returns empty, a config that parses to nothing, or a helper that throws and is swallowed.
+    - Require the failure to be fatal and distinguishable: a non-zero exit naming the missing piece, never an empty result. Check the caller's error mapping too — a code path that treats "could not load" as "nothing matched" is the fail-open.
+    - Require a case per failure shape: absent, unparseable, and present-but-wrong. A guard whose failing cases are untested is a claim.
+    - WARNING; BLOCKER when the guard protects a gate whose wrong answer is reported as success.
+
+88. **An additive reconciler builds the container it inserts into** — when the change adds an entry to an object, array or map that the target file may not carry yet:
+    - Treat absence as a case to handle, not a no-op. A reconciler that inserts into `agents` and returns early when `agents` is missing leaves the file without the entry it exists to add, and reports success — every file seeded before that key existed never converges.
+    - Verify the path for each container depth: the top-level key, the nested map, and the leaf. Each is a separate branch, each needs its own construction.
+    - Require a case for a file that predates the container, not only one that already has it.
+    - WARNING; BLOCKER when the un-reconciled file is the one the feature depends on.
+
+89. **A record that describes an action is sampled before it and keyed by identity** — when the change writes state describing what it just did (a fingerprint, a checksum, a "built at" marker, a resume point):
+    - Sample the described state **before** the action runs. A fingerprint taken after a build records the tree as it is once the build is done, so a change that landed mid-build is recorded as covered by an index that never saw it.
+    - Key by identity, never by a name: two entries can share a display name and differ in destination. If the map's key is a name where the identity is a pair, one entry overwrites the other or a lookup matches the wrong target.
+    - Verify the write is per item the action actually touched — a whole-set record advanced by a scoped action vouches for what was not done.
+    - WARNING; BLOCKER when a stale record is then read as "current" and suppresses the rebuild that would have fixed it.
+
+90. **A new authorization widens what an unattended process may do** — when the change grants a permission, an allow-rule or a token (to a tool palette, an MCP server, a service account, a headless run):
+    - Verify the grant is scoped to the thing named, not to its container: a rule per server, not a wildcard over every server; a token per action, not a blanket credential.
+    - Verify it is recorded and reversible: what was granted, by whom, and the path that retires it when the granting module or config goes away. A grant no code retires is permanent.
+    - Ask what the grant silently widens: enabling a module, installing a package or adding a config entry must not enlarge what a non-interactive run may call without anyone deciding it.
+    - WARNING; BLOCKER when the widened authority reaches an unattended or production path.
+91. **A value copied out of an untyped container is validated, not cast** — when the change moves values from a loosely typed container (a decoded payload, a mapper's array return, an `array<string, mixed>`) into typed properties or parameters:
+    - Treat a cast as a guess rather than a conversion. It compiles on `mixed` and silently coerces whatever the producer actually put there: a collection object becomes an array of its internal state, `null` becomes `""` or `0`, an object with a string representation becomes the leading digits of that string.
+    - Establish each value's real runtime type at the producer instead — declare the container's shape (an array-shape annotation, a typed DTO) and let the types flow. Where a field genuinely cannot be narrowed, accept the types the producer really emits and validate at the boundary, failing loudly on anything else rather than picking one and casting the rest away.
+    - Require a test that compares the **serialised output** with the producer's own output, not the intermediate values: object-versus-array and null-versus-empty differences are invisible to an equality check on the values but change the payload every consumer parses.
+    - WARNING; BLOCKER when the value crosses a service or storage boundary, where the coercion is silent and permanent.
+
+92. **A file the change vendors or links is matched by its exact name somewhere** — when a change adds third-party files whose consumer reads a fixed filename, extension or directory shape (a skill manifest, a plugin descriptor, a config file a tool globs for):
+
+    - Read the consumer's matching rule, not the producer's intent. An exact-name lookup — `find -name X`, `[ -f dir/X ]`, a loader that derives identity from the filename — is case-sensitive on Linux, and a name that differs only in case is a miss that reports nothing.
+    - Check the artefact that actually ships. List the upstream tree and confirm the exact spelling of every file the consumer needs, extension case included; the documentation and the intended layout both describe the canonical spelling.
+    - Prove the whole path end to end with an input in its upstream form: harvested, linked, then discovered by every consumer the change wires. A fixture that writes the canonical spelling into the test proves the happy path only, and stays green while the real artefact is invisible.
+    - WARNING; BLOCKER when a consumer silently omits the artefact and reports success.
+
+93. **Several entries that share one resource are each exercised on a first run** — when a declaration lists more than one entry over the same underlying resource (one clone, one cache, one connection, one output directory):
+
+    - Run the first-run path, not just the update path. The first entry provisions the shared resource; a later entry that finds it present can skip its own provisioning entirely, leaving its slice materialised nowhere while every update path stays green.
+    - Compare how every consumer groups those entries. When one caller collects all of them by the shared key and another passes only its own, that asymmetry is the defect — name both call sites.
+    - Assert the post-condition of each entry independently after a fresh run: every declared path exists, and the test that proves it does not start from an already-provisioned fixture.
+    - WARNING.
+
+94. **A path from configuration reaches a destructive operation before the existing validation** — when new code derives a filesystem path from user or project configuration and then reads, writes, moves or removes through it:
+
+    - Trace the order. When the validation that rejects absolute paths and `..` components lives in another function, a call placed above it bypasses it — validate in the function that acts, or move the action below the validated boundary.
+    - Distinguish the managed tree from the user's own. An operation that is safe in a disposable checkout is not safe in a working copy the caller owns, so gate it on the ownership the code actually has rather than on the path being non-empty.
+    - Test both refusals — a path that escapes its base, and a tree outside the managed one — and confirm nothing outside moved.
+    - BLOCKER: a traversal, or a rewrite of a user-owned tree, cannot be undone after the fact.
+
+95. **A record assembled from several rows takes every part from the same row** — when a change reads a value from one row and a label, limit, unit or metadata from another (the newest row, the first match, a look-ahead, a fallback):
+
+- Verify each part of the assembled result comes from the row that supplied the value it describes. A fallback that fills a missing field from a different row pairs one row's measurement with another's scale, and the result is a plausible number under the wrong context.
+- Check the fallback's precondition: it must fire only for the row the value came from, not for every row the scan passes over.
+- Require a test in which the rows disagree — two rows carrying different labels — or the pairing is untested.
+- WARNING; BLOCKER when the mismatched part changes a percentage, a threshold or a decision.
+
+96. **A reported count covers exactly the set its name claims** — when a change adds or moves a counter, a total or an "N of M" figure:
+
+- Find where the increment sits relative to every guard that skips a row. A count placed after a filter reports the subset that survived it while the field's name promises the whole set.
+- Check the increment against the documented meaning, not the shape of the loop: a field counting "recorded costs contradicted" is wrong when rows without tool calls never reached the counter.
+- Add a fixture whose only qualifying row is the one the guard skips.
+- WARNING; BLOCKER when a reader would act on the number.
+
+97. **A reader widened to previously-skipped rows tolerates what they hold** — when a change moves a parse, a conversion or a read ahead of a guard that used to skip rows:
+
+- Enumerate the values the widened path now touches in stored or imported data, not the values the producer writes today. A row that was never parsed can hold anything, and one unparseable value aborts the whole command.
+- Verify each conversion degrades to a documented fallback instead of raising, and that a malformed value cannot masquerade as a real one.
+- Require a test with a non-numeric value in the field the change newly reads.
+- WARNING; BLOCKER when one bad row makes the command unavailable.
+
+98. **A falsy value in a data table is data, not absence** — when a lookup filters, defaults or falls back across a table of values (rates, limits, weights, multipliers):
+
+- Verify a published zero survives the lookup. Dropping it as "no value" and substituting a neighbouring rate silently replaces a deliberate zero with a number, and the substitution is invisible in the output.
+- Check that "no entry at all" and "an entry valued at zero" stay distinguishable, each with its own outcome.
+- Require a fixture carrying a zero beside a non-zero value.
+- WARNING; BLOCKER when the substituted value changes a cost, a score or a limit.
+
 ### Technology-specific
 
 Apply the section for each technology the project uses. Each list merges issue types distilled from past reviews with technology-specific pitfalls of the generic checks above.
@@ -1049,7 +1136,7 @@ Save to `<issue-folder>/REVIEW-YYYY-MM-DD-NNN.md`.
 > - **Working-Directory Scope** — Every call scoped to the resolved target, not to the process cwd?
 > - **Procedure Described as Enforcement** — Is a document's instruction kept distinct from a platform guarantee?
 > - **Second-Order Damage While Fixing** — Would each applied fix survive re-reading against its own finding?
-> - **Recurring Issue Types (Generic)** — TOCTOU/concurrent modification? Config-like entity invariants? Migration `down()` restores exact schema? API contract round-trip? Docs match implementation (incl. docblocks)? Docs/runbooks issue only scoped, reversible commands? Architecture/design smells? Atomic commit structure? Configuration & rollout? Per-request performance? Deployment/queue rollout compatibility? Concurrent-race recovery guards the actual failing operation (`new()` vs `save()`)? Bootstrap path for newly-gated admin capabilities? Cached build artifacts renamed or invalidated when their inputs change? Request parameters validated rather than coerced? Blanket filters not defeating an always/never guarantee? Reused checkouts validated before writing? Generated refs unique under concurrency? Symlinked paths resolved before check/copy/stage, and no further than the object they name? Request-supplied ids authorised rather than merely scoped? Second write path repeats the first path's side effects? Every render site of a switched value honours the switch? Generated controls carry distinct accessible names? Gate reads the declaration rather than the subset that exists now? Serialized key renamed or dropped only with a compatibility path (vocabulary included)? Destination established by the tool's own resolution, rewrites included, or refused? Credential graded by every surface (argv, environment, file and directory mode, logs, inspection output, and a new output of a caller-supplied value) with permissions enforced rather than attempted? A hazard documented once applied everywhere it occurs? A timeout budget that exceeds the wait it wraps and survives every boundary it crosses? A contract quantifier ("every", "all") honoured by every case it names? An operation on a shared collection touching only entries the caller created?
+> - **Recurring Issue Types (Generic)** — TOCTOU/concurrent modification? Config-like entity invariants? Migration `down()` restores exact schema? API contract round-trip? Docs match implementation (incl. docblocks)? Docs/runbooks issue only scoped, reversible commands? Architecture/design smells? Atomic commit structure? Configuration & rollout? Per-request performance? Deployment/queue rollout compatibility? Concurrent-race recovery guards the actual failing operation (`new()` vs `save()`)? Bootstrap path for newly-gated admin capabilities? Cached build artifacts renamed or invalidated when their inputs change? Request parameters validated rather than coerced? Blanket filters not defeating an always/never guarantee? Reused checkouts validated before writing? Generated refs unique under concurrency? Symlinked paths resolved before check/copy/stage, and no further than the object they name? Request-supplied ids authorised rather than merely scoped? Second write path repeats the first path's side effects? Every render site of a switched value honours the switch? Generated controls carry distinct accessible names? Gate reads the declaration rather than the subset that exists now? Serialized key renamed or dropped only with a compatibility path (vocabulary included)? Destination established by the tool's own resolution, rewrites included, or refused? Credential graded by every surface (argv, environment, file and directory mode, logs, inspection output, and a new output of a caller-supplied value) with permissions enforced rather than attempted? A hazard documented once applied everywhere it occurs? A timeout budget that exceeds the wait it wraps and survives every boundary it crosses? A contract quantifier ("every", "all") honoured by every case it names? An operation on a shared collection touching only entries the caller created? Values copied out of an untyped container validated rather than cast?
 > - **Recurring Issue Types (Technology-specific)** — For each technology in use: PHP (SSRF/untrusted remote input, baselines not grown, `@phpstan-ignore` masking real type mismatches, extension guards cover all required extensions, global state restored in `finally`, `tearDown()` wrapped in nested `try/finally`, PSR-3 logs include `'exception' => $e`, no `@` operator, assumed third-party security defaults, credentials hashed before persistence), Laravel (async command correctness, real middleware stack on tested path, HTTP error/exception semantics, catch-all fallback & HTTP-method semantics, view/layout rendering, `authorize()`/policies use VOs, API resource serialization is scalar, validation bounded to DB column lengths, DB duplicate-key handlers name the violated field, case-sensitive identifiers use binary collation, single-use cache consumption atomic, route params constrained to VO constructors, query-builder reads bypass model casts), Kubernetes (manifest consistency, `SkipDryRunOnMissingResource`, `kustomization.yaml` resources)?
 > - **Code Style** — Symbols imported? No FQCNs inline? Explicit guards? Sealed/final convention?
 > - **Role Compliance** — All code changes made by the developer?
