@@ -208,6 +208,11 @@ is open: a handover never reports a landed pull request as open, or an open one 
 
 ## Session budget (MUST)
 
+**A statement about the context is a claim, not an impression.** Any sentence of the form "the context
+is nearly full", "we're running out of room", or "one more step and it's gone" is a fact about this
+session and is permitted only in a turn that called `session-usage` and read its percentage.
+Impressions, transcript length and earlier readings are not evidence — call the tool, then speak.
+
 Before deciding you are at the end of your session — and before ever claiming you have too little
 session left to finish the task — call the `session-usage` MCP tool (`devbot-tools_session-usage` in
 opencode, `mcp__devbot-tools__session-usage` in Claude Code) and read the percentage it reports for
