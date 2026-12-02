@@ -840,7 +840,7 @@ _link_claude_skills_flat() {
     [[ -f "${gen}/.devbot-generated" ]] || continue
     while IFS= read -r -d '' f; do
       _link_skill_file "${f}"
-    done < <(find "${gen}" -name SKILL.md -print0 2>/dev/null)
+    done < <(find "${gen}" -iname SKILL.md -print0 2>/dev/null)
   done < <(find "${DEV_BOT_ROOT}/src/agentic" "${DEV_BOT_ROOT}/src/tools" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
 
   # External-module skills (addyosmani, mattpocock-grilling, ...): flatten only
@@ -852,13 +852,15 @@ _link_claude_skills_flat() {
   # under claudecode (audit-52 §9 FAIL). Non-symlink entries (the devbot/
   # wrapper real dir, graphify-style tool dirs) are skipped — their skills are
   # already flattened by the dev-bot module walk above.
+  # Case-insensitive: upstream repos ship SKILL.MD too — builder-skills does,
+  # and a case-sensitive walk drops those skills silently.
   if [[ -d "${agents_skills}" ]]; then
     local ext_link
     while IFS= read -r -d '' ext_link; do
       [[ -L "${ext_link}" ]] || continue
       while IFS= read -r -d '' f; do
         _link_skill_file "${f}"
-      done < <(find -L "${ext_link}" -name SKILL.md -print0 2>/dev/null)
+      done < <(find -L "${ext_link}" -iname SKILL.md -print0 2>/dev/null)
     done < <(find "${agents_skills}" -mindepth 1 -maxdepth 1 -print0 2>/dev/null)
   fi
 

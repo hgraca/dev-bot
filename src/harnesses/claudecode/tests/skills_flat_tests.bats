@@ -303,6 +303,26 @@ _add_user_skill() {
   fi
 }
 
+@test "external flatten accepts a skill shipped as an uppercase SKILL.MD" {
+  # amplitude/builder-skills ships monitor-experiments/SKILL.MD. A
+  # case-sensitive walk dropped it from the palette with no warning, so the
+  # module promised a skill the harness never offered.
+  _setup_sandbox
+
+  mkdir -p "${SANDBOX_DIR}/storage/external-agentic-modules/ext/skill-upper"
+  printf '%s\n' "---" "name: skill-upper" "---" "" "# Upper" \
+    > "${SANDBOX_DIR}/storage/external-agentic-modules/ext/skill-upper/SKILL.MD"
+
+  mkdir -p "${SANDBOX_DIR}/.agents/skills"
+  ln -s "${SANDBOX_DIR}/storage/external-agentic-modules/ext" \
+    "${SANDBOX_DIR}/.agents/skills/ext"
+
+  _run_flat
+
+  [ -e "${SANDBOX_DIR}/.claude/skills/skill-upper/SKILL.md" ] \
+    || fail "uppercase SKILL.MD was not flattened"
+}
+
 # ── Internal-module gate (audit-80 FAIL-2) ───────────────────────────────────
 # The dev-bot module walk had no enablement gate, so a disabled module's skills
 # (aws, react, svelte, atlassian) reached the Skill palette.
