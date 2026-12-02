@@ -186,9 +186,12 @@ _process_agentic_module() {
       continue
     }
 
+    local alias_paths
+    alias_paths="$(_external_module_alias_paths "${ext_name}" "${url}" "${paths_json}" "${MODULE_ENTRIES}")"
+
     if [[ -z "${local_path}" && ! -d "${src_dir}" ]]; then
       _locked "${src_dir}" "${DEV_BOT_MODULE_UPDATE_LOCK_WAIT:-120}" \
-        _install_one_module "${ext_name}" "${url}" "${src_dir}" "${paths_json}" || {
+        _install_one_module "${ext_name}" "${url}" "${src_dir}" "${paths_json}" "${alias_paths}" || {
         _warn "${ext_name}: source not found at ${src_dir} — auto-install failed"
         continue
       }
@@ -272,9 +275,12 @@ main() {
       continue
     }
 
+    local alias_paths
+    alias_paths="$(_external_module_alias_paths "${name}" "${url}" "${paths_json}" "${MODULE_ENTRIES}")"
+
     if [[ -z "${local_path}" && ! -d "${src_dir}" ]]; then
       _locked "${src_dir}" "${DEV_BOT_MODULE_UPDATE_LOCK_WAIT:-120}" \
-        _install_one_module "${name}" "${url}" "${src_dir}" "${paths_json}" || {
+        _install_one_module "${name}" "${url}" "${src_dir}" "${paths_json}" "${alias_paths}" || {
         _warn "${name}: source not found at ${src_dir} — auto-install failed"
         continue
       }

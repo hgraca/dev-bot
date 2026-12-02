@@ -189,6 +189,8 @@ _setup_external_module_storage() {
 
     local storage_base="${dev_bot_root}/storage/external-agentic-modules/${name}"
 
+    _external_module_normalize_skill_filenames "${src_dir}" "${paths_json}"
+
     _step "${name}: setting up storage structure..."
 
     python3 -c "
@@ -987,6 +989,52 @@ _external_module_sparse_set() {
 #   $5  alias_paths — optional newline-separated paths maps of other entries
 #                     sharing this clone; validated alongside $4
 # Returns: 0 on success, 1 on failure
+# Every OTHER entry that shares this clone, as `paths` maps one per line. One
+# sparse checkout must materialize all of them, or the second entry's tree never
+# lands (amplitude declares two builder-skills groups over one clone).
+_external_module_alias_paths() {
+    local name="$1" url="$2" own_paths="$3" entries="$4"
+    local entry_name entry_url entry_local entry_paths
+    while IFS=$'\x1f' read -r entry_name entry_url entry_local entry_paths; do
+        [[ -z "${entry_name}" || -n "${entry_local}" ]] && continue
+        [[ "${entry_name}" == "${name}" ]] && continue
+        [[ "$(_normalize_remote_url "${entry_url}")" == "$(_normalize_remote_url "${url}")" ]] || continue
+        [[ "${entry_paths}" == "${own_paths}" ]] && continue
+        printf '%s\n' "${entry_paths}"
+    done <<< "${entries}"
+}
+
+# Upstream repos ship SKILL.MD as well as SKILL.md, and both harnesses match the
+# literal name, so normalize the casing inside the declared skills path. The
+# rename is idempotent and re-applied after every hard reset.
+_external_module_normalize_skill_filenames() {
+    local src_dir="$1" paths_json="$2" skill_path dir f base target
+    # The map is validated here as well as upstream: a `skills` value that
+    # escapes its base must not reach a find/mv.
+    _external_module_paths_ok "${paths_json}" || return 0
+    # Only a managed checkout: a local_path module is the user's own tree, and
+    # init must not leave it dirty.
+    [[ "${src_dir}" == "${DEV_BOT_ROOT}/vendor/"* && -d "${src_dir}/.git" ]] || return 0
+    skill_path="$(python3 -c '
+import json, sys
+try:
+    paths = json.loads(sys.argv[1])
+except Exception:
+    paths = {}
+value = paths.get("skills") if isinstance(paths, dict) else None
+print(value if isinstance(value, str) else "")
+' "${paths_json}" 2>/dev/null || true)"
+    [[ -n "${skill_path}" ]] || return 0
+    dir="${src_dir}/${skill_path}"
+    [[ -d "${dir}" ]] || return 0
+    while IFS= read -r -d '' f; do
+        base="$(basename "${f}")"
+        [[ "${base}" == "SKILL.md" ]] && continue
+        target="$(dirname "${f}")/SKILL.md"
+        mv -f "${f}" "${target}"
+    done < <(find "${dir}" -type f -iname 'SKILL.md' -print0 2>/dev/null)
+}
+
 _install_one_module() {
     local name="$1"
     local url="$2"
