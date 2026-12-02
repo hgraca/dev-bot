@@ -549,6 +549,18 @@ with open('$tmpfile', 'w') as f:
   rm -f "$tmpfile"
 }
 
+@test "multi-part: a marker in its own part still leads the last line" {
+  # The v2 nudge and the Claude Code builder both flatten parts with a
+  # newline; gluing them here would make one message a claim on one path and
+  # not a claim on the other.
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting on the build.'},{'type':'text','text':'[WAITING_FOR_PTY]'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  rm -f "$f"
+}
+
 @test "tool agent-communication: handles multi-part missing marker" {
   local tmpfile
   tmpfile="$(mktemp "$FIXTURES/tmp.XXXXXX.json")"

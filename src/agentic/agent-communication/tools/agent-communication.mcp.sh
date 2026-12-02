@@ -100,7 +100,7 @@ if [[ "$ROLE" != "assistant" ]]; then
 fi
 
 # Extract text from parts and check for terminal marker
-TEXT=$(echo "$MSG_JSON" | jq -r '[.parts[]? | select(.type == "text") | .text // ""] | join("")' 2>/dev/null)
+TEXT=$(echo "$MSG_JSON" | jq -r '[.parts[]? | select(.type == "text") | .text // ""] | join("\n")' 2>/dev/null)
 
 # Empty or whitespace-only messages auto-pass (nothing to validate)
 if [[ -z "${TEXT//[$' \t\n\r']/}" ]]; then
