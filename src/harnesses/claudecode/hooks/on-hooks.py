@@ -331,50 +331,64 @@ def deny(reason):
     }))
 
 
-def run_and_log(cmd, cwd, log_path, hook_id):
+def run_and_log(cmd, cwd, log_path, hook_id, forward=False):
     # Always write an entry when a hook with a declared log ran — formatters
     # print nothing on success (and only stderr on failure), so a stdout-only
     # gate left the declared format-*.log files never created and a broken
     # formatter silent (audit-55 FAIL). stdout on success, stderr + exit code
-    # on failure, an explicit "ok (no output)" marker otherwise.
+    # on failure, an explicit "ok (no output)" marker otherwise. `forward`
+    # prints the stdout to the host as well, which is how a Stop decision
+    # reaches Claude Code.
     try:
-        os.makedirs(os.path.dirname(log_path), exist_ok=True)
-        ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        # Header FIRST: a hook that backgrounds the real work (the memory
-        # reindex) writes to this same log before run_and_log appends, so a
-        # header written afterwards landed below the job's output (audit-80 N2).
-        with open(log_path, "a") as f:
-            f.write(f"[{ts}] {hook_id}\n")
+        if log_path:
+            os.makedirs(os.path.dirname(log_path), exist_ok=True)
+            ts = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            # Header FIRST: a hook that backgrounds the real work (the memory
+            # reindex) writes to this same log before the entry is appended, so
+            # a header written afterwards landed below the job's output (audit-80 N2).
+            with open(log_path, "a") as f:
+                f.write(f"[{ts}] {hook_id}\n")
         r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
         text = (r.stdout or "").strip()
         err = (r.stderr or "").strip()
-        lines = []
-        if text:
-            lines.append(text)
-        if err:
-            lines.append("[stderr]")
-            lines.append(err)
-        if r.returncode != 0:
-            lines.append(f"exit={r.returncode}")
-        elif not lines:
-            lines.append("ok (no output)")
-        with open(log_path, "a") as f:
-            f.write("\n".join(lines) + "\n\n")
+        if log_path:
+            lines = []
+            if text:
+                lines.append(text)
+            if err:
+                lines.append("[stderr]")
+                lines.append(err)
+            if r.returncode != 0:
+                lines.append(f"exit={r.returncode}")
+            elif not lines:
+                lines.append("ok (no output)")
+            with open(log_path, "a") as f:
+                f.write("\n".join(lines) + "\n\n")
+        if forward and text:
+            print(text)
     except Exception:
         pass
 
 
 def run_hook(hook, ctx, worktree):
-    # Route a hook's output to its declared "log" path when present, else run
-    # quietly. Every phase (file.edited, command.after, session.idle,
-    # session.created) must honor the manifest's log field — audit-31 §5 found
-    # the non-post-file phases discarding output unconditionally, so a
-    # session-start prune that declared memory-index.log never wrote an entry and
-    # the self-heal looked broken.
+    # Route a hook's output to its declared "log" path when present, print it
+    # to the host when the manifest sets "forward", else run quietly. Every
+    # phase (file.edited, command.after, session.idle, session.created) must
+    # honor the manifest's log field — audit-31 §5 found the non-post-file
+    # phases discarding output unconditionally, so a session-start prune that
+    # declared memory-index.log never wrote an entry and the self-heal looked
+    # broken.
     cmd = resolve(hook["run"], ctx)
     log_path = hook.get("log")
-    if log_path:
-        run_and_log(cmd, worktree, os.path.join(worktree, log_path), hook["id"])
+    forward = bool(hook.get("forward"))
+    if log_path or forward:
+        run_and_log(
+            cmd,
+            worktree,
+            os.path.join(worktree, log_path) if log_path else None,
+            hook["id"],
+            forward,
+        )
     else:
         quiet(cmd, worktree)
 

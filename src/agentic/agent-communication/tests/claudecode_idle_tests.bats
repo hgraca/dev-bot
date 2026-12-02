@@ -49,6 +49,14 @@ print(path)
 PY
 }
 
+# _guidance <output>: the Stop guidance a hook emitted, or empty.
+_guidance() {
+  [[ -n "$1" ]] || return 0
+  python3 -c 'import json,sys
+d = json.load(sys.stdin)
+print((d.get("hookSpecificOutput") or {}).get("additionalContext", ""))' <<<"$1"
+}
+
 @test "publishes the marker the last assistant turn ends on" {
   t="$(_transcript marker '[PARTIAL]')"
   run bash "${SCRIPT}" --transcript "${t}"
@@ -114,13 +122,47 @@ PY
   assert_output --partial "--clear-state-labels"
 }
 
-@test "clears a [WAITING_FOR_PTY] that started no wait" {
+@test "a [WAITING_FOR_PTY] that started no wait guides the stop" {
   t="$(_transcript waiting '[WAITING_FOR_PTY]')"
   run bash "${SCRIPT}" --transcript "${t}"
   assert_success
-  run cat "${HERDR_CALLS}"
-  assert_output --partial "--token devbot="
-  refute_output --partial "devbot=WAITING_FOR_PTY"
+  [[ "$(_guidance "$output")" == *"started no wait"* ]] || fail "expected the nudge (got: $output)"
+  # Guidance, not a block: a hook error would surface for a rule the agent
+  # simply forgot.
+  [[ "$output" != *'"decision"'* ]] || fail "unexpected decision key (got: $output)"
+  [ ! -s "${HERDR_CALLS}" ]
+}
+
+@test "the guidance does not depend on a herdr pane" {
+  t="$(_transcript waiting-outside '[WAITING_FOR_PTY]')"
+  unset HERDR_ENV
+  run bash "${SCRIPT}" --transcript "${t}"
+  assert_success
+  [[ "$(_guidance "$output")" == *"started no wait"* ]] || fail "expected the nudge (got: $output)"
+}
+
+@test "the real Stop dispatcher carries the guidance to the host" {
+  # The registered Stop hook is on-hooks.py, not this script: guidance that
+  # stops at the dispatcher never reaches Claude Code.
+  t="$(_transcript dispatcher '[WAITING_FOR_PTY]')"
+  dispatcher="${MODULE_DIR}/../../harnesses/claudecode/hooks/on-hooks.py"
+  payload="{\"cwd\":\"${SANDBOX}\",\"session_id\":\"s1\",\"transcript_path\":\"${t}\"}"
+
+  run env -u CLAUDE_PROJECT_DIR -u CLAUDE_ENV_FILE \
+    bash -c 'printf "%s" "$1" | python3 "$2" stop' _ "${payload}" "${dispatcher}"
+
+  assert_success
+  [[ "$(_guidance "$output")" == *"started no wait"* ]] ||
+    fail "the dispatcher did not carry the guidance (got: $output)"
+}
+
+@test "an unbacked wait in a subagent transcript does not block the parent" {
+  mkdir -p "${SANDBOX}/proj/subagents"
+  t="$(_transcript subagent-waiting '[WAITING_FOR_PTY]')"
+  mv "${t}" "${SANDBOX}/proj/subagents/agent-1.jsonl"
+  run bash "${SCRIPT}" --transcript "${SANDBOX}/proj/subagents/agent-1.jsonl"
+  assert_success
+  [ -z "$output" ]
 }
 
 @test "publishes [WAITING_FOR_PTY] backed by a background Bash" {
@@ -136,6 +178,7 @@ with open(sys.argv[1], "w") as f:
 PY
   run bash "${SCRIPT}" --transcript "${t}"
   assert_success
+  [ -z "$output" ]
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot=WAITING_FOR_PTY"
   assert_output --partial "--state-label idle=working (pty)"

@@ -127,6 +127,58 @@ _run_phase() {
   assert_output --partial "log-marker-ran"
 }
 
+# _write_forward_manifest <event> [log]: a hook whose stdout is the host's answer.
+_write_forward_manifest() {
+  local event="$1"
+  local log_field="${2:-}"
+  local log_json=""
+  [[ -n "${log_field}" ]] && log_json=", \"log\": \"${log_field}\""
+  cat >"${SANDBOX_DIR}/src/agentic/fakelog/hooks.json" <<JSON
+{
+  "hooks": [
+    {
+      "id": "fakelog",
+      "event": "${event}",
+      "run": ["bash", "{module}/log.sh"],
+      "forward": true${log_json}
+    }
+  ]
+}
+JSON
+}
+
+@test "stop phase forwards a hook's stdout to the host when the manifest asks" {
+  # A Stop decision is the hook's stdout: swallowed into a log or DEVNULL it
+  # never reaches Claude Code, and the rule it carries never fires.
+  _setup_sandbox
+  _write_forward_manifest "session.idle"
+
+  run _run_phase stop "{\"cwd\":\"${SANDBOX_DIR}\",\"session_id\":\"sess-1\"}"
+  assert_success
+  assert_output --partial "log-marker-ran"
+}
+
+@test "a forwarded hook still logs when it declares a log" {
+  _setup_sandbox
+  _write_forward_manifest "session.idle" ".agents/logs/fakelog.log"
+
+  run _run_phase stop "{\"cwd\":\"${SANDBOX_DIR}\",\"session_id\":\"sess-1\"}"
+  assert_success
+  assert_output --partial "log-marker-ran"
+
+  run cat "${SANDBOX_DIR}/.agents/logs/fakelog.log"
+  assert_output --partial "log-marker-ran"
+}
+
+@test "stop phase still swallows stdout without the forward flag" {
+  _setup_sandbox
+  _write_manifest "session.idle" ""
+
+  run _run_phase stop "{\"cwd\":\"${SANDBOX_DIR}\",\"session_id\":\"sess-1\"}"
+  assert_success
+  refute_output --partial "log-marker-ran"
+}
+
 # ── post-bash (command.after) ────────────────────────────────────────────────
 
 @test "post-bash phase honors hook log: output lands in the declared log file" {

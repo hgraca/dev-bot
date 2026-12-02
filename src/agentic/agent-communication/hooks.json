@@ -15,7 +15,8 @@
         "--transcript",
         "{transcript}"
       ],
-      "_claudecodeNote": "Claude Code's Stop payload carries the transcript and no plugin API, so the idle pass runs as this command. The opencode hosts resolve {transcript} to \"\" and the script exits immediately there \u2014 their own plugin reports instead."
+      "forward": true,
+      "_claudecodeNote": "Claude Code's Stop payload carries the transcript and no plugin API, so the idle pass runs as this command. Its stdout is the Stop hook's guidance, so the manifest sets forward: the dispatcher would otherwise route it to a log or DEVNULL. The opencode hosts resolve {transcript} to \"\" and the script exits immediately there \u2014 their own plugin reports instead."
     }
   ]
 }

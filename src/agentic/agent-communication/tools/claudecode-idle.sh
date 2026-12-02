@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # ---
-# description: Report the terminal marker of a Claude Code turn to herdr
+# description: Validate a Claude Code turn's terminal marker, nudging an unbacked wait
 # ---
 # =============================================================================
 # src/agentic/agent-communication/tools/claudecode-idle.sh
 # Claude Code's Stop hook has no plugin API, so the idle pass runs here: the
-# transcript's last assistant turn is rebuilt as the validator's message, the
-# marker is resolved from it, and herdr gets the display-only token.
+# transcript's last assistant turn is rebuilt as the validator's message. A
+# wait claimed with nothing behind it comes back as guidance; otherwise the
+# marker goes to herdr as a display-only token.
 #
 # The opencode hosts resolve {transcript} to "", so this exits immediately
 # there — their own plugin reports instead.
@@ -23,7 +24,6 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$TRANSCRIPT" && -r "$TRANSCRIPT" ]] || exit 0
-[[ "${HERDR_ENV:-}" == "1" && -n "${HERDR_PANE_ID:-}" ]] || exit 0
 
 # A subagent's transcript lives under a `subagents` directory. It shares the
 # pane, so its marker is not the pane's turn end — the opencode pass skips
@@ -38,11 +38,22 @@ VALIDATOR="${MODULE_DIR}/tools/agent-communication.mcp.sh"
 MESSAGE="$(python3 "${MODULE_DIR}/tools/claudecode-idle.py" --transcript "$TRANSCRIPT" 2>/dev/null)" || exit 0
 [[ -n "$MESSAGE" ]] || exit 0
 
-OUT="$(printf '%s' "$MESSAGE" | bash "$VALIDATOR" --msg-file - --require-wait 2>/dev/null)"
+# stderr is what the agent will read.
+OUT="$(printf '%s' "$MESSAGE" | bash "$VALIDATOR" --msg-file - --require-wait 2>&1)"
 STATUS=$?
 
 # A failed invocation says nothing about the turn: leave the token alone.
 [[ "${STATUS}" -eq 2 ]] && exit 0
+
+# Guidance, not a failure: the turn continues.
+# The dispatcher forwards this stdout (manifest).
+if [[ "${STATUS}" -eq 3 ]]; then
+  python3 -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":sys.argv[1]}}))' "$OUT"
+  exit 0
+fi
+
+# What follows only decorates a herdr pane.
+[[ "${HERDR_ENV:-}" == "1" && -n "${HERDR_PANE_ID:-}" ]] || exit 0
 
 MARKER=""
 if [[ "${STATUS}" -eq 0 ]]; then
