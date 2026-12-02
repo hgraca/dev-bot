@@ -239,6 +239,9 @@ test-ts: ## Run the bun (TypeScript) test suite
 	fi
 	@$(HERMETIC_GIT) bun test ./src/
 
+# Every python run needs its own stdin: a test that spawns a stdio MCP server
+# reads the process-substitution stream to EOF and silently skips every later
+# file, so `make test` reported green on a suite that never ran them.
 test-py: ## Run the python test suite
 	@echo -e "\n\033[1m\033[34m━━━ Running python tests... ━━━\033[0m"
 	@if ! command -v python3 &>/dev/null; then \
@@ -246,10 +249,17 @@ test-py: ## Run the python test suite
 		exit 1; \
 	fi
 	@failed=0; \
+	expected=$$(find src -name 'test_*.py' -not -path '*/node_modules/*' 2>/dev/null | wc -l); \
+	ran=0; \
 	while IFS= read -r f; do \
+		ran=$$((ran + 1)); \
 		echo "  python3 -m unittest $$f"; \
-		(cd "$$(dirname "$$f")" && $(HERMETIC_GIT) python3 -m unittest "$$(basename "$$f" .py)") || failed=1; \
+		(cd "$$(dirname "$$f")" && $(HERMETIC_GIT) python3 -m unittest "$$(basename "$$f" .py)" </dev/null) || failed=1; \
 	done < <(find src -name 'test_*.py' -not -path '*/node_modules/*' 2>/dev/null | sort); \
+	if [ "$$ran" -ne "$$expected" ]; then \
+		echo "  ERROR: ran $$ran of $$expected python test files — the list was consumed"; \
+		failed=1; \
+	fi; \
 	[ $${failed} -eq 0 ]
 
 typecheck: ## Typecheck the opencode-v2 TUI plugin against the pinned host types
