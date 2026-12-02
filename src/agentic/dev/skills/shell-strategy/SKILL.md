@@ -85,9 +85,14 @@ When something must be verified after a fixed delay — a deploy settling, a CI 
   yourself — that is the loop these tools replace, and a hand-rolled one reports the wrong thing: it
   cannot name the failing check, cannot ignore a guard that is red by design, and answers a timeout
   the same way as a result.
-- **opencode v1:** spawn a PTY running `sleep` with `notifyOnExit: true`, then end your turn. The `<pty_exited>` notification wakes you; run the verification then. Kill the session with `pty_kill(id, cleanup: true)` once it has woken you. `sleep` is a binary, so the no-shell spawn rule above is satisfied without a wrapper.
-- **opencode v2:** run the work itself with `background: true` (or a long `timeout`) and end your turn; the completion notification wakes you.
-- **claudecode:** use its background execution and end your turn.
+- **A plain duration — use the `wait` tool, not a raw `sleep`.** `devbot tool wait --title "<what>"
+[--message "<why>"] --duration 5m` waits that long, prints when it started, how long it will wait
+  and how much is left to stderr, and prints one wake-up line naming the title, the message and the
+  time waited. Also the `devbot-tools` tool `wait`; `--duration` accepts `30s`/`5m`/`1h`/seconds and
+  is capped at 1h. Run it on the long-running channel so its exit notification wakes you.
+- **opencode v1:** spawn a PTY running the `wait` tool with `notifyOnExit: true`, then end your turn. The `<pty_exited>` notification wakes you; run the verification then. Kill the session with `pty_kill(id, cleanup: true)` once it has woken you. `devbot` is a bash script on `PATH`, so the no-shell spawn rule above is satisfied without a wrapper.
+- **opencode v2:** run the `wait` tool with `background: true` (or a long `timeout`) and end your turn; the completion notification wakes you.
+- **claudecode:** run the `wait` tool with its background execution and end your turn.
 
 End the turn with `[WAITING_FOR_PTY]` only when one of those asynchronous waits actually started; a blocking call continues in the same turn. Its precondition and the no-PTY cases are in `devbot:agent-communication`, and the module's idle hook re-validates the marker with `--require-wait`.
 

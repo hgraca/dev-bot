@@ -145,6 +145,7 @@ _DUPLICATED_PHRASES=(
   grep -q "gh-deploy-watch" "$SKILL" || fail "a run wait is gh-deploy-watch"
   grep -q -- "--until green" "$SKILL" || fail "skill must name the merge-gate form"
   grep -q "gh run watch" "$SKILL" || fail "skill must name the loop these replace"
+  grep -q "devbot tool wait" "$SKILL" || fail "a plain duration is devbot tool wait"
 }
 
 @test "the scan reads a bash deny as a non-shell agent" {

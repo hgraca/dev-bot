@@ -2,7 +2,7 @@
 title: "CLI commands"
 description: "The devbot command-line interface — lifecycle, management, and reporting commands."
 commands: ["audit", "audit-fix", "full-audit-and-fix-loop"]
-tools: ["list-projects", "project-for-path", "project-memory"]
+tools: ["list-projects", "project-for-path", "project-memory", "wait"]
 ---
 
 The `devbot` CLI is the single entry point for installing, configuring and running DevBot. It is installed to `$PATH` by `make install` and delegates each subcommand to a lifecycle script under `bin/`.
@@ -112,6 +112,12 @@ Because each container has a fixed `container_name` (`dev-bot-*`), a container l
 ### `devbot tool <name> [args...]`
 
 Run a dev-bot tool by name (e.g. `devbot tool tree`, `devbot tool git-report`). Run `devbot tool` with no name to list available tools.
+
+`devbot tool wait --title "<what>" [--message "<why>"] --duration <30s|5m|1h|seconds>` waits for a fixed duration. It prints when it started, how long it will wait and how much time is left to stderr, then one wake-up line naming the title, the message and the time it waited to stdout. Run it on the harness's long-running channel so its exit notification wakes the agent, instead of a hand-rolled `sleep`; durations are capped at 1h.
+
+```bash
+devbot tool wait --title "deploy check" --message "verify staging" --duration 90s
+```
 
 `devbot tool project-for-path <path>` resolves a file or directory to the registered project that owns it — the longest `projects` entry containing the path — and reports that project's effective `commit_memory`, `workflow`, `devbot_dir`, `datasources`, `modules`, `workspace` type and configured MCP servers. Use it in a polyrepo session before any project-scoped action; see [Polyrepo sessions](/polyrepo-sessions). Format the output with `--json`, or read one value with `--key <name>`. An unregistered path exits `3`.
 
