@@ -24,7 +24,7 @@ this decision instead of spending a NOTE on a hole it cannot rule out.
 `auto-recover`, so the session ends where the v1 path would have resumed it, and
 `watchdog-silent-stall` does not nudge a session that stops producing output. The
 claudecode and v1-opencode paths are unaffected. Nothing else degrades: the
-hooks' *manifests* still load, and the modules that own them stay installed.
+hooks' _manifests_ still load, and the modules that own them stay installed.
 
 **Why not port them now.** The interception surface exists — the v2 adapter
 already dispatches `session.error` and `session.idle` to manifest hooks, and
