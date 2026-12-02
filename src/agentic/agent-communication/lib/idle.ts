@@ -52,6 +52,16 @@ export function markerFromOutput(output: string): string | undefined {
 }
 
 /**
+ * Whether the message ends on [WAITING_FOR_PTY] — the module's own
+ * claim rule: the marker leads the last non-empty line.
+ */
+export function claimsWait(text: string): boolean {
+  const stripped = text.replace(/\n```[^\n]*\n?$/, "").trimEnd()
+  const last = stripped.split("\n").filter((line) => line.trim()).pop() ?? ""
+  return last.startsWith("[WAITING_FOR_PTY]")
+}
+
+/**
  * Only a pass names a marker; a finding (1) clears it,
  * and a failed invocation (2 / null) publishes nothing.
  */

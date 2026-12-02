@@ -3,6 +3,7 @@
 
 import { describe, test, expect } from "bun:test"
 import {
+  claimsWait,
   isCheckedStatus,
   lastAssistantMessage,
   markerForReport,
@@ -95,12 +96,25 @@ describe("waitEvidenceParts", () => {
   })
 })
 
+describe("claimsWait", () => {
+  test("true only when the marker leads the last non-empty line", () => {
+    expect(claimsWait("Waiting.\n[WAITING_FOR_PTY]")).toBe(true)
+    expect(claimsWait("Waiting.\n[WAITING_FOR_PTY]\n\n")).toBe(true)
+    expect(claimsWait("The [WAITING_FOR_PTY] marker asserts a wait.\n[FINISHED]")).toBe(false)
+    expect(claimsWait("No marker at all.")).toBe(false)
+    expect(claimsWait("")).toBe(false)
+  })
+
+  test("ignores a trailing fenced block, as the validator does", () => {
+    expect(claimsWait("Waiting.\n[WAITING_FOR_PTY]\n```")).toBe(true)
+  })
+})
+
 describe("isCheckedStatus", () => {
   test("a pass (0) or a finding (1) marks the message checked", () => {
     expect(isCheckedStatus(0)).toBe(true)
     expect(isCheckedStatus(1)).toBe(true)
   })
-
   test("a failed invocation (2 or null) stays retryable", () => {
     expect(isCheckedStatus(2)).toBe(false)
     expect(isCheckedStatus(null)).toBe(false)
