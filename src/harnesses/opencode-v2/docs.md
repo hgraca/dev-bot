@@ -319,7 +319,10 @@ Both work on a 2.x host:
 - **Stats** (`stats.sh` / `stats.py`) reads `session_v2` + `session_message`.
   2.x records assistant steps there and tool calls as `content` entries of
   `type == "tool"`. `session_v2` also holds 1.x rows, so the adapter filters on
-  `version like '2.%'` — without it the report counts v1 sessions.
+  `version like '2.%'` — without it the report counts v1 sessions. The recorded
+  per-message `cost` is kept unless it exceeds what the model catalogue's own
+  rates allow by 100×, which is how one provider's per-token/per-million scaling
+  error is caught; the envelope's `cost_corrected` counts the rows replaced.
 - **Prune** (`devbot prune`) resolves `opencode2` for this harness. The
   `session list --format json` payload is identical on 1.x and 2.x
   (`id`, `title`, `updated` in ms), so the shared deletion path works unchanged.

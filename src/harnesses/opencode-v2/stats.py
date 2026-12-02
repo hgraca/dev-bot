@@ -14,7 +14,9 @@ writes ``session_v2`` plus one ``session_message`` row per entry. Tool calls are
 
 Cost and tokens are recorded per assistant message, not per tool call, so a
 message's cost is split evenly across the tools it invoked — an estimate, hence
-``cost_kind: estimated``.
+``cost_kind: estimated``. A recorded cost the model catalogue contradicts by
+orders of magnitude is replaced by the catalogue's own arithmetic, and the
+envelope counts how many rows that happened to (``cost_corrected``).
 
 MCP calls are attributed by tool name: a 2.x host names them
 ``<server>_<tool>``, and the servers are the ones each session directory's
@@ -38,8 +40,12 @@ from datetime import datetime, timezone
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(_HERE, "..", "..", "_shared")))
+import model_limit  # noqa: E402
 from opencode_db import resolve_db_path  # noqa: E402
 from read_jsonc import load_jsonc  # noqa: E402
+
+# A recorded cost 100x past the model's own catalogue rate is not round-off.
+_COST_SANITY_RATIO = 100.0
 
 # Config files that may declare MCP servers, relative to a project directory.
 _CONFIG_NAMES = (
@@ -52,6 +58,70 @@ _CONFIG_NAMES = (
 
 def _cutoff_ms(days: int) -> int:
     return int((time.time() - days * 86400) * 1000)
+
+
+def _number(value) -> float:
+    """A JSON value as a number, or 0 when it is anything else.
+
+    A historical row can hold a non-numeric token count or cost; one such row
+    must not make the whole report unavailable.
+    """
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _catalogue_cost(provider: str, model: str, tokens: dict) -> float | None:
+    """This message's cost at the catalogue's per-million rates, or ``None``.
+
+    A rate the catalogue omits falls back to what that token kind is normally
+    billed at (cache to input, reasoning to output), and anything still unpriced
+    to the model's highest published rate — an estimate, not a strict ceiling,
+    which is why the comparison below allows a wide margin.
+    """
+    rates = model_limit.cost_rates(provider, model)
+    if not rates:
+        return None
+    top = max(rates.values())
+
+    def charge(kind: str, count, default: str) -> float:
+        return _number(count) * rates.get(kind, rates.get(default, top)) / 1e6
+
+    cache = tokens.get("cache")
+    if not isinstance(cache, dict):
+        cache = {}
+    return (
+        charge("input", tokens.get("input"), "input")
+        + charge("output", tokens.get("output"), "output")
+        + charge("reasoning", tokens.get("reasoning"), "output")
+        + charge("cache_read", cache.get("read"), "input")
+        + charge("cache_write", cache.get("write"), "input")
+    )
+
+
+def _message_cost(data: dict, tokens: dict) -> tuple[float, bool]:
+    """The message's cost, and whether a recorded value was overruled.
+
+    The recorded ``cost`` is the only per-model figure there is, so it stands
+    unless it is orders of magnitude past what the rates allow — one provider
+    records it per-token where the catalogue prices per million, and splitting
+    that across the message's tool calls invented a six-figure report.
+    """
+    stored = _number(data.get("cost"))
+    meta = data.get("model") or {}
+    if not isinstance(meta, dict):
+        return stored, False
+    estimate = _catalogue_cost(
+        str(meta.get("providerID") or ""),
+        str(meta.get("modelID") or meta.get("id") or ""),
+        tokens,
+    )
+    if not estimate:
+        return stored, False
+    if stored > estimate * _COST_SANITY_RATIO:
+        return estimate, True
+    return stored, False
 
 
 def known_servers(project_dirs: list[str]) -> list[str]:
@@ -171,25 +241,37 @@ def collect(db_path: str, days: int, project_dir: str | None) -> dict:
             lambda: {"name": "", "count": 0, "tokens": 0.0, "cost": 0.0, "durations": []}
         )
         messages = 0
+        corrected = 0
 
         for session_id, kind, data in _iter_messages(con, session_ids):
             if kind != "assistant":
                 continue
             messages += 1
+
+            tokens = data.get("tokens")
+            if not isinstance(tokens, dict):
+                tokens = {}
+            cache = tokens.get("cache")
+            if not isinstance(cache, dict):
+                cache = {}
+            # Counted before the tool-call guard: the field reports every row
+            # whose recorded cost the catalogue overruled, calls or no calls.
+            cost, overruled = _message_cost(data, tokens)
+            if overruled:
+                corrected += 1
+
             content = data.get("content") or []
             calls = [c for c in content if isinstance(c, dict) and c.get("type") == "tool"]
             if not calls:
                 continue
 
-            tokens = data.get("tokens") or {}
             total_tokens = (
-                (tokens.get("input") or 0)
-                + (tokens.get("output") or 0)
-                + (tokens.get("reasoning") or 0)
-                + ((tokens.get("cache") or {}).get("read") or 0)
-                + ((tokens.get("cache") or {}).get("write") or 0)
+                _number(tokens.get("input"))
+                + _number(tokens.get("output"))
+                + _number(tokens.get("reasoning"))
+                + _number(cache.get("read"))
+                + _number(cache.get("write"))
             )
-            cost = data.get("cost") or 0
             share_tokens = total_tokens / len(calls)
             share_cost = cost / len(calls)
 
@@ -274,6 +356,7 @@ def collect(db_path: str, days: int, project_dir: str | None) -> dict:
             "scope_label": project_dir or "all projects",
             "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "cost_kind": "estimated",
+            "cost_corrected": corrected,
             "sessions": len(session_ids),
             "messages": messages,
             "tools": rendered,

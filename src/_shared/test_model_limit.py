@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Unit tests for the shared model-context-limit resolver."""
+"""Unit tests for the shared model-catalog resolver (window and rates)."""
 import json
 import os
 import tempfile
 import unittest
 from unittest import mock
 
-from model_limit import resolve
+from model_limit import cost_rates, resolve
 
 CATALOG = {
     "deepseek": {
@@ -92,6 +92,67 @@ class ResolveTest(unittest.TestCase):
         ):
             os.environ.pop("OPENCODE_MODELS_JSON", None)
             self.assertEqual(resolve("deepseek", "deepseek-flash"), 1048576)
+
+
+class CostRatesTest(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.catalog = os.path.join(self._dir.name, "models.json")
+
+    def tearDown(self):
+        self._dir.cleanup()
+
+    def _write(self, catalog):
+        with open(self.catalog, "w", encoding="utf-8") as fh:
+            json.dump(catalog, fh)
+
+    def test_returns_the_published_per_million_rates(self):
+        self._write(
+            {
+                "cortecs": {
+                    "models": {
+                        "kimi-k3": {
+                            "id": "kimi-k3",
+                            "cost": {"input": 3, "output": 14.999},
+                        }
+                    }
+                }
+            }
+        )
+
+        self.assertEqual(
+            cost_rates("cortecs", "kimi-k3", self.catalog),
+            {"input": 3.0, "output": 14.999},
+        )
+
+    def test_a_published_zero_rate_is_kept(self):
+        # 260 catalog models publish a zero beside a paid rate (free cache
+        # reads, free output on embeddings); dropping it charges those tokens
+        # at the other rate.
+        self._write(
+            {"p": {"models": {"m": {"id": "m", "cost": {"input": 3, "cache_read": 0}}}}}
+        )
+
+        self.assertEqual(cost_rates("p", "m", self.catalog), {"input": 3.0, "cache_read": 0.0})
+
+    def test_a_model_without_prices_has_no_rates(self):
+        # A free or subscription-backed model is priced at nothing, which is not
+        # the same answer as "the catalogue does not know this model".
+        self._write({"opencode": {"models": {"free": {"id": "free"}}}})
+
+        self.assertIsNone(cost_rates("opencode", "free", self.catalog))
+
+    def test_unknown_model_is_none(self):
+        self._write(CATALOG)
+
+        self.assertIsNone(cost_rates("deepseek", "not-a-model", self.catalog))
+
+    def test_non_numeric_prices_are_dropped(self):
+        self._write(
+            {"p": {"models": {"m": {"id": "m", "cost": {"input": "3", "output": 2}}}}}
+        )
+
+        self.assertEqual(cost_rates("p", "m", self.catalog), {"output": 2.0})
 
 
 if __name__ == "__main__":

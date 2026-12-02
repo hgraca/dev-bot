@@ -40,16 +40,24 @@ def _session_model(row):
     return _model_ids(meta)
 
 
+def _number(value):
+    """A JSON value as a number, or 0 when it is anything else."""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _context_tokens(tokens):
     cache = tokens.get("cache")
     if not isinstance(cache, dict):
         cache = {}
     return (
-        int(tokens.get("input") or 0)
-        + int(tokens.get("output") or 0)
-        + int(tokens.get("reasoning") or 0)
-        + int(cache.get("read") or 0)
-        + int(cache.get("write") or 0)
+        _number(tokens.get("input"))
+        + _number(tokens.get("output"))
+        + _number(tokens.get("reasoning"))
+        + _number(cache.get("read"))
+        + _number(cache.get("write"))
     )
 
 

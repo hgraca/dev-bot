@@ -152,10 +152,25 @@ def render(data: dict) -> str:
         "",
         f"**Window:** last {days} {day_word} · **Scope:** {scope_label} · "
         f"**Generated:** {_generated(data.get('generated_at'))}",
-        "",
-        "## Tool Usage",
-        "",
     ]
+
+    # An adapter that overruled recorded costs must say so — and against how
+    # many rows, since 23 of 30 is not the same finding as 23 of 66,964.
+    corrected = data.get("cost_corrected")
+    if isinstance(corrected, int) and corrected > 0:
+        messages = data.get("messages")
+        scale = (
+            f" of {_int(messages)}"
+            if isinstance(messages, int) and messages > 0
+            else ""
+        )
+        out += [
+            "",
+            f"**Costs:** {corrected}{scale} recorded message costs contradicted "
+            "the model catalogue and were recomputed.",
+        ]
+
+    out += ["", "## Tool Usage", ""]
 
     if tools:
         header = ["#", "Tool", "Calls", "Share"]

@@ -158,6 +158,16 @@ class GatherTest(unittest.TestCase):
         self.assertEqual(report["context_tokens"], 90)
         self.assertEqual(report["model"], "deepseek-flash")
 
+    def test_survives_a_non_numeric_token_count(self):
+        # A malformed historical row must not become a traceback.
+        build_db(
+            self.db,
+            [{"content": [], "tokens": {"input": "bad", "output": None}}],
+            session_model=DEEPSEEK,
+        )
+
+        self.assertEqual(gather(SESSION_ID, self.db)["error"], "no-usage")
+
     def test_unknown_session_reports_an_error(self):
         build_db(self.db, [assistant(1)])
 

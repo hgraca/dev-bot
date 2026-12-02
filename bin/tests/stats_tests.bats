@@ -641,3 +641,54 @@ CSV
 }
 
 
+
+@test "renderer states how many recorded costs the catalogue overruled" {
+  cat > "${SANDBOX}/corrected.json" <<'JSON'
+{
+  "schema": 1, "harness": "opencode-v2", "days": 30, "scope": "all",
+  "scope_label": "all projects", "generated_at": "2026-09-10T16:40:00Z",
+  "cost_kind": "estimated", "cost_corrected": 39, "messages": 66964,
+  "tools": [{"name": "shell", "count": 10, "tokens": 1234, "cost": 32.86}],
+  "mcp_servers": []
+}
+JSON
+
+  run python3 "${PROJECT_ROOT}/src/_shared/render_stats.py" < "${SANDBOX}/corrected.json"
+  [ "${status}" -eq 0 ]
+  # The denominator is the difference between a repaired corner and a broken
+  # source: 39 of 66,964 rows reads nothing like 39 of 40.
+  assert_output --partial "**Costs:** 39 of 66,964 recorded message costs"
+  assert_output --partial "recomputed"
+}
+
+@test "renderer stays silent when no recorded cost was overruled" {
+  cat > "${SANDBOX}/uncorrected.json" <<'JSON'
+{
+  "schema": 1, "harness": "opencode-v2", "days": 30, "scope": "all",
+  "scope_label": "all projects", "generated_at": "2026-09-10T16:40:00Z",
+  "cost_kind": "estimated", "cost_corrected": 0,
+  "tools": [{"name": "shell", "count": 10, "tokens": 1234, "cost": 32.86}],
+  "mcp_servers": []
+}
+JSON
+
+  run python3 "${PROJECT_ROOT}/src/_shared/render_stats.py" < "${SANDBOX}/uncorrected.json"
+  [ "${status}" -eq 0 ]
+  refute_output --partial "**Costs:**"
+}
+
+@test "renderer states the corrected count without a denominator when none is sent" {
+  cat > "${SANDBOX}/corrected-noscale.json" <<'JSON'
+{
+  "schema": 1, "harness": "opencode-v2", "days": 30, "scope": "all",
+  "scope_label": "all projects", "generated_at": "2026-09-10T16:40:00Z",
+  "cost_kind": "estimated", "cost_corrected": 1,
+  "tools": [{"name": "shell", "count": 10, "tokens": 1234, "cost": 1.0}],
+  "mcp_servers": []
+}
+JSON
+
+  run python3 "${PROJECT_ROOT}/src/_shared/render_stats.py" < "${SANDBOX}/corrected-noscale.json"
+  [ "${status}" -eq 0 ]
+  assert_output --partial "**Costs:** 1 recorded message costs"
+}

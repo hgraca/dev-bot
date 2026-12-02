@@ -268,3 +268,225 @@ assert set(servers) == {"alpha"}, servers
 assert servers["alpha"]["count"] == 1, servers["alpha"]
 PY
 }
+
+
+@test "replaces a stored cost the model catalogue contradicts" {
+  # One provider records its cost with a per-token vs per-million scaling error:
+  # 47979.0 for ~82k tokens of a model the catalogue prices at $3/$15 per
+  # million. Trusting it inflated every tool that shared the message.
+  local db="${BATS_TEST_TMPDIR}/priced.db"
+  local catalog="${BATS_TEST_TMPDIR}/models.json"
+  printf '{"cortecs":{"models":{"kimi-k3":{"id":"kimi-k3","cost":{"input":3,"output":14.999}}}}}\n' > "$catalog"
+  python3 - "$db" <<'PY'
+import json, sqlite3, sys, time
+now = int(time.time() * 1000)
+con = sqlite3.connect(sys.argv[1])
+con.execute("create table session_v2 (id text primary key, directory text, version text, time_updated integer)")
+con.execute("create table session_message (session_id text, type text, seq integer, data text)")
+con.execute("insert into session_v2 values (?,?,?,?)", ("ses_priced", "/proj", "2.3.2", now))
+data = {
+    "model": {"id": "kimi-k3", "providerID": "cortecs"},
+    "content": [{"type": "tool", "name": "grep", "state": {"status": "completed"}}],
+    "cost": 47979.0,
+    "tokens": {"input": 10943, "output": 38, "reasoning": 14243, "cache": {"read": 58384}},
+}
+con.execute("insert into session_message values (?,?,?,?)", ("ses_priced", "assistant", 0, json.dumps(data)))
+con.commit()
+con.close()
+PY
+
+  run env OPENCODE_DB_PATH="$db" OPENCODE_MODELS_JSON="$catalog" \
+    python3 "${MODULE_DIR}/stats.py" --days 30 --all
+  assert_success
+  python3 - "$output" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["cost_corrected"] == 1, data["cost_corrected"]
+cost = {t["name"]: t["cost"] for t in data["tools"]}["grep"]
+# ~$0.42 at the catalogue rates, not the recorded $47,979.
+assert 0.1 < cost < 1.0, cost
+PY
+}
+
+@test "keeps a stored cost the catalogue does not contradict" {
+  local db="${BATS_TEST_TMPDIR}/sane.db"
+  local catalog="${BATS_TEST_TMPDIR}/sane-models.json"
+  printf '{"deepseek":{"models":{"deepseek-flash":{"id":"deepseek-flash","cost":{"input":0.15,"output":0.6}}}}}\n' > "$catalog"
+  python3 - "$db" <<'PY'
+import json, sqlite3, sys, time
+now = int(time.time() * 1000)
+con = sqlite3.connect(sys.argv[1])
+con.execute("create table session_v2 (id text primary key, directory text, version text, time_updated integer)")
+con.execute("create table session_message (session_id text, type text, seq integer, data text)")
+con.execute("insert into session_v2 values (?,?,?,?)", ("ses_sane", "/proj", "2.3.2", now))
+data = {
+    "model": {"id": "deepseek-flash", "providerID": "deepseek"},
+    "content": [{"type": "tool", "name": "shell", "state": {"status": "completed"}}],
+    "cost": 0.01,
+    "tokens": {"input": 1000, "output": 100},
+}
+con.execute("insert into session_message values (?,?,?,?)", ("ses_sane", "assistant", 0, json.dumps(data)))
+con.commit()
+con.close()
+PY
+
+  run env OPENCODE_DB_PATH="$db" OPENCODE_MODELS_JSON="$catalog" \
+    python3 "${MODULE_DIR}/stats.py" --days 30 --all
+  assert_success
+  python3 - "$output" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["cost_corrected"] == 0, data["cost_corrected"]
+assert {t["name"]: t["cost"] for t in data["tools"]}["shell"] == 0.01
+PY
+}
+
+@test "survives a message whose cache field is not an object" {
+  local db="${BATS_TEST_TMPDIR}/badcache.db"
+  python3 - "$db" <<'PY'
+import json, sqlite3, sys, time
+now = int(time.time() * 1000)
+con = sqlite3.connect(sys.argv[1])
+con.execute("create table session_v2 (id text primary key, directory text, version text, time_updated integer)")
+con.execute("create table session_message (session_id text, type text, seq integer, data text)")
+con.execute("insert into session_v2 values (?,?,?,?)", ("ses_bad", "/proj", "2.3.2", now))
+data = {
+    "content": [{"type": "tool", "name": "shell", "state": {"status": "completed"}}],
+    "cost": 0.02,
+    "tokens": {"input": 90, "output": 10, "cache": "oops"},
+}
+con.execute("insert into session_message values (?,?,?,?)", ("ses_bad", "assistant", 0, json.dumps(data)))
+con.commit()
+con.close()
+PY
+
+  run env OPENCODE_DB_PATH="$db" python3 "${MODULE_DIR}/stats.py" --days 30 --all
+  assert_success
+  python3 - "$output" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+shell = {t["name"]: t for t in data["tools"]}["shell"]
+assert shell["tokens"] == 100, shell
+PY
+}
+
+@test "counts a cost correction for a message that called no tools" {
+  # The envelope's field reports every overruled row: a tool-less message's
+  # cost never reaches a tool column, but the recorded figure was still wrong.
+  local db="${BATS_TEST_TMPDIR}/toolless.db"
+  local catalog="${BATS_TEST_TMPDIR}/toolless-models.json"
+  printf '{"cortecs":{"models":{"kimi-k3":{"id":"kimi-k3","cost":{"input":3,"output":15}}}}}\n' > "$catalog"
+  python3 - "$db" <<'PY'
+import json, sqlite3, sys, time
+now = int(time.time() * 1000)
+con = sqlite3.connect(sys.argv[1])
+con.execute("create table session_v2 (id text primary key, directory text, version text, time_updated integer)")
+con.execute("create table session_message (session_id text, type text, seq integer, data text)")
+con.execute("insert into session_v2 values (?,?,?,?)", ("ses_toolless", "/proj", "2.3.2", now))
+data = {
+    "model": {"id": "kimi-k3", "providerID": "cortecs"},
+    "content": [{"type": "text", "text": "no tools here"}],
+    "cost": 1000.0,
+    "tokens": {"input": 100, "output": 10},
+}
+con.execute("insert into session_message values (?,?,?,?)", ("ses_toolless", "assistant", 0, json.dumps(data)))
+con.commit()
+con.close()
+PY
+
+  run env OPENCODE_DB_PATH="$db" OPENCODE_MODELS_JSON="$catalog" \
+    python3 "${MODULE_DIR}/stats.py" --days 30 --all
+  assert_success
+  python3 - "$output" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["messages"] == 1, data["messages"]
+assert data["cost_corrected"] == 1, data["cost_corrected"]
+assert data["tools"] == [], data["tools"]
+PY
+}
+
+@test "survives malformed token counts and stored costs" {
+  # A historical row can hold a non-numeric value. One such row must not make
+  # the whole report unavailable, with or without tool calls.
+  local db="${BATS_TEST_TMPDIR}/malformed.db"
+  local catalog="${BATS_TEST_TMPDIR}/malformed-models.json"
+  printf '{"cortecs":{"models":{"kimi-k3":{"id":"kimi-k3","cost":{"input":3,"output":15}}}}}\n' > "$catalog"
+  python3 - "$db" <<'PY'
+import json, sqlite3, sys, time
+now = int(time.time() * 1000)
+con = sqlite3.connect(sys.argv[1])
+con.execute("create table session_v2 (id text primary key, directory text, version text, time_updated integer)")
+con.execute("create table session_message (session_id text, type text, seq integer, data text)")
+con.execute("insert into session_v2 values (?,?,?,?)", ("ses_bad", "/proj", "2.3.2", now))
+rows = [
+    {   # calls a tool, malformed everywhere
+        "model": {"id": "kimi-k3", "providerID": "cortecs"},
+        "content": [{"type": "tool", "name": "shell", "state": {"status": "completed"}}],
+        "cost": "not-a-number",
+        "tokens": {"input": "bad", "output": None},
+    },
+    {   # no tool calls, same malformation
+        "model": {"id": "kimi-k3", "providerID": "cortecs"},
+        "content": [{"type": "text", "text": "no tools"}],
+        "cost": "not-a-number",
+        "tokens": {"input": "bad"},
+    },
+]
+for seq, row in enumerate(rows):
+    con.execute("insert into session_message values (?,?,?,?)", ("ses_bad", "assistant", seq, json.dumps(row)))
+con.commit()
+con.close()
+PY
+
+  run env OPENCODE_DB_PATH="$db" OPENCODE_MODELS_JSON="$catalog" \
+    python3 "${MODULE_DIR}/stats.py" --days 30 --all
+  assert_success
+  python3 - "$output" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["messages"] == 2, data["messages"]
+assert data["cost_corrected"] == 0, data["cost_corrected"]
+shell = {t["name"]: t for t in data["tools"]}["shell"]
+assert shell["tokens"] == 0, shell
+assert shell["cost"] == 0, shell
+PY
+}
+
+@test "charges a free cache rate at zero instead of the input rate" {
+  # A model publishing cache_read: 0 makes cache tokens free. Charging them at
+  # the input rate instead inflates the estimate the report substitutes.
+  local db="${BATS_TEST_TMPDIR}/freecache.db"
+  local catalog="${BATS_TEST_TMPDIR}/freecache-models.json"
+  printf '{"p":{"models":{"m":{"id":"m","cost":{"input":3,"output":15,"cache_read":0}}}}}\n' > "$catalog"
+  python3 - "$db" <<'PY'
+import json, sqlite3, sys, time
+now = int(time.time() * 1000)
+con = sqlite3.connect(sys.argv[1])
+con.execute("create table session_v2 (id text primary key, directory text, version text, time_updated integer)")
+con.execute("create table session_message (session_id text, type text, seq integer, data text)")
+con.execute("insert into session_v2 values (?,?,?,?)", ("ses_free", "/proj", "2.3.2", now))
+data = {
+    "model": {"id": "m", "providerID": "p"},
+    "content": [{"type": "tool", "name": "shell", "state": {"status": "completed"}}],
+    "cost": 47979.0,
+    "tokens": {"input": 1000, "output": 0, "cache": {"read": 1000000}},
+}
+con.execute("insert into session_message values (?,?,?,?)", ("ses_free", "assistant", 0, json.dumps(data)))
+con.commit()
+con.close()
+PY
+
+  run env OPENCODE_DB_PATH="$db" OPENCODE_MODELS_JSON="$catalog" \
+    python3 "${MODULE_DIR}/stats.py" --days 30 --all
+  assert_success
+  python3 - "$output" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data["cost_corrected"] == 1, data["cost_corrected"]
+cost = {t["name"]: t["cost"] for t in data["tools"]}["shell"]
+# 1,000 input tokens at $3/M = $0.003; cache reads are free. Charging the
+# million cache tokens at the input rate would read ~$3.00 instead.
+assert cost < 0.01, cost
+PY
+}
