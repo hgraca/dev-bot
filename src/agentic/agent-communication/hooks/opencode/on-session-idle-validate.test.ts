@@ -97,6 +97,14 @@ describe("publishing the marker", () => {
     expect(plans[0].args).toContain("devbot=")
   })
 
+  test("a wait claim with no wait is a finding, not a failed invocation", async () => {
+    const { plans } = await idle({
+      result: { status: 3, stdout: "", stderr: "claims a wait, but this message started no wait" },
+    })
+    expect(plans).toHaveLength(1)
+    expect(plans[0].args).toContain("devbot=")
+  })
+
   test("a failed invocation publishes nothing and stays retryable", async () => {
     const { plans, validations } = await idle({
       result: { status: 2, stdout: "", stderr: "jq is required" },

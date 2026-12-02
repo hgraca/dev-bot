@@ -111,9 +111,10 @@ describe("claimsWait", () => {
 })
 
 describe("isCheckedStatus", () => {
-  test("a pass (0) or a finding (1) marks the message checked", () => {
+  test("a pass (0) or a finding (1, 3) marks the message checked", () => {
     expect(isCheckedStatus(0)).toBe(true)
     expect(isCheckedStatus(1)).toBe(true)
+    expect(isCheckedStatus(3)).toBe(true)
   })
   test("a failed invocation (2 or null) stays retryable", () => {
     expect(isCheckedStatus(2)).toBe(false)

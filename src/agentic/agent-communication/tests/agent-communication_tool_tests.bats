@@ -612,7 +612,7 @@ with open('$tmpfile', 'w') as f:
 
   run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
 
-  assert_failure
+  assert_equal "$status" 3
   [[ "$output" == *"started no wait"* ]] || fail "expected 'started no wait' (got: ${output:0:300})"
   rm -f "$f"
 }
@@ -622,7 +622,7 @@ with open('$tmpfile', 'w') as f:
 
   run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
 
-  assert_failure
+  assert_equal "$status" 3
   rm -f "$f"
 }
 
@@ -631,7 +631,27 @@ with open('$tmpfile', 'w') as f:
 
   run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
 
-  assert_failure
+  assert_equal "$status" 3
+  rm -f "$f"
+}
+
+@test "wait evidence: a missing marker stays exit 1, not 3" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'No marker here.'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 1
+  rm -f "$f"
+}
+
+@test "wait evidence: a quoted marker that ends on [FINISHED] is no claim" {
+  # The module's own prose mentions the marker; only a marker leading the last
+  # line is a claim, or every doc turn would be judged an unbacked wait.
+  local f; f="$(wait_fixture "[{'type':'text','text':'The [WAITING_FOR_PTY] marker asserts a wait.\n\n[FINISHED]'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
   rm -f "$f"
 }
 

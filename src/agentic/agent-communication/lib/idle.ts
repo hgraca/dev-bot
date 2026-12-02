@@ -39,11 +39,19 @@ export function waitEvidenceParts(
 }
 
 /**
- * A real result (0 pass, 1 finding) marks the message
+ * A finding: the message broke a rule. 1 is any other failure, 3 is a
+ * wait claim with nothing started behind it.
+ */
+export function isFinding(status: number | null | undefined): boolean {
+  return status === 1 || status === 3
+}
+
+/**
+ * A real result (0 pass, a finding) marks the message
  * checked; anything else stays retryable.
  */
 export function isCheckedStatus(status: number | null | undefined): boolean {
-  return status === 0 || status === 1
+  return status === 0 || isFinding(status)
 }
 
 /** The marker the validator named on its pass line, if it named one. */

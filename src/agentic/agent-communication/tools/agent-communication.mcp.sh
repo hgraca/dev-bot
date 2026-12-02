@@ -13,8 +13,9 @@
 #
 # Exit codes:
 #   0 — marker found (or no assistant message)
-#   1 — marker missing, or [WAITING_FOR_PTY] with no started wait
+#   1 — marker missing
 #   2 — file not found / parse error
+#   3 — a [WAITING_FOR_PTY] claim with no started wait (--require-wait only)
 #
 # Parameters:
 # - msg-file (string, required): path to a JSON message file to validate
@@ -163,25 +164,6 @@ esac
 # Keep in sync with the canonical marker table in skills/SKILL.md (drift-guard test enforces it).
 MARKER_RE='\[(FINISHED|BLOCKED|NEEDS_INPUT|PARTIAL|WAITING_FOR_PTY)\]'
 
-# ── [WAITING_FOR_PTY] must be backed by a wait that started ──────────────────
-# The marker asserts a running wait. Only a caller holding the message's tool
-# parts can check that, so the hook opts in with --require-wait.
-if [[ "${REQUIRE_WAIT}" -eq 1 ]] && echo "$TEXT" | grep -qF '[WAITING_FOR_PTY]'; then
-  STARTED=$(echo "$MSG_JSON" | jq -r '
-    [.parts[]?
-      | select(.type == "tool")
-      | select((.status // "completed") != "error")
-      | select(
-          .tool == "pty_spawn"
-          or ((.tool == "bash" or .tool == "shell")
-              and (.background == true or .background == "true"))
-        )] | length' 2>/dev/null || echo 0)
-  if [[ "${STARTED}" -eq 0 ]]; then
-    echo "[agent-communication] [WAITING_FOR_PTY] claims a wait, but this message started no wait — spawn the PTY or the background job first, then end the turn on the marker" >&2
-    exit 1
-  fi
-fi
-
 # Strip trailing fenced block and extract last line. This runs before the
 # marker check because the reported marker is the one the message ends on.
 STRIPPED=$(echo "$TEXT" | python3 -c "
@@ -197,6 +179,27 @@ LAST_LINE=$(echo "$STRIPPED" | grep -v '^\s*$' | tail -1)
 # The terminal marker leads the last line: a bare `[FINISHED]` or
 # `[BLOCKED] reason`. A marker quoted mid-body is not a status claim.
 TERMINAL_MARKER=$(printf '%s' "$LAST_LINE" | grep -oE "^${MARKER_RE}" | tr -d '[]' || true)
+
+# ── [WAITING_FOR_PTY] must be backed by a wait that started ──────────────────
+# The marker asserts a running wait. Only a caller holding the message's tool
+# parts can check that, so the hook opts in with --require-wait. A message that
+# merely quotes the marker ends on some other status and claims nothing.
+if [[ "${REQUIRE_WAIT}" -eq 1 && "${TERMINAL_MARKER}" == "WAITING_FOR_PTY" ]]; then
+  STARTED=$(echo "$MSG_JSON" | jq -r '
+    [.parts[]?
+      | select(.type == "tool")
+      | select((.status // "completed") != "error")
+      | select(
+          .tool == "pty_spawn"
+          or ((.tool == "bash" or .tool == "shell")
+              and (.background == true or .background == "true"))
+        )] | length' 2>/dev/null || echo 0)
+  if [[ "${STARTED}" -eq 0 ]]; then
+    echo "[agent-communication] [WAITING_FOR_PTY] claims a wait, but this message started no wait — spawn the PTY or the background job first, then end the turn on the marker" >&2
+    # 3 lets a host nudge instead of only logging.
+    exit 3
+  fi
+fi
 
 if echo "$TEXT" | grep -qE "$MARKER_RE"; then
   echo "[agent-communication] OK — terminal marker found${TERMINAL_MARKER:+: ${TERMINAL_MARKER}}"

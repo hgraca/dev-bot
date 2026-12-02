@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { createLogger, type Logger } from "../../../../_shared/logger.ts"
 import {
   isCheckedStatus,
+  isFinding,
   lastAssistantMessage,
   markerForReport,
   textParts,
@@ -70,7 +71,7 @@ export function makeOnSessionIdleValidate(deps: IdleDeps = {}): Plugin {
         const parts = [...textParts(message), ...waitEvidenceParts(message)]
         written = writeMessage({ info: { role: "assistant" }, parts })
         const result = await validateMessage(written.file)
-        if (result.status === 1) {
+        if (isFinding(result.status)) {
           logger.warn(
             `assistant message failed validation: ${result.stderr.trim() || result.stdout.trim() || "missing terminal marker"}`,
           )
