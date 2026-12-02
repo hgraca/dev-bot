@@ -1,4 +1,4 @@
-// src/harnesses/opencode-v2/hooks/agent-communication-herdr/lib.ts
+// src/harnesses/opencode-v2/hooks/agent-communication-idle/lib.ts
 // v2 speaks different shapes from the v1 side this
 // adapter feeds; these normalise them.
 

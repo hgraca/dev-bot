@@ -102,9 +102,9 @@ load 'init_test_helper'
   # adapter package is what makes the pass run there at all.
   scenario default
 
-  local pkg="${PROJECT}/.opencode/plugins/agent-communication-herdr"
+  local pkg="${PROJECT}/.opencode/plugins/agent-communication-idle"
   [ -f "${pkg}/index.ts" ] || fail "no server part at ${pkg}"
-  grep -q "agent-communication-herdr/index.ts" "${pkg}/index.ts" || fail "index.ts does not re-export the adapter"
+  grep -q "agent-communication-idle/index.ts" "${pkg}/index.ts" || fail "index.ts does not re-export the adapter"
 }
 
 @test "init retires the TTFT package an earlier build shipped" {

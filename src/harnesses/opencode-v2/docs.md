@@ -403,7 +403,7 @@ The three manifest-declared V1 **plugin** hooks differ in where their behaviour
 lives on this host, and the adapter says which is which once in `hooks.log`:
 
 - `agent-communication-idle` **runs as a v2 package** — the module's
-  `hooks.json` names `.opencode/plugins/agent-communication-herdr` (via its
+  `hooks.json` names `.opencode/plugins/agent-communication-idle` (via its
   `v2CoveredBy` key), and the adapter logs it at info as relocated;
 - `auto-recover` and `watchdog-silent-stall` have **no v2 implementation**: a
   V1 plugin factory does not run under v2, and nothing replaces them, so the

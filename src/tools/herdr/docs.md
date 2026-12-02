@@ -47,7 +47,7 @@ rows = [["state_icon", "machine", "workspace", "tab"], ["agent", "state_text", "
 ```
 
 All three harnesses publish it — the module's idle hook on opencode v1, the harness's
-`agent-communication-herdr` package on v2, and the transcript-reading Stop hook on Claude Code. The token follows
+`agent-communication-idle` package on v2, and the transcript-reading Stop hook on Claude Code. The token follows
 the turn:
 
 ```bash

@@ -4,7 +4,7 @@
       "id": "agent-communication-idle",
       "event": "session.idle",
       "plugin": "{module}/hooks/opencode/on-session-idle-validate.ts",
-      "v2CoveredBy": ".opencode/plugins/agent-communication-herdr"
+      "v2CoveredBy": ".opencode/plugins/agent-communication-idle"
     },
     {
       "id": "agent-communication-claudecode-idle",

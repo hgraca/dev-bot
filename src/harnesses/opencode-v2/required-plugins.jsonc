@@ -21,6 +21,6 @@
     ".opencode/plugins/herdr-pane-title",
     // The agent-communication idle pass: a v2 host skips V1 plugin hooks, so
     // the module's hook is wrapped in this package to run here at all.
-    ".opencode/plugins/agent-communication-herdr"
+    ".opencode/plugins/agent-communication-idle"
   ]
 }

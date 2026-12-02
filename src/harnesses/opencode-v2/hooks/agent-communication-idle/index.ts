@@ -1,4 +1,4 @@
-// src/harnesses/opencode-v2/hooks/agent-communication-herdr/index.ts
+// src/harnesses/opencode-v2/hooks/agent-communication-idle/index.ts
 // A v2 host runs no V1 plugin hooks, so the module's idle
 // pass is wrapped here against a v2 context.
 
@@ -10,7 +10,7 @@ import { makeOnSessionIdleValidate } from "../../../../agentic/agent-communicati
 import { DEV_BOT_ROOT, forEachIdle, v2Client } from "./lib"
 
 export default Plugin.define({
-  id: "devbot-agent-communication-herdr",
+  id: "devbot-agent-communication-idle",
   async setup(ctx: any) {
     const root: string = ctx.location?.project?.canonical || ctx.location?.directory || process.cwd()
     if (disabledModules(root, DEV_BOT_ROOT).has("agent-communication")) return

@@ -185,7 +185,7 @@ describe("partitionV1PluginHooks", () => {
     // no implementation for reads exactly like one relocated to a v2 package
     // (audit-04 §2 reported the skip line as a hole it could not rule out).
     const { covered, missing } = partitionV1PluginHooks([
-      hook("agent-communication-idle", { v2CoveredBy: ".opencode/plugins/agent-communication-herdr" }),
+      hook("agent-communication-idle", { v2CoveredBy: ".opencode/plugins/agent-communication-idle" }),
       hook("auto-recover"),
       hook("watchdog-silent-stall"),
     ])
@@ -211,13 +211,13 @@ describe("v1HookReport", () => {
     // which two do not run at all — a single neutral "skipping" line is what
     // made two rounds record a documented relocation as an unruled-out hole.
     const report = v1HookReport([
-      hook("agent-communication-idle", { v2CoveredBy: ".opencode/plugins/agent-communication-herdr" }),
+      hook("agent-communication-idle", { v2CoveredBy: ".opencode/plugins/agent-communication-idle" }),
       hook("auto-recover"),
       hook("watchdog-silent-stall"),
     ])
     expect(report.info).toHaveLength(1)
     expect(report.info[0]).toContain("agent-communication-idle")
-    expect(report.info[0]).toContain("agent-communication-herdr")
+    expect(report.info[0]).toContain("agent-communication-idle")
     expect(report.warn).toHaveLength(2)
     expect(report.warn.join(" ")).toContain("auto-recover")
     expect(report.warn.join(" ")).toContain("watchdog-silent-stall")
