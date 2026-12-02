@@ -223,7 +223,51 @@ plausible:
 When nothing matches, say `No matching Notion content` and name the query you
 ran.
 
-### 10. Compile context report
+### 10. Search Amplitude for product-analytics context (only when the module is enabled and the task hints at it)
+
+Three conditions, and all must hold. The two switches are the same pair every
+live source uses:
+
+```bash
+devbot tool project-for-path <project> --key modules                    # absence => enabled
+devbot tool project-for-path <project> --key mcps [--session-root DIR]  # server map
+```
+
+The lookup runs only when the `modules` map does not disable `amplitude` **and**
+`mcps` maps the region's server — `amplitude-<region>`, resolved from
+`amplitude.host` with `eu` when unset — to `enabled`. A bare `amplitude` key is
+never the server name. Unlike Notion and Jira, that is still not
+enough: Amplitude answers questions about product data, so it is worth a search
+only when the request or the keywords point at analytics — a metric, a funnel, a
+retention or engagement trend, a chart or dashboard, an experiment or cohort, an
+event or its taxonomy. A task with no analytics angle (a refactor, a UI fix, a
+deploy) skips this step silently; do not search Amplitude to fill a report
+section, and do not mention the skip unless the user asked about Amplitude.
+
+With all three true, load `devbot:amplitude`, list the tools the server exposes,
+and start with `get_amplitude_context` to fix the organisation and project. Do
+not assume a tool name from another Amplitude integration — the exposed list is
+the contract. Then read the chart or metrics the request points at; search with
+the delegation keywords first and open a specific chart only when its name or
+description is plausibly relevant.
+
+Read-only: never create, update or delete a chart, dashboard, cohort, experiment,
+event or property — this step gathers context, it does not edit the organisation.
+A write call here is a bug, and the `Use MCP (write)` RBAC action may refuse one
+anyway.
+
+Report the best matches naming the project and the chart with its link, or
+several when they are genuinely plausible. When nothing matches, say
+`No matching Amplitude content` and name the query you ran.
+
+An empty answer and an unreachable one are different results. If loading
+`devbot:amplitude`, listing the tools, or the first read fails — connection
+refused, an authentication error, a tool the connection does not expose — report
+`Amplitude search unavailable` with the error and carry on without Amplitude
+context. Never let an outage or a missing credential be read as "there is
+nothing in Amplitude about this".
+
+### 11. Compile context report
 
 Produce structured Markdown report with sections:
 
@@ -248,6 +292,10 @@ Produce structured Markdown report with sections:
 
 <!-- the matching pages as `<title> — <url>`, `No matching Notion content`, or `Notion search unavailable` when enabled but no search tool is exposed; omit when the notion module is disabled or the notion MCP is off -->
 
+## Amplitude
+
+<!-- the matching charts as `<project> / <chart> — <url>`, `No matching Amplitude content`, or `Amplitude search unavailable` when the connection, the tool list or the first read failed; include this section only when the task had an analytics angle and both switches were on, and omit it otherwise -->
+
 ## Sibling projects
 
 <!-- output of the `list-projects` tool -->
@@ -269,7 +317,7 @@ Produce structured Markdown report with sections:
 <!-- 2-4 sentences: what is known, what is missing, recommended follow-up research -->
 ```
 
-### 11. Store report to file
+### 12. Store report to file
 
 Write the compiled report to a file in `.../memory/thinking/` with the naming convention:
 
@@ -284,7 +332,7 @@ Where:
 
 Example: `20260518143000-auth-jwt-login.md`
 
-### 12. Signal completion
+### 13. Signal completion
 
 Before signaling completion, verify that the report file has in fact been written to disk, using `ls ...`.
 
