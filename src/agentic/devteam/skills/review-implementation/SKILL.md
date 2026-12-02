@@ -314,6 +314,7 @@ Issue types that apply regardless of technology stack.
    - When the change alters **when a setting is honoured**, the prose describing that setting is part of the change: a sentence that stays true of the library yet false of the configuration it sits in — an empty list still allows every caller, while the new gate makes the list mandatory — misleads the next operator even though no clause in it is factually wrong.
    - An **amendment banner is not an amendment**: when a note or doc supersedes an earlier instruction, mark the retired instruction in the paragraph it governs — or remove it. A banner above a paragraph that still tells the reader to do the old thing is a finding; the reader follows the paragraph, not the banner.
    - **A documented config key is checked against every emitter of it**: when the change shows or instructs a setting, find the code that writes that setting and verify the spelling per variant (one adapter per harness, mode or version). A doc that shows only one variant's key, or an instruction that names a key the variant does not use, leaves the setting untouched in the other variants — a finding even when the same file explains the distinction a paragraph earlier.
+   - **When the change alters a mechanism, re-read every sentence that describes it** — another paragraph of the same page, a sibling page, a table row — not only the lines the change touched. A stale claim left standing in the same document is the defect, and the diff hides it by construction: the edited paragraph is checked and its neighbour is not. Grep the document for the mechanism's name and read each hit.
 6. **Architecture/design smells** — ports named by domain/area (not by implementation); API inputs reduced to what cannot be derived; no duplicated output or duplicated invariants (single source of truth); queries/logic in intent-named private methods; **compare values before mutating** them; check mutation order (comparing post-mutation values is always equal).
 7. **Atomic commit structure** — one logical change per commit; migration-only commits; related cleanup grouped with its change; unrelated changes not bundled.
 8. **Configuration & rollout** — only non-default config values should be specified (do not replicate package defaults); env switches/flags must be safe for fresh environments (provisioning must be part of the rollout, or the switch stays off).
@@ -365,6 +366,7 @@ Issue types that apply regardless of technology stack.
     - Treat a tolerated failure as a failure for the record. A delegated script that logs a warning and exits 0 did not complete its work, so the marker must not be written on its behalf.
     - Require the record to encode the **state** it vouches for, not just the fact that a run happened: the services or artifacts it claims are running, and any configuration-derived input the work's effect depends on. When one is gone or has changed, the marker is stale and the work must run again — #20 applied to a decision record instead of a build artifact.
     - Read the skip branch's scope against the full work it bypasses, including work delegated to another script: a condition that only observes one part of it (the compose services, the last marker) permits the skip while the rest never runs.
+    - Apply the same rule to a **per-subject** record — a set or map of already-handled ids, keys or messages, not a run-level marker. A subject judged to need no action may be recorded at once; one whose action **failed** must stay out of the set, or a single transient failure silences that subject permanently while the handler catches the error and every later pass returns early at the dedupe test. Require a test in which the effect throws once and succeeds on the next pass, asserting it ran again.
     - WARNING; BLOCKER when a stale record lets a required service, migration or reconciliation step be skipped.
 23. **A side effect reachable from two recovery paths runs at most once** — when the change adds a fallback that performs the same effect an earlier step may already have performed (a heal after a reconcile, a retry after a repair, a second migration pass, a re-deploy):
     - Enumerate every path in the run that can perform the effect, **including the ones the change did not add**, and check the second cannot fire after the first has. Two branches that each rebuild, recreate or migrate the same target are a finding even when each is correct alone: the pair turns one intended action into two on shared infrastructure.
@@ -960,6 +962,48 @@ Issue types that apply regardless of technology stack.
 - Check that "no entry at all" and "an entry valued at zero" stay distinguishable, each with its own outcome.
 - Require a fixture carrying a zero beside a non-zero value.
 - WARNING; BLOCKER when the substituted value changes a cost, a score or a limit.
+
+99. **One rule with several implementations is compared against them all** — when the change implements, copies or restates a normalisation, predicate, matcher or threshold that another path also implements (a text flattener, a claim detector, a parser, a limit):
+
+- Find every implementation and run one input through all of them. Each looks correct alone; the defect is the pair disagreeing on an input both accept — one path treats it as a match and the other does not, and the components that disagree are usually on either side of a language or process boundary.
+- Prefer collapsing to one implementation. Where the boundary prevents it (a script beside a module, a host adapter beside a library), require a test that asserts the two agree on an input exercising the rule's edge, and treat an edit to either copy as an edit to both.
+- Name the input shape that splits them before accepting the pair as correct. A disagreement reachable only from a contrived value is a comment; one reachable from ordinary data is the finding.
+- WARNING; BLOCKER when the two paths make opposite decisions about the same user-visible outcome.
+
+100. **A parsed command's output is trusted only after its exit status and shape agree** — when a test, script or tool runs an external command and uses what it printed:
+
+- Treat a non-zero exit as "no result", never as data. Output written before a failure still parses, so the caller proceeds on a half-built answer and reports success for a command that failed.
+- Validate the parsed value against the contract the reader depends on — an object, the required keys, their types, non-empty values — before indexing into it. A document of the wrong shape then reads as absent instead of raising.
+- Require a case per rejection: non-zero exit, empty output, and each shape the parser would otherwise accept.
+- WARNING; BLOCKER when a failure reported as success feeds a later decision.
+
+101. **An artefact is inspected without being executed when running it can act** — when a change enumerates files, plugins, servers or tools by invoking each one:
+
+- Decide whether the artefact describes itself or does something before calling it. A wrapper that falls through to `exec` starts a real process, and a discovery sweep is not a place to start services or reach the network.
+- Inspect statically where the artefact is untrusted — read it, match the declared header, skip the paths known not to answer — and assert that skipped set exactly, so an artefact that later becomes inspectable fails the check instead of staying skipped.
+- Require the check to prove the exemption still holds, not only that the path exists.
+- WARNING; BLOCKER when the execution can start a long-lived process, touch the network, or write.
+
+102. **A number is normalised and bounded before it reaches arithmetic** — when a change converts a string from arguments, configuration or data into an integer:
+
+- Normalise before computing. A digit string with a leading zero is octal to some shells and an error to others, so a value the validator accepted fails at the arithmetic instead of at the validation.
+- Bound the magnitude against the limit the value must satisfy **before** multiplying, dividing or shifting. An integer that overflows wraps to a negative, slips past a maximum check, and the caller acts on nonsense.
+- Require a case for a leading-zero value, an oversized value, and the largest accepted value.
+- WARNING; BLOCKER when the result gates a wait, a size, a price or a limit.
+
+103. **A value promised as one line rejects embedded line breaks** — when a change prints, logs or returns text its caller reads as a single line (a status line, a progress line, a machine-parsed field):
+
+- Reject or normalise `\n` and `\r` in every part interpolated into it, at the boundary where the text enters rather than at the renderer.
+- Follow the consumer: a caller that splits on lines turns one value into two records, and a completion notification or a tab-separated digest breaks without an error.
+- Require a case with a newline in each interpolated argument.
+- WARNING; BLOCKER when the split line becomes a record another step acts on.
+
+104. **A pattern over names is tested against the sibling it must not match and every spelling it must** — when a change builds a regular expression or prefix match over identifiers (tool names, keys, verbs, file stems):
+
+- Test the near miss as well as the hit. A word boundary matches before a hyphen or an underscore, so a short name matches a longer sibling and the rule silently widens.
+- Enumerate every form the system documents for the same name — a palette prefix, a transport spelling, an alias — and accept each explicitly, rather than only the form the author was using.
+- Require a case for the sibling that must not match and for each documented spelling that must.
+- WARNING; BLOCKER when the widened match lets a check pass on something it never verified.
 
 ### Technology-specific
 
