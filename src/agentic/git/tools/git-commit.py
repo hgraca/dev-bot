@@ -82,6 +82,12 @@ def rename_sources(cwd: str | None, paths: list[str]) -> list[str]:
     return sources
 
 
+def _committed(cwd: str | None, path: str) -> bool:
+    """True when HEAD carries the path, even if it is gone from disk and index."""
+    out, rc, _ = git(["ls-tree", "-r", "--name-only", "HEAD", "--", path], cwd=cwd)
+    return rc == 0 and bool(out.strip())
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Stage named paths and commit")
     parser.add_argument("paths", nargs="+", help="paths to stage (never -A)")
@@ -132,10 +138,19 @@ def main(argv: list[str]) -> int:
         named = {os.path.normpath(os.path.join(here, path)) for path in args.paths}
         extra = [path for path in rename_sources(args.cwd, args.paths) if path not in named]
 
-    _, rc, err = git(["add", "--", *args.paths], cwd=args.cwd)
-    if rc != 0:
-        print(f"ERROR: git add failed: {err}", file=sys.stderr)
-        return EXIT_GIT
+    # A path already removed (git rm, or a move whose old side is staged) is not
+    # on disk, so git add refuses it — but the commit pathspec below still carries
+    # the staged deletion. Only a path git never carried falls through to add.
+    stageable: list[str] = []
+    for path in args.paths:
+        here = path if not args.cwd else os.path.join(args.cwd, path)
+        if os.path.lexists(here) or not _committed(args.cwd, path):
+            stageable.append(path)
+    if stageable:
+        _, rc, err = git(["add", "--", *stageable], cwd=args.cwd)
+        if rc != 0:
+            print(f"ERROR: git add failed: {err}", file=sys.stderr)
+            return EXIT_GIT
 
     if args.fixup:
         commit_args = ["commit", "--fixup", args.fixup]

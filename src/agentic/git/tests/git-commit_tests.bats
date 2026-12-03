@@ -211,3 +211,21 @@ setup() {
     assert_equal "$status" 2
     assert_output --partial "whole-tree pathspec"
 }
+
+@test "an explicitly named staged deletion is committed" {
+    git -C "$REPO" rm -q one.txt
+    run bash "$TOOL" --message-file "$MSG" --cwd "$REPO" one.txt
+    assert_success
+    # git add refuses a path that is gone, but the commit pathspec still carries
+    # the staged deletion — dropping it would commit nothing and leave it behind.
+    run git -C "$REPO" show --name-status --format= HEAD
+    assert_output --partial "one.txt"
+    run git -C "$REPO" status --porcelain
+    assert_output ""
+}
+
+@test "a path git never carried is still refused" {
+    run bash "$TOOL" --message-file "$MSG" --cwd "$REPO" never-existed.txt
+    assert_failure
+    assert_output --partial "git add failed"
+}
