@@ -134,7 +134,7 @@ Used by memory init, qmd init, the auto-recover and remember-session plugins, ha
   "workspace": {
     "type": "repo", // repo | polyrepo
     "commit_memory": false,
-    "workflow": "worktrees", // worktrees | trunk
+    "workflow": "worktrees", // worktrees | branch-fallback-worktrees | trunk
     "allow_force_push": true,
   },
 }
@@ -149,12 +149,12 @@ Holds the settings that describe how a workspace behaves. The global config carr
 defaults; a project config carries only the keys it overrides. Each key resolves project-first, then
 global, then the default above.
 
-| Key                | Type                   | Selects                                                                |
-| ------------------ | ---------------------- | ---------------------------------------------------------------------- |
-| `type`             | `repo` \| `polyrepo`   | whether the project is an ordinary project or a container for siblings |
-| `commit_memory`    | `boolean`              | whether the memory vault is published on the memory pull request       |
-| `workflow`         | `worktrees` \| `trunk` | how a task is carried end to end                                       |
-| `allow_force_push` | `boolean`              | whether the agent may force-push through the `git-force-push` tool     |
+| Key                | Type                                                  | Selects                                                                |
+| ------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------- |
+| `type`             | `repo` \| `polyrepo`                                  | whether the project is an ordinary project or a container for siblings |
+| `commit_memory`    | `boolean`                                             | whether the memory vault is published on the memory pull request       |
+| `workflow`         | `worktrees` \| `branch-fallback-worktrees` \| `trunk` | how a task is carried end to end                                       |
+| `allow_force_push` | `boolean`                                             | whether the agent may force-push through the `git-force-push` tool     |
 
 #### `workspace.type`
 
@@ -192,7 +192,31 @@ request. `trunk` works directly on the default branch with no pull request, and 
 user's gate before pushing. The workflows themselves are defined in the Workflows section of the
 `software-development` skill. An explicit user instruction overrides the setting for that run.
 
-Used by the `worktree` tool (`enabled` / `create`), `project-for-path`, and the `git-worktrees` skill.
+`branch-fallback-worktrees` keeps the branch and the pull request of `worktrees`, but a single
+active task works in the **main checkout**: a linked worktree is created only when the main checkout
+is busy and the user agrees. Use it when one task at a time is the norm and a worktree per task
+costs too much — disk, a compose stack and a hosts entry per worktree, and file watchers that scan
+all of them.
+
+The `worktree` tool decides whether the main checkout is busy (`worktree.sh checkout-state`), not
+the agent. It is busy when any of these holds on its current branch:
+
+1. there are uncommitted changes or untracked files;
+2. there are commits that are not pushed, or the branch has no upstream;
+3. it is a feature branch without a pull request in any state;
+4. the check itself fails — `git fetch` or `gh` cannot run (no network, an expired token).
+
+Busy — the agent asks: _"The main checkout has unfinished work on `<branch>`. Should I open a new
+worktree for this task?"_ Yes creates a worktree; no stops and waits. Free — `worktree.sh start
+<branch>` switches the main checkout to the default branch, pulls it with `--ff-only` (a diverged
+default branch stops and asks instead of merging) and creates the task branch there. A task that
+spans several repositories checks each one, and asks if any is busy. Because a pushed branch with a
+pull request counts as free, a session checks that `HEAD` is still its task branch before every edit
+and commit, and stops and asks when it is not. `worktree.sh enabled` prints `fallback` (exit `0`)
+for this workflow.
+
+Used by the `worktree` tool (`enabled` / `create` / `checkout-state` / `start`), `project-for-path`,
+and the `git-worktrees` skill.
 
 #### `workspace.allow_force_push`
 
@@ -1055,7 +1079,7 @@ a key a previous run registered.
   "workspace": {
     "type": "repo", // repo | polyrepo
     "commit_memory": false,
-    "workflow": "worktrees", // worktrees | trunk
+    "workflow": "worktrees", // worktrees | branch-fallback-worktrees | trunk
   },
 
   // Document collections searched by `search-memories`

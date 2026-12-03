@@ -5,7 +5,7 @@
   // Workspace behaviour defaults live in .devbot.global.jsonc::workspace.
   // State a key here only when this project differs from those defaults:
   //   "workspace": { "type": "polyrepo", "commit_memory": true,
-  //                  "workflow": "trunk" }
+  //                  "workflow": "trunk" }  // or "branch-fallback-worktrees"
   // `type` is "repo" (the default) or "polyrepo" — a container project that
   // orchestrates the managed projects registered in the global `projects`
   // array, with memory scope resolved from the files the session touches.
