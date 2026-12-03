@@ -735,6 +735,65 @@ print(data["root"])
   [ "$(_record_field "$(_record_path "$proj")" branch)" = "main" ]
 }
 
+@test "a symlink planted at the record's temp path is never written through" {
+  local proj="$WORK/project-temp-symlink"
+  _make_git_project "$proj"
+  local victim="$WORK/temp-victim.txt"
+  printf 'do not touch\n' >"$victim"
+
+  # The engine's $$ is the PID of the shell that execs it, so publish that PID
+  # and hold the build until the symlink is in place at `${record}.tmp.<pid>` —
+  # the guessable name a predictable temp path would use.
+  cd "$proj"
+  env PATH="$STUB_DIR:$PATH" bash -c '
+    printf "%s" "$$" >"$1"
+    for _ in $(seq 1 200); do
+      [ -e "$2" ] && exec bash "$3" --sync
+      sleep 0.05
+    done
+    exit 1
+  ' _ "$WORK/tool.pid" "$WORK/go" "$TOOL" &
+  local pid=$!
+  local waited=0
+  while [ ! -s "$WORK/tool.pid" ] && [ "$waited" -lt 200 ]; do
+    sleep 0.05
+    waited=$((waited + 1))
+  done
+  if [ ! -s "$WORK/tool.pid" ]; then
+    : >"$WORK/go"            # release the child, which is bounded anyway
+    wait "$pid" 2>/dev/null || true
+    fail "the engine never published its pid"
+  fi
+  ln -s "$victim" "$(_record_path "$proj").tmp.$(cat "$WORK/tool.pid")"
+  : >"$WORK/go"
+  wait "$pid"
+  cd "$WORK"
+
+  run cat "$victim"
+  assert_output "do not touch"
+  [ ! -L "$(_record_path "$proj")" ] || fail "record path is still a symlink"
+  [ "$(_record_field "$(_record_path "$proj")" branch)" = "main" ]
+}
+
+@test "a symlink to a directory at the record path is replaced, not filled" {
+  local proj="$WORK/project-dir-symlink"
+  _make_git_project "$proj"
+  local planted="$WORK/planted-dir"
+  mkdir -p "$planted"
+  ln -s "$planted" "$(_record_path "$proj")"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
+  cd "$WORK"
+
+  assert_success
+  # `mv` moves the file into a symlinked directory instead of replacing it.
+  run ls -A "$planted"
+  assert_output ""
+  [ ! -L "$(_record_path "$proj")" ] || fail "record path is still a symlink"
+  [ "$(_record_field "$(_record_path "$proj")" branch)" = "main" ]
+}
+
 # ── Record escaping ──────────────────────────────────────────────────────────
 
 @test "record stays valid JSON for a branch name containing a double quote" {

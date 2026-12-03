@@ -433,50 +433,66 @@ if [[ -n "${FINGERPRINT_DIR}" ]]; then
   exit 0
 fi
 
-# Emit the record JSON on stdout. json.dump escapes the values: git ref names
-# may contain characters raw interpolation would break on (a double quote is
-# accepted by check-ref-format), producing a malformed or spoofed record.
-_emit_record_json() {
-  python3 - "$1" "$2" "$3" "$4" "$5" "$6" "$7" <<'PY'
+# Write the record atomically. mkstemp keeps the descriptor, so no name is
+# reopened for writing, and os.replace swaps the entry without following it.
+# json.dump escapes the values: a git ref name may carry a double quote.
+_write_record_json() {
+  python3 - "$@" <<'PY'
 import datetime
 import json
+import os
 import sys
+import tempfile
 
-json.dump(
-    {
-        "branch": sys.argv[1],
-        "provider": sys.argv[2],
-        "tree_sha": sys.argv[3],
-        "corpus": "latent",
-        "corpus_fingerprint": sys.argv[4],
-        "collections_fingerprint": sys.argv[5],
-        "project_collection_path": sys.argv[6],
-        # What each collection's corpus looked like WHEN ITS INDEX WAS BUILT.
-        # The whole-index values above describe the checkout now; only this map
-        # can tell "built" from "vouched for", and it is what makes a scoped
-        # build safe: an unbuilt row keeps the fingerprint of the corpus the
-        # index it still has was made from.
-        "collection_fingerprints": json.loads(sys.argv[7] or "{}"),
-        "recorded_at": datetime.datetime.now(datetime.timezone.utc).strftime(
-            "%Y-%m-%dT%H:%M:%SZ"
-        ),
-    },
-    sys.stdout,
-)
-print()
+(
+    record,
+    branch,
+    provider,
+    tree_sha,
+    corpus_fp,
+    collections_fp,
+    project_path,
+    map_json,
+) = sys.argv[1:9]
+
+data = {
+    "branch": branch,
+    "provider": provider,
+    "tree_sha": tree_sha,
+    "corpus": "latent",
+    "corpus_fingerprint": corpus_fp,
+    "collections_fingerprint": collections_fp,
+    "project_collection_path": project_path,
+    # What each collection's corpus looked like WHEN ITS INDEX WAS BUILT.
+    # The whole-index values above describe the checkout now; only this map
+    # can tell "built" from "vouched for", and it is what makes a scoped
+    # build safe: an unbuilt row keeps the fingerprint of the corpus the
+    # index it still has was made from.
+    "collection_fingerprints": json.loads(map_json or "{}"),
+    "recorded_at": datetime.datetime.now(datetime.timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"
+    ),
+}
+
+directory = os.path.dirname(record) or "."
+fd, tmp = tempfile.mkstemp(dir=directory, prefix=os.path.basename(record) + ".tmp.")
+try:
+    with os.fdopen(fd, "w") as handle:
+        json.dump(data, handle)
+        handle.write("\n")
+        os.fchmod(handle.fileno(), 0o644)  # readable as before: not secret
+    os.replace(tmp, record)
+except BaseException:
+    os.unlink(tmp)
+    raise
 PY
 }
 
 _record_index_branch() {
-  local branch="$1" tree_sha="$2" fingerprint="$3" collections_fp="$4" project_path="$5" map_json="$6" tmp
+  local branch="$1" tree_sha="$2" fingerprint="$3" collections_fp="$4" project_path="$5" map_json="$6"
   mkdir -p "$(dirname "${BRANCH_RECORD}")" 2>/dev/null || true
-  # Write-then-rename: never truncate the live record in place (a concurrent
-  # reader could see a torn record, and a symlink planted at the path would be
-  # followed). A failed write leaves the previous record intact.
-  tmp="${BRANCH_RECORD}.tmp.$$"
-  if _emit_record_json "${branch}" "${PROVIDER}" "${tree_sha}" "${fingerprint}" "${collections_fp}" "${project_path}" "${map_json}" > "${tmp}" 2>/dev/null; then
-    mv -f "${tmp}" "${BRANCH_RECORD}" 2>/dev/null || rm -f "${tmp}" 2>/dev/null || true
-  fi
+  _write_record_json "${BRANCH_RECORD}" "${branch}" "${PROVIDER}" "${tree_sha}" \
+    "${fingerprint}" "${collections_fp}" "${project_path}" "${map_json}" 2>/dev/null || true
 }
 
 # The record's per-collection fingerprints, one "<physical> TAB <fp>" line each.
@@ -921,6 +937,7 @@ _persist_project_collection_path() {
 import json
 import os
 import sys
+import tempfile
 
 record, path = sys.argv[1], sys.argv[2]
 try:
@@ -928,10 +945,17 @@ try:
 except Exception:
     data = {}
 data["project_collection_path"] = path
-tmp = f"{record}.tmp.{os.getpid()}"
-with open(tmp, "w") as handle:
-    json.dump(data, handle)
-os.replace(tmp, record)
+fd, tmp = tempfile.mkstemp(
+    dir=os.path.dirname(record) or ".", prefix=os.path.basename(record) + ".tmp."
+)
+try:
+    with os.fdopen(fd, "w") as handle:
+        json.dump(data, handle)
+        os.fchmod(handle.fileno(), 0o644)
+    os.replace(tmp, record)
+except BaseException:
+    os.unlink(tmp)
+    raise
 PY
 }
 
