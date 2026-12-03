@@ -8,6 +8,10 @@
 # are removed with the sandbox.
 # =============================================================================
 
+# The developer's PATH, restored after every test: setup prepends the sandbox's
+# docker stub so no test can reach the real daemon.
+ORIGINAL_PATH="$PATH"
+
 setup() {
   bats_require_minimum_version 1.5.0
   bats_load_library bats-support
@@ -15,6 +19,7 @@ setup() {
 
   TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
+
   SCRIPT="$MODULE_DIR/tools/worktree.sh"
 
   SANDBOX="$(mktemp -d)"
@@ -42,9 +47,60 @@ setup() {
   git -C "$WORK" push -q origin main
   git -C "$WORK" fetch -q origin
   git -C "$WORK" remote set-head origin --auto >/dev/null 2>&1 || true
+
+  # Hermetic docker: `remove` tears down the environment booted for the worktree,
+  # so the sandbox gets its own docker that records what it is asked and answers
+  # from fixtures. Without it every test would reach the real daemon.
+  mkdir -p "$SANDBOX/bin"
+  cat > "$SANDBOX/bin/docker" <<'DOCKER_STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${DOCKER_LOG:-/dev/null}"
+case "$1" in
+  ps)
+    if [[ -n "${DOCKER_PS_FAIL:-}" ]]; then
+      echo "Cannot connect to the Docker daemon" >&2
+      exit 1
+    fi
+    case "$*" in
+      # the same server-side filter the tool uses to ask who mounts a volume
+      *volume=*)
+        if [[ -n "${DOCKER_VOLUME_QUERY_FAIL:-}" ]]; then
+          echo "Cannot connect to the Docker daemon" >&2
+          exit 1
+        fi
+        cat "${DOCKER_VOLUME_MOUNTERS:-/dev/null}"
+        ;;
+      *) cat "${DOCKER_PS:-/dev/null}" ;;
+    esac
+    ;;
+  inspect)
+    case "$*" in
+      *NetworkSettings*) cat "${DOCKER_INSPECT_NETWORKS:-/dev/null}" ;;
+      *Mounts*) cat "${DOCKER_INSPECT_MOUNTS:-/dev/null}" ;;
+    esac
+    ;;
+  volume)
+    case "$2" in
+      ls) cat "${DOCKER_VOLUMES:-/dev/null}" ;;
+      *) exit 0 ;;
+    esac
+    ;;
+  network)
+    case "$2" in
+      ls) cat "${DOCKER_NETWORKS:-/dev/null}" ;;
+      inspect) printf '%s\n' "${DOCKER_NETWORK_ATTACHED:-0}" ;;
+      *) exit 0 ;;
+    esac
+    ;;
+esac
+exit 0
+DOCKER_STUB
+  chmod +x "$SANDBOX/bin/docker"
+  export PATH="$SANDBOX/bin:$ORIGINAL_PATH"
 }
 
 teardown() {
+  export PATH="$ORIGINAL_PATH"
   rm -rf "$SANDBOX" 2>/dev/null || true
 }
 
@@ -1103,6 +1159,193 @@ worktree() {
 
   assert_failure
   assert_output --partial "unknown option '--force'"
+}
+
+# ── remove: the worktree's environment ───────────────────────────────────────
+# `make up-worktree` boots a compose project scoped to the worktree, from the
+# worktree's own .docker. Compose stamps every container with its project and
+# the directory it ran in; volumes and networks carry only the project.
+
+@test "remove: tears down this worktree's containers, volumes and networks" {
+  worktree create feat/env --no-link
+  assert_success
+  wt="$WORKTREES/feat-env"
+
+  export DOCKER_LOG="$SANDBOX/docker.log"
+  # ours: compose ran from <worktree>/.docker
+  printf 'c1\tfeat-env-work\t%s/.docker\n' "$wt" > "$SANDBOX/ps"
+  # the same project name from another checkout — matched on the project alone it
+  # would be ours, which is why both labels are required
+  printf 'c2\tfeat-env-work\t%s/other/.docker\n' "$SANDBOX" >> "$SANDBOX/ps"
+  # the main checkout's own stack, and a container compose did not start
+  printf 'c3\twork\t%s/.docker\n' "$WORK" >> "$SANDBOX/ps"
+  printf 'c4\t\t\n' >> "$SANDBOX/ps"
+  export DOCKER_PS="$SANDBOX/ps"
+  printf 'vol1\n' > "$SANDBOX/volumes"
+  export DOCKER_VOLUMES="$SANDBOX/volumes"
+  printf 'net1id net1\n' > "$SANDBOX/networks"
+  export DOCKER_NETWORKS="$SANDBOX/networks"
+  # What the tool reads off c1 before it stops it: the proof that vol1/net1 are
+  # this worktree's, since their own labels name only the project.
+  printf 'vol1 \n' > "$SANDBOX/inspect_mounts"
+  export DOCKER_INSPECT_MOUNTS="$SANDBOX/inspect_mounts"
+  printf 'net1 \n' > "$SANDBOX/inspect_networks"
+  export DOCKER_INSPECT_NETWORKS="$SANDBOX/inspect_networks"
+
+  worktree remove feat/env
+
+  assert_success
+  assert_output --partial "torn down 1 container(s), 1 volume(s), 1 network(s)"
+  assert [ ! -d "$wt" ]
+  run cat "$DOCKER_LOG"
+  assert_line --partial "stop -t 10 c1"
+  assert_line --partial "rm -v -f c1"
+  assert_line --partial "volume rm vol1"
+  assert_line --partial "network rm net1id"
+  refute_line --partial "c2"
+  refute_line --partial "c4"
+}
+
+@test "remove: keeps a volume another container still mounts" {
+  worktree create feat/keep-vol --no-link
+  assert_success
+  wt="$WORKTREES/feat-keep-vol"
+
+  export DOCKER_LOG="$SANDBOX/docker.log"
+  printf 'c1\tfeat-keep-vol-work\t%s/.docker\n' "$wt" > "$SANDBOX/ps"
+  export DOCKER_PS="$SANDBOX/ps"
+  printf 'vol1\n' > "$SANDBOX/volumes"
+  export DOCKER_VOLUMES="$SANDBOX/volumes"
+  # c1 used vol1, but a container outside the removed set still mounts it: the
+  # project label is shared, so an in-use volume is never taken.
+  printf 'vol1 \n' > "$SANDBOX/inspect_mounts"
+  export DOCKER_INSPECT_MOUNTS="$SANDBOX/inspect_mounts"
+  printf 'someone-elses-container\n' > "$SANDBOX/volume_mounters"
+  export DOCKER_VOLUME_MOUNTERS="$SANDBOX/volume_mounters"
+
+  worktree remove feat/keep-vol
+
+  assert_success
+  assert_output --partial "kept volume vol1"
+  run cat "$DOCKER_LOG"
+  refute_line --partial "volume rm vol1"
+}
+
+@test "remove: keeps a labelled volume and network no container of this worktree used" {
+  worktree create feat/keep-unowned --no-link
+  assert_success
+  wt="$WORKTREES/feat-keep-unowned"
+
+  export DOCKER_LOG="$SANDBOX/docker.log"
+  printf 'c1\tfeat-keep-unowned-work\t%s/.docker\n' "$wt" > "$SANDBOX/ps"
+  export DOCKER_PS="$SANDBOX/ps"
+  printf 'other-vol\n' > "$SANDBOX/volumes"
+  export DOCKER_VOLUMES="$SANDBOX/volumes"
+  printf 'other-net-id other-net\n' > "$SANDBOX/networks"
+  export DOCKER_NETWORKS="$SANDBOX/networks"
+  # c1 used neither: the label alone cannot prove they are this worktree's, so
+  # a stale sibling's resources are never reached.
+  printf 'mine \n' > "$SANDBOX/inspect_mounts"
+  export DOCKER_INSPECT_MOUNTS="$SANDBOX/inspect_mounts"
+  printf 'mynet \n' > "$SANDBOX/inspect_networks"
+  export DOCKER_INSPECT_NETWORKS="$SANDBOX/inspect_networks"
+
+  worktree remove feat/keep-unowned
+
+  assert_success
+  assert_output --partial "kept volume other-vol — no container of this worktree used it"
+  assert_output --partial "kept network other-net — no container of this worktree was attached"
+  run cat "$DOCKER_LOG"
+  refute_line --partial "volume rm other-vol"
+  refute_line --partial "network rm other-net-id"
+}
+
+@test "remove: keeps a volume when the daemon cannot be asked who mounts it" {
+  worktree create feat/ask-failed --no-link
+  assert_success
+  wt="$WORKTREES/feat-ask-failed"
+
+  export DOCKER_LOG="$SANDBOX/docker.log"
+  printf 'c1\tfeat-ask-failed-work\t%s/.docker\n' "$wt" > "$SANDBOX/ps"
+  export DOCKER_PS="$SANDBOX/ps"
+  printf 'vol1\n' > "$SANDBOX/volumes"
+  export DOCKER_VOLUMES="$SANDBOX/volumes"
+  printf 'vol1 \n' > "$SANDBOX/inspect_mounts"
+  export DOCKER_INSPECT_MOUNTS="$SANDBOX/inspect_mounts"
+  # The discovery answered; the in-use query then failed. A failed query is not
+  # proof that the volume is free.
+  export DOCKER_VOLUME_QUERY_FAIL=1
+
+  worktree remove feat/ask-failed
+
+  assert_success
+  assert_output --partial "kept volume vol1 — could not ask the daemon who mounts it"
+  run cat "$DOCKER_LOG"
+  refute_line --partial "volume rm vol1"
+}
+
+@test "remove: a dirty worktree keeps its environment" {
+  worktree create feat/env-dirty --no-link
+  assert_success
+  printf 'dirty\n' > "$WORKTREES/feat-env-dirty/file.txt"
+  export DOCKER_LOG="$SANDBOX/docker.log"
+  printf 'c1\tfeat-env-dirty-work\t%s/.docker\n' "$WORKTREES/feat-env-dirty" > "$SANDBOX/ps"
+  export DOCKER_PS="$SANDBOX/ps"
+
+  worktree remove feat/env-dirty
+
+  assert_failure
+  assert [ -d "$WORKTREES/feat-env-dirty" ]
+  run cat "$DOCKER_LOG"
+  refute_line --partial "stop -t 10 c1"
+}
+
+@test "remove: proceeds when docker is not answering" {
+  worktree create feat/env-down --no-link
+  assert_success
+  export DOCKER_PS_FAIL=1
+
+  worktree remove feat/env-down
+
+  assert_success
+  assert_output --partial "docker is not answering"
+  assert [ ! -d "$WORKTREES/feat-env-down" ]
+}
+
+@test "remove: proceeds when docker is not installed" {
+  worktree create feat/env-nodocker --no-link
+  assert_success
+
+  # A PATH carrying what the tool needs but no docker at all: the sandbox stub
+  # cannot express "absent", only "failing".
+  mkdir -p "$SANDBOX/nodocker"
+  for tool in bash git awk sed cp mkdir mktemp rm mv ln cat grep head dirname basename readlink wc tr sort uniq python3 env date; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      ln -s "$(command -v "$tool")" "$SANDBOX/nodocker/$tool"
+    fi
+  done
+
+  run env PATH="$SANDBOX/nodocker" bash -c "cd '$WORK' && bash '$SCRIPT' remove feat/env-nodocker"
+
+  assert_success
+  assert_output --partial "docker is not installed"
+  assert [ ! -d "$WORKTREES/feat-env-nodocker" ]
+}
+
+@test "remove --keep-env: leaves the environment running" {
+  worktree create feat/env-kept --no-link
+  assert_success
+  export DOCKER_LOG="$SANDBOX/docker.log"
+  printf 'c1\tfeat-env-kept-work\t%s/.docker\n' "$WORKTREES/feat-env-kept" > "$SANDBOX/ps"
+  export DOCKER_PS="$SANDBOX/ps"
+
+  worktree remove feat/env-kept --keep-env
+
+  assert_success
+  assert_output --partial "kept the environment"
+  run cat "$DOCKER_LOG"
+  refute_line --partial "stop -t 10 c1"
+  assert [ ! -d "$WORKTREES/feat-env-kept" ]
 }
 
 # ── codebase index priming ───────────────────────────────────────────────────

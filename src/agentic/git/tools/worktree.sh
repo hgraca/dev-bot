@@ -26,7 +26,13 @@
 #                      from the registration. The one way to ask.
 #   push   <branch>  — push <branch> to origin and set its upstream, so it can
 #                      be opened as a pull request. Nothing local is merged.
-#   remove <branch>  — remove the worktree for <branch>. The branch ref stays.
+#   remove <branch> [--keep-env]
+#                    — remove the worktree for <branch>. The branch ref stays.
+#                      The compose environment booted for it (`make up-worktree`)
+#                      is torn down first: its containers, then the volumes and
+#                      networks they were attached to (anything else wearing the
+#                      project label is kept, as is a volume in use or in doubt).
+#                      --keep-env leaves it running.
 #
 # GATE: Linux and macOS. bash >= 5.2, no GNU-only tools. git >= 2.23.
 # =============================================================================
@@ -782,12 +788,166 @@ cmd_push() {
   printf 'next: open the pull request against %s\n' "${default}"
 }
 
+# ── environment ──────────────────────────────────────────────────────────────
+
+# `make up-worktree` boots a compose project scoped to the worktree, from the
+# worktree's own .docker. Those containers outlive the directory: they keep
+# running against bind mounts that no longer exist, owned by no checkout and no
+# session. Compose stamps every container with its project and the directory it
+# ran in, and the labels keep the path after the directory is gone.
+
+# Containers compose started from <wt>, as `<id><TAB><project>`. Matched on BOTH
+# labels: a project name is derived from the worktree's directory name, so two
+# checkouts of the same repository can share one. A failing daemon is reported
+# by the caller, never read as "nothing running".
+_env_containers() {
+  local wt="$1" listing
+  listing="$(docker ps -a --format \
+    '{{.ID}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}')" \
+    || return 1
+  # One row per project: `<ids, space separated><TAB><project>`. Compose records
+  # the directory it ran in, which is the worktree's .docker rather than its
+  # root, so anything below the worktree counts.
+  printf '%s\n' "${listing}" | awk -F'\t' -v wt="${wt}" '
+    NF < 3 || $2 == "" { next }
+    $3 == wt || index($3, wt "/") == 1 {
+      if (!($2 in ids)) { order[++n] = $2; ids[$2] = $1 }
+      else ids[$2] = ids[$2] " " $1
+    }
+    END { for (i = 1; i <= n; i++) print ids[order[i]] "\t" order[i] }
+  '
+}
+
+# Whether <name> appears in the space-separated <list> a container reported.
+_env_used() {
+  case " ${2} " in
+    *" ${1} "*) return 0 ;;
+  esac
+  return 1
+}
+
+# Whether a container still mounts <volume> — asked only after the worktree's
+# own containers are gone, so a hit is a container this teardown does not own.
+# 0 mounted, 1 not mounted, 2 the daemon could not be asked: never delete on 2,
+# because a failed query is not proof that the volume is free.
+# `ps --format` renders .Mounts as a truncated string rather than the inspect
+# array, so the server-side filter is the only reliable way to ask.
+_env_volume_state() {
+  local out
+  out="$(docker ps -aq --filter "volume=$1" 2>/dev/null)" || return 2
+  [[ -n "${out}" ]]
+}
+
+# Stop what the worktree's boot left running, then remove it. Containers first,
+# so the volumes and networks below are judged on what is left attached.
+#
+# Volumes and networks carry the project label and no directory, so the label
+# alone cannot prove ownership — it can be shared with another checkout of the
+# same repository. What proves it is use: a volume or network is removed only
+# when a container of this worktree is attached to it, read from the containers
+# before they go. Anything else wearing the label is kept and reported. A
+# volume another container still mounts, or one the daemon cannot be asked
+# about, is likewise kept. Anonymous volumes belong to their container and go
+# with `rm -v`; a network the next `up` recreates on demand.
+_env_teardown() {
+  local wt="$1" rows ids project vol vols nets mounts attached state
+  local containers=0 volumes=0 networks=0
+  command -v docker >/dev/null 2>&1 \
+    || { _warn "remove: docker is not installed — any environment for ${wt} is left for the orphan sweep"; return 0; }
+  rows="$(_env_containers "${wt}")" \
+    || { _warn "remove: docker is not answering — no environment torn down"; return 0; }
+  [[ -n "${rows}" ]] || return 0
+
+  while IFS=$'\t' read -r ids project; do
+    [[ -n "${ids}" ]] || continue
+
+    # What these containers are attached to, read while they still exist: the
+    # only proof that a labelled volume or network is this worktree's.
+    mounts="$(docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' ${ids} 2>/dev/null)" \
+      || { mounts=""; _warn "remove: could not read ${project}'s volumes before stopping it — all are kept"; }
+    attached="$(docker inspect \
+      --format '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' ${ids} 2>/dev/null)" \
+      || { attached=""; _warn "remove: could not read ${project}'s networks before stopping it — all are kept"; }
+
+    # `stop` honours a clean shutdown (values queued, files flushed); compose's
+    # own stop_grace_period cannot be honoured without loading the file.
+    docker stop -t 10 ${ids} >/dev/null 2>&1 \
+      || _warn "remove: could not stop ${project}'s containers cleanly"
+    # -v drops the containers' own anonymous volumes; a named one survives and
+    # is handled below. Only a successful removal is counted, so the summary
+    # never claims more than it did.
+    if docker rm -v -f ${ids} >/dev/null 2>&1; then
+      containers=$((containers + $(printf '%s\n' "${ids}" | wc -w | tr -d ' ')))
+    else
+      _warn "remove: could not remove ${project}'s containers"
+    fi
+
+    # A failing listing is reported, never read as "nothing to remove".
+    vols="$(docker volume ls -q --filter "label=com.docker.compose.project=${project}" 2>/dev/null)" \
+      || { vols=""; _warn "remove: could not list ${project}'s volumes"; }
+    while IFS= read -r vol; do
+      [[ -n "${vol}" ]] || continue
+      if ! _env_used "${vol}" "${mounts}"; then
+        _warn "remove: kept volume ${vol} — no container of this worktree used it"
+        continue
+      fi
+      state=0
+      _env_volume_state "${vol}" || state=$?
+      case "${state}" in
+        0)
+          _warn "remove: kept volume ${vol} — still mounted by a container outside this worktree"
+          continue
+          ;;
+        2)
+          _warn "remove: kept volume ${vol} — could not ask the daemon who mounts it"
+          continue
+          ;;
+      esac
+      if docker volume rm "${vol}" >/dev/null 2>&1; then
+        volumes=$((volumes + 1))
+      else
+        _warn "remove: could not remove volume ${vol}"
+      fi
+    done <<< "${vols}"
+
+    # The label filter yields ids; the attachment evidence is keyed by name, so
+    # list both and compare names, removing by id.
+    nets="$(docker network ls --format '{{.ID}} {{.Name}}' \
+      --filter "label=com.docker.compose.project=${project}" 2>/dev/null)" \
+      || { nets=""; _warn "remove: could not list ${project}'s networks"; }
+    while read -r net_id net_name; do
+      [[ -n "${net_id}" ]] || continue
+      if ! _env_used "${net_name}" "${attached}"; then
+        _warn "remove: kept network ${net_name} — no container of this worktree was attached to it"
+        continue
+      fi
+      # Only a network nothing is attached to can go; a shared one stays.
+      if [[ "$(docker network inspect "${net_id}" --format '{{len .Containers}}' 2>/dev/null)" != "0" ]]; then
+        _warn "remove: kept network ${net_name} — still attached, or unreadable"
+        continue
+      fi
+      if docker network rm "${net_id}" >/dev/null 2>&1; then
+        networks=$((networks + 1))
+      else
+        _warn "remove: could not remove network ${net_name}"
+      fi
+    done <<< "${nets}"
+  done <<< "${rows}"
+
+  printf 'torn down %d container(s), %d volume(s), %d network(s) for %s\n' \
+    "${containers}" "${volumes}" "${networks}" "${wt}"
+}
+
 # ── remove ───────────────────────────────────────────────────────────────────
 
 cmd_remove() {
-  local branch="" project=""
+  local branch="" project="" keep_env=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --keep-env)
+        keep_env=true
+        shift
+        ;;
       --project)
         [[ -n "${2:-}" ]] || _fatal "remove: --project requires a <dir>"
         [[ -d "${2}" ]] || _fatal "remove: --project '${2}' is not a directory"
@@ -826,6 +986,16 @@ cmd_remove() {
   staging="$(mktemp -d)"
   _stage_static_cache "${path}" "${staging}" \
     || _fatal "remove: could not stage the static cache — aborting so it is not lost"
+
+  # After the dirty check and the staging, so an abort destroys neither the
+  # worktree nor the environment it is running in. A teardown that fails is
+  # reported and the removal proceeds: the orphan sweep in
+  # devbot:reconcile-work finds the environment again.
+  if [[ "${keep_env}" == "true" ]]; then
+    printf 'kept the environment for %s (--keep-env)\n' "${path}"
+  else
+    _env_teardown "${path}"
+  fi
 
   if git -C "${root}" worktree remove "${path}"; then
     if _merge_static_cache "${staging}" "${root}"; then
@@ -869,8 +1039,12 @@ Subcommands:
                     directory is the branch's slug, so never build it by hand
   push   <branch> [--project <dir>]
                     push <branch> to origin and set its upstream
-  remove <branch> [--project <dir>]
-                    remove the worktree for <branch> (the branch ref stays)
+  remove <branch> [--project <dir>] [--keep-env]
+                    remove the worktree for <branch> (the branch ref stays). The
+                    compose environment booted for it is torn down first — its
+                    containers, then the volumes and networks they were attached
+                    to (anything else wearing the project label is kept, as is a
+                    volume in use or in doubt); --keep-env leaves it running
 
 Every subcommand that needs a repository takes --project <dir>. <branch> is
 always the branch name, never the worktree directory name.

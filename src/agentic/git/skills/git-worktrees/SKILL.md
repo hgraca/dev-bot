@@ -329,7 +329,7 @@ is finished **and** the branch is landed — the pull request `MERGED`, or, with
 branch an ancestor of `origin/<default>`:
 
 ```bash
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" remove <branch> "${project[@]}"  # removes the dir; keeps the branch ref
+bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" remove <branch> "${project[@]}"  # removes the dir and the environment booted for it; keeps the branch ref
 git -C <root> branch -D <branch>   # a squash-merge is not ancestry, so -d refuses
 ```
 
@@ -351,9 +351,27 @@ branches on `origin/<default>`, so a stranded local commit does not ride along a
 find one, say so and name it, then let the user decide how it reaches origin. Do not reset, rebase, or
 push it, and do not widen a new worktree's base to carry it on your own.
 
+### Tearing a worktree down
+
+`remove` handles the compose environment and the directory. Two artifacts are **project-specific**,
+so the tool cannot know them and they survive it — check both **before** the removal runs, in this
+order:
+
+1. **Its databases** — the per-worktree database names the project derives from the slug, on a
+   server it shares with every other worktree. [Drop them](#drop-the-worktrees-databases) first.
+2. **Its hosts entries** — the `init-hosts` lines the worktree added, still resolving to a container
+   that is about to stop. [Remove them](#remove-the-worktrees-hosts-entries) next.
+3. `worktree.sh remove <branch>` — containers, volumes, networks, then the directory.
+4. `git branch -D <branch>` — the local ref, only once the worktree is gone.
+
+Read the project to name them: `Makefile.proj.mk` declares `init-php`/`init-hosts`, and its compose
+file names the server. A project that isolates neither has nothing to do here — say so in the report
+rather than skipping silently.
+
 ### Drop the worktree's databases
 
-`remove` deletes the directory only. Where a project isolates databases per worktree — a
+`remove` tears down the worktree's containers but knows nothing about per-worktree databases.
+Where a project isolates databases per worktree — a
 dev-tools consumer rewrites `.env` to the worktree slug (`<slug>` and `<slug>_phpunit`) on a
 **shared** database server — those databases survive the worktree and accumulate. Drop them in
 the same cleanup, **before** `remove`, reading the project's own convention (`Makefile.proj.mk`
@@ -384,50 +402,38 @@ scripts/ensure-hosts.sh --remove <the hosts the project's init-hosts adds>
 Read the project's `Makefile.proj.mk` `init-hosts` for the exact names — the same literals the
 recipe adds, with `${WORKTREE_PREFIX}` (the worktree directory and a dot) in front.
 
-### Bring down the worktree's containers
+### The worktree's containers
 
-`remove` deletes the directory only. A worktree booted with `make up-worktree` runs a compose project
-named for it (`<slug>-<main checkout>`) from its own `.docker/`, and those containers outlive the
-directory: they keep running against bind mounts that no longer exist, owned by no worktree and no
-session. Stop them in the same cleanup, matching both of their labels:
+`remove` tears the environment down itself. A worktree booted with `make up-worktree` runs a compose
+project scoped to it (`<slug>-<main checkout>`) from its own `.docker/`, and those containers would
+otherwise outlive the directory, running against bind mounts that no longer exist. `remove` finds
+them from the labels compose stamps — `com.docker.compose.project` **and**
+`...project.working_dir` — stops them with a 10 s grace period, removes them with their anonymous
+volumes, then removes the volumes and networks **those containers were attached to**, read from the
+containers before they stop.
 
-```bash
-# Stop the containers this worktree owns — matched on both of their labels, so a project name
-# shared with another checkout cannot reach them. Volumes and networks carry only the project
-# label, which cannot prove ownership: they are left for the report instead.
-drop_env() {
-  local ids
-  ids=$(docker ps -aq --filter "label=com.docker.compose.project=$1" \
-                      --filter "label=com.docker.compose.project.working_dir=$2")
-  [ -z "$ids" ] && return 0
-  docker rm -f $ids
-}
+Ownership is that attachment, not the name. A volume or network carries only the project label, and a
+project name is derived from the worktree's directory name — two checkouts of the same repository can
+share one. So anything wearing the project label that no container here used is kept and reported, as
+is a volume another container still mounts, and one the daemon cannot be asked about: a failed query
+is not proof the volume is free. A network is recreated by the next `up`. `--keep-env` skips the
+teardown entirely, for a stack you still want to inspect.
 
-# A discovery that fails is not an empty result: report it, do not assume nothing is running.
-dirs=$(set -o pipefail; docker ps -a --format '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}' \
-| sort -u) || { echo "WARN: docker is not answering — no environment torn down" >&2; dirs=""; }
-printf '%s\n' "$dirs" | while IFS=$'\t' read -r env dir; do
-  case "$dir" in
-    "$W"|"$W"/*) drop_env "$env" "$dir" || echo "WARN: $env left running" >&2 ;;
-  esac
-done
-```
+It runs after the dirty check, so a removal refused for uncommitted work leaves the environment
+running. A teardown that fails — or a docker that is absent or not answering — is reported and the
+removal proceeds; `devbot:reconcile-work` step 1 sweeps the environments an earlier teardown missed,
+including those whose directory is already gone.
 
 Not with `docker compose down`: `-p` names the project but never loads _its_ configuration, so a `down`
 run from a checkout that has a compose file of its own resolves the wrong stack, and once the directory
 is gone there is no file left to load.
 
-**Containers only, and matched on both labels.** A project name is not proof of ownership — it is built
-from the worktree's directory name, so two checkouts of the same repository can share one — while a
-volume or a network carries that name and nothing else. A sibling checkout whose containers are already
-stopped leaves nothing to tell its data from this worktree's, so neither is removed here: a volume is
-named in the wrap-up report for the user to judge, and a network is recreated by the next `up`. When the
-project has its own teardown target (`make down-worktree`), run that instead while the directory still
-exists: it also removes the worktree's hosts entry, which the section above covers.
+When the project has its own teardown target (`make down-worktree`), it is still worth running first
+while the directory exists: it also removes the worktree's hosts entry, which the section above
+covers.
 
 A worktree that **stays** keeps its environment: a pull request still open is fixed there, and the
-next session boots into the running containers. `devbot:reconcile-work` step 1 applies exactly this
-rule, and sweeps the environments an earlier teardown missed.
+next session boots into the running containers.
 
 ## Opting out
 
