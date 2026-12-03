@@ -104,14 +104,15 @@ server exposes under the same name. It takes whatever the loop was given — a n
 `owner/repo#number` or a PR URL — waits on the reviews and the required checks, prints one digest, and
 answers with its exit code:
 
-| Exit | Meaning                                  | What the loop does                    |
-| ---- | ---------------------------------------- | ------------------------------------- |
-| `5`  | a review arrived **with findings**       | [Read](#read) it, then fix and answer |
-| `0`  | a review arrived with nothing to address | [Gate](#gate) — the round is clean    |
-| `3`  | a **required** check failed              | a failing check: see [Gate](#gate)    |
-| `4`  | the timeout expired with no review       | re-run once longer, then ask the user |
-| `1`  | a runtime failure from `gh`              | report it — never read as a timeout   |
-| `2`  | the arguments were wrong                 | fix the call; the wait never started  |
+| Exit | Meaning                                       | What the loop does                                     |
+| ---- | --------------------------------------------- | ------------------------------------------------------ |
+| `5`  | a review arrived **with findings**            | [Read](#read) it, then fix and answer                  |
+| `0`  | a review arrived with nothing to address      | [Gate](#gate) — the round is clean                     |
+| `3`  | a **required** check failed                   | a failing check: see [Gate](#gate)                     |
+| `4`  | the timeout expired with no review            | re-run once longer, then ask the user                  |
+| `7`  | the pull request left OPEN (merged or closed) | stop: the round is over — report it, do not re-request |
+| `1`  | a runtime failure from `gh`                   | report it — never read as a timeout                    |
+| `2`  | the arguments were wrong                      | fix the call; the wait never started                   |
 
 ```bash
 devbot tool gh-pr-watch <pr> --no-request --timeout 900 --interval 60
@@ -179,11 +180,14 @@ devbot tool gh-pr-watch <pr> --repo <owner>/<repo> --until green --timeout 900
 | `6`  | every required check is green **and** the pull request is mergeable  | [Finish](#finish)                     |
 | `3`  | a required check failed — the digest names it                        | fix it as its own fixup! commit, push |
 | `4`  | a check is still pending, or GitHub has not computed the merge state | re-run once longer, then ask the user |
+| `7`  | the pull request left OPEN (merged or closed) mid-gate               | stop: the round is over — report it   |
 | `1`  | `gh` failed                                                          | report it, never read as a timeout    |
 
 `--until green` requests no review and reads none: it is the second leg of the loop, not a substitute
 for [Wait](#wait). A failed check returns `3` on the wake that sees it, so a red run does not wait out
-the timeout. Its digest names the `merge state`, so a timeout says which leg was short.
+the timeout. Its digest names the `merge state`, so a timeout says which leg was short. A `7` means
+the pull request was merged or closed while the gate waited: do not re-run it — the tool answers `2`
+on a pull request that is no longer open, and the round is over.
 
 `6` is the checks and the branch's readiness, not the approval: a missing required approval, an
 unresolved thread or a change request leaves the merge state `BLOCKED`, which is the human's gate and

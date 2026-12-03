@@ -12,11 +12,14 @@ Exit codes are the result, so a caller never has to parse the digest:
     4  the timeout expired with no review
     5  a review arrived with findings
     6  --until green only: the required checks pass and the PR is mergeable
+    7  the pull request left OPEN (merged or closed) during the wait
     1  runtime error from gh
     2  usage error
 
-`--json` reports the outcome as `state`, and repeats it as `status` in the
-spelling it had before the rename, for callers written against that.
+`--json` reports the outcome as `state`, repeats it as `status` in the
+spelling it had before the rename, for callers written against that, and names
+the pull request's own state as `pr_state` (`OPEN`, `MERGED`, `CLOSED`) — the
+last two only alongside a `closed` outcome.
 
 A landed review's findings are read from the review, not from its body: Copilot
 writes a body every time, an approval included. 5 is a change request, line
@@ -39,6 +42,11 @@ A required check whose name contains `fixup` is red by design until the branch
 is squashed, so it never produces exit 3. `--ignore-check NAME` adds another
 check that may be red by design (repeatable); every ignored check is named in
 the digest.
+
+A pull request that leaves OPEN during the wait — merged or closed — ends it at
+once with exit 7, in review mode and in `--until green` alike. Waiting on to the
+timeout would report the wait instead of the fact, and the digest's `state:` line
+names where it went.
 
 The pull request may be given as a number, `#number`, `owner/repo#number` or a
 PR URL; a URL's repository is used when `--repo` is absent.
@@ -83,6 +91,7 @@ EXIT_CHECKS_FAILED = 3
 EXIT_TIMEOUT = 4
 EXIT_REVIEW_FAILED = 5
 EXIT_ALL_GREEN = 6
+EXIT_CLOSED = 7  # the pull request left OPEN during the wait
 EXIT_LISTEN_TIMEOUT = 8  # gh event listen's own --timeout expiry
 
 # gh answers the event stream for github.com pull requests only. The listener is
@@ -783,6 +792,7 @@ def main(argv: list[str]) -> int:
     ignored: list[dict] = []
     required: list[dict] = []
     merge_state = ""
+    blocking = ""
     # The declaration does not change during a wait, so it is read once.
     declared = declared_required(repo, state.get("baseRefName") or "") if green else None
     try:
@@ -803,6 +813,10 @@ def main(argv: list[str]) -> int:
         except SystemExit as exc:
             print(str(exc), file=sys.stderr)
             return EXIT_ERROR
+        # merged/closed is terminal: waiting on reports a lie.
+        if state.get("state") != "OPEN":
+            code = EXIT_CLOSED
+            break
         try:
             bucket, rows = checks(repo, args.number)
         except GhError as exc:
@@ -872,6 +886,7 @@ def main(argv: list[str]) -> int:
         EXIT_CHECKS_FAILED: "check-failed",
         EXIT_ALL_GREEN: "all-green",
         EXIT_TIMEOUT: "timeout",
+        EXIT_CLOSED: "closed",
     }[code]
     # status is the pre-rename field: it keeps the spellings it always had.
     legacy = {EXIT_REVIEW: "review", EXIT_CHECKS_FAILED: "checks_failed", EXIT_TIMEOUT: "timeout"}
@@ -890,6 +905,7 @@ def main(argv: list[str]) -> int:
                 {
                     "state": outcome,
                     "status": legacy.get(code, outcome),
+                    "pr_state": state.get("state"),
                     "repository": repo,
                     "pr": args.number,
                     "request": requested,

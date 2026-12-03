@@ -35,7 +35,16 @@ case "$*" in
           "${PR_IS_DRAFT:-false}" "${PR_MERGEABLE:-MERGEABLE}" "${PR_MERGE_STATE-CLEAN}"
       ;;
   "pr view"*)
-      printf '{"number":172,"state":"OPEN","isDraft":false,"reviewDecision":"%s","headRefName":"feat/x","baseRefName":"main","title":"test pr","url":"%s"}\n' "${PR_REVIEW_DECISION:-}" "${PR_URL:-https://github.com/GET-E/dev-bot/pull/172}"
+      # PR_CLOSE_AFTER=N makes the read after the Nth answer PR_CLOSED_AS, so a
+      # merge or close mid-wait is reproducible.
+      pr_state="${PR_STATE:-OPEN}"
+      if [ -n "${PR_CLOSE_AFTER:-}" ]; then
+          reads="$(cat "@CLOSEDCOUNT@" 2>/dev/null || echo 0)"
+          reads=$((reads + 1))
+          echo "$reads" >"@CLOSEDCOUNT@"
+          if [ "$reads" -gt "$PR_CLOSE_AFTER" ]; then pr_state="${PR_CLOSED_AS:-MERGED}"; fi
+      fi
+      printf '{"number":172,"state":"%s","isDraft":false,"reviewDecision":"%s","headRefName":"feat/x","baseRefName":"main","title":"test pr","url":"%s"}\n' "$pr_state" "${PR_REVIEW_DECISION:-}" "${PR_URL:-https://github.com/GET-E/dev-bot/pull/172}"
       ;;
   "event listen"*"--help"*) exit 0 ;;
   "event listen"*)
@@ -178,6 +187,7 @@ STUB
     sed -i "s|@MARKER@|$BATS_TEST_TMPDIR/requested|g" "$STUBS/gh"
     sed -i "s|@REPOARG@|$BATS_TEST_TMPDIR/repoarg|g" "$STUBS/gh"
     sed -i "s|@WOKEN@|$BATS_TEST_TMPDIR/woken|g" "$STUBS/gh"
+    sed -i "s|@CLOSEDCOUNT@|$BATS_TEST_TMPDIR/closed-count|g" "$STUBS/gh"
     export PATH="$STUBS:$PATH"
 }
 
@@ -189,6 +199,7 @@ STUB
     # The two new terminal states are advertised where the agent reads them.
     assert_output --partial "5 a review arrived with findings"
     assert_output --partial "6 all green"
+    assert_output --partial "7 the PR left OPEN"
     assert_output --partial "--until review|green"
 }
 
@@ -214,6 +225,35 @@ STUB
     export PR_WATCH_SCENARIO=none
     run bash "$TOOL" 172 --no-request --timeout 1 --interval 1
     assert_equal "$status" 4
+}
+
+@test "a pull request that leaves OPEN mid-wait exits 7, not 4" {
+    # A merge or close while the wait runs is terminal; the old loop slept on to
+    # the timeout and reported it as "no review", which is not what happened.
+    export PR_WATCH_SCENARIO=none
+    export PR_CLOSE_AFTER=1 PR_CLOSED_AS=MERGED
+    run bash "$TOOL" 172 --no-request --timeout 10 --interval 1
+    assert_equal "$status" 7
+    assert_output --partial "outcome: closed"
+    assert_output --partial "state: MERGED"
+}
+
+@test "the same exit 7 ends an --until green wait" {
+    export PR_WATCH_SCENARIO=none
+    export PR_CLOSE_AFTER=1 PR_CLOSED_AS=CLOSED
+    run bash "$TOOL" 172 --until green --timeout 10 --interval 1
+    assert_equal "$status" 7
+    assert_output --partial "outcome: closed"
+    assert_output --partial "state: CLOSED"
+}
+
+@test "json names the closed state and where the PR went" {
+    export PR_WATCH_SCENARIO=none
+    export PR_CLOSE_AFTER=1 PR_CLOSED_AS=MERGED
+    run bash "$TOOL" 172 --no-request --timeout 10 --interval 1 --json
+    assert_equal "$status" 7
+    assert_output --partial '"state": "closed"'
+    assert_output --partial '"pr_state": "MERGED"'
 }
 
 @test "an argument that is not a pull request is a usage error" {

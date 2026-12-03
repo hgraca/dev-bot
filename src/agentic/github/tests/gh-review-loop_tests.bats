@@ -137,7 +137,7 @@ setup() {
   # A review with findings is its own exit code, not exit 0.
   grep -q 'a review arrived \*\*with findings\*\*' "${SKILL}"
   # The full code set, each on its own table row.
-  for code in 5 0 3 4 1 2; do
+  for code in 5 0 3 4 7 1 2; do
     grep -qF "| \`${code}\`" "${SKILL}"
   done
 }
