@@ -4,7 +4,6 @@
 MAKEFLAGS += --no-print-directory
 # Probe now: a local include's SHELL would run it otherwise.
 BASH_ON_PATH := $(shell command -v bash 2>/dev/null)
-EXEC_SHELL=/bin/bash
 # Declare all non-file targets as phony so a same-named file or directory in the
 # repo root never shadows them (e.g. a stray `test` dir would otherwise make
 # `make test` silently report "up to date" and run nothing).
