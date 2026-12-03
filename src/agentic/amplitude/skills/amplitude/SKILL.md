@@ -10,46 +10,47 @@ Amplitude builds and maintains — and vendors Amplitude's own skills. This skil
 carries the part those skills do not: the availability gate, the region, and
 authentication.
 
-The module is opt-in and its server ships **disabled**. Enabling the module links
-the skills but leaves the server off. Turn it on per harness:
+The module is opt-in, and `modules.amplitude: true` is its only switch: it links
+the skills and registers the region's server, enabled. A machine default of
+`false` leaves the project without a server. To opt in:
 
-- **opencode** — enable the `amplitude-<region>` entry — `amplitude-eu`, or
-  `amplitude-us` when `amplitude.host` is `us` — in the generated `opencode.jsonc`
-  (`enabled: true` on v1, `disabled: false` on v2) and restart — opencode reads
-  its config once at startup.
-- **Claude Code** — a disabled server is omitted from `.mcp.json`, so set
-  `enabled: true` under the same `amplitude-<region>` key in the config and run
-  `devbot reinit`; or add it at user scope with
-  `claude mcp add --scope user --transport http amplitude-eu https://mcp.eu.amplitude.com/mcp`
-  (use `amplitude-us` with `https://mcp.amplitude.com/mcp` when `amplitude.host` is `us`).
+```jsonc
+// .devbot.project.jsonc
+{ "modules": { "amplitude": true } }
+```
+
+Then run `devbot reinit .` and restart the harness — MCP servers load at start.
 
 ## Availability gate
 
-Two independent switches must both be on before any Amplitude work runs:
+One switch decides whether Amplitude work may run:
 
 ```bash
-devbot tool project-for-path <project> --key modules                    # absence => enabled
+devbot tool project-for-path <project> --key modules                    # merged map
 devbot tool project-for-path <project> --key mcps [--session-root DIR]  # server map
 ```
 
-`modules` reports the module gate, merged project-over-global with absence
-meaning enabled. `mcps` reports the generated harness config's per-server state,
-keyed by server name — so resolve `amplitude.host` first (`eu` when unset) and
-look for the `amplitude-<region>` entry, never a bare `amplitude`.
-When the module is enabled but that entry is `disabled` or absent from `mcps`,
-ask the user whether to enable the MCP before continuing. Never edit a config
-silently. On yes, follow the steps above and restart the harness — MCP tools load
-at start, so this session stays without Amplitude. On no, skip the Amplitude work
-for the session.
+`modules` reports the map merged project-over-global. `amplitude` ships
+disabled, so a project that names it nowhere has no server: only an explicit
+`true` turns it on. When the map disables it, or leaves it to that shipped
+default, there is no server and no work: ask the user whether to opt in, and
+never edit the config silently. Skip the Amplitude work for the session
+otherwise.
 
-A configured `enabled` server is necessary, not sufficient: it can still be
-offline or unauthenticated. If the first call fails to connect or authorise, say
-so and treat Amplitude data as unavailable for this session.
+When the module is on, `mcps` should list the region's server as `enabled`:
+resolve `amplitude.host` first (`us` when unset) and look for the
+`amplitude-<region>` entry, never a bare `amplitude`. An entry that is `disabled`,
+stale or missing means the project needs `devbot reinit .` — say so; do not
+hand-edit the config.
+
+A registered server is necessary, not sufficient: it can still be offline or
+unauthenticated. If the first call fails to connect or authorise, say so and treat
+Amplitude data as unavailable for this session.
 
 ## Region
 
 Amplitude runs one host per data-residency region, set by `amplitude.host`:
-`eu` (default) or `us`. The wrong host does not error — OAuth fails or the client
+`us` (default) or `eu`. The wrong host does not error — OAuth fails or the client
 lists no projects — so when the connection yields nothing, check the region
 before concluding the data is missing. Confirm the organisation with
 `get_amplitude_context` before querying a project id.
@@ -60,7 +61,7 @@ The server authorizes with **OAuth**; opencode detects the 401 and runs the
 consent flow itself:
 
 ```sh
-opencode mcp auth amplitude-eu     # or amplitude-us, matching amplitude.host
+opencode mcp auth amplitude-us     # or amplitude-eu, matching amplitude.host
 ```
 
 In Claude Code, run `/mcp` and follow the browser flow. OAuth tokens live with
@@ -73,8 +74,8 @@ administrator, and a refusal is a permission answer, not a bug to retry.
 
 **Non-interactive sessions** (CI, service accounts) — Enterprise plans only: a
 service account exchanges its client id and secret at
-`https://mcp.eu.amplitude.com/token` (`https://mcp.amplitude.com/token` in the
-US) for a short-lived access token, sent as `Authorization: Bearer <token>`. This
+`https://mcp.amplitude.com/token` (`https://mcp.eu.amplitude.com/token` in the
+EU) for a short-lived access token, sent as `Authorization: Bearer <token>`. This
 module emits no `headers` entry, so that path needs one added to the server;
 surface that and stop rather than concluding Amplitude is unusable.
 

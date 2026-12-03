@@ -555,3 +555,160 @@ JSONC
   assert_success
   assert_output --partial "no global config"
 }
+
+# ── 1.27.0: amplitude.enabled retires into modules.amplitude ─────────────────
+# The key cannot simply be deleted: an unnamed module takes the shipped `false`,
+# so a machine that had the server ON would lose it. The up half moves the value
+# into the module map, and only where the machine names the module nowhere.
+
+@test "the 1.27.0 up migration moves an enabled server into the module map" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  // machine config
+  "modules": {
+    "atlassian": false
+  },
+  "amplitude": {
+    "host": "eu",
+    "enabled": true
+  }
+}
+JSONC
+
+  run migration_up-1.27.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "MOVED amplitude.enabled=true -> modules.amplitude"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"amplitude": true'
+  assert_output --partial '"atlassian": false'
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" amplitude
+  assert_output --partial '"host": "eu"'
+  refute_output --partial '"enabled"'
+
+  # Textual surgery: the comment survives.
+  run grep -c '// machine config' "${CONFIG}"
+  assert_output "1"
+}
+
+@test "the 1.27.0 up migration never overwrites a module choice" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": { "amplitude": false },
+  "amplitude": {
+    "host": "eu",
+    "enabled": true
+  }
+}
+JSONC
+
+  run migration_up-1.27.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"amplitude": false'
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" amplitude
+  refute_output --partial '"enabled"'
+}
+
+@test "the 1.27.0 up migration is a no-op without the retired key" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "amplitude": { "host": "us" }
+}
+JSONC
+
+  run migration_up-1.27.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "no amplitude switch to migrate"
+}
+
+@test "the 1.27.0 up migration fails on a config it cannot rewrite" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  # The retired key shares its line with a value the migration must keep: the
+  # line-wise cut would take `host` with it, so the helper refuses.
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "amplitude": { "host": "eu", "enabled": true }
+}
+JSONC
+  before="$(cat "${CONFIG}")"
+
+  run migration_up-1.27.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "could not migrate the amplitude switch"
+
+  # Left exactly as it was.
+  run cat "${CONFIG}"
+  assert_output "${before}"
+}
+
+@test "the 1.27.0 migration skips a machine with no global config" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  run migration_up-1.27.0 "${SANDBOX}/absent.jsonc"
+  assert_success
+  assert_output --partial "no config files to migrate"
+}
+
+@test "the 1.27.0 up migration keeps a project's explicit false" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  # The scenario the legacy gate supported: a globally enabled server with a
+  # project that opted out. The override must move too, or the project starts
+  # inheriting the global `true`.
+  mkdir -p "${SANDBOX}/proj"
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "projects": ["proj"],
+  "modules": { "amplitude": true },
+  "amplitude": {
+    "host": "eu",
+    "enabled": true
+  }
+}
+JSONC
+  cat > "${SANDBOX}/proj/.devbot.project.jsonc" <<'JSONC'
+{
+  "amplitude": {
+    "enabled": false
+  }
+}
+JSONC
+
+  run migration_up-1.27.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${SANDBOX}/proj/.devbot.project.jsonc" modules
+  assert_output --partial '"amplitude": false'
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${SANDBOX}/proj/.devbot.project.jsonc" amplitude
+  refute_output --partial '"enabled"'
+}
+
+@test "the 1.27.0 down migration restores the legacy opt-in" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": { "amplitude": true },
+  "amplitude": { "host": "eu" }
+}
+JSONC
+
+  run migration_down-1.27.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RESTORED amplitude.enabled=true"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" amplitude
+  assert_output --partial '"enabled": true'
+  # The module key stays: it is the module gate below 1.27.0 too.
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"amplitude": true'
+}

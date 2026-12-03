@@ -189,6 +189,39 @@ print('USER-ENABLED-KEPT:OK')
   grep -qF 'USER-ENABLED-KEPT:OK' <<< "$output" || fail "the user's enabled choice was overwritten"
 }
 
+@test "dynamic MCP: a def that omits enabled replaces a stale disabled entry" {
+  # The other side of the carry-over above: it applies only when BOTH the entry
+  # and the def declare `enabled`. A module that owns the switch (amplitude)
+  # emits no `enabled`, so a `false` left by an older shape must be replaced —
+  # otherwise the module can never turn its own server on.
+  _write_project_config true
+  mkdir -p "${SANDBOX_DIR}/.opencode"
+  cat > "${SANDBOX_DIR}/.opencode/jetbrains.mcp.json" <<'JSON_EOF'
+{"jetbrains": {"type": "remote", "url": "http://127.0.0.1:64442/stream"}}
+JSON_EOF
+  cat > "${SANDBOX_DIR}/opencode.jsonc" <<'JSONC_EOF'
+{
+  "mcp": {
+    "jetbrains": { "type": "remote", "url": "http://127.0.0.1:64442/stream", "enabled": false }
+  }
+}
+JSONC_EOF
+
+  run bash "${INIT_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+
+  run python3 -c "
+import sys
+sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
+from read_jsonc import load_jsonc
+entry = load_jsonc('${SANDBOX_DIR}/opencode.jsonc')['mcp']['jetbrains']
+assert 'enabled' not in entry, entry
+print('STALE-SWITCH-CLEARED:OK')
+"
+  assert_success
+  grep -qF 'STALE-SWITCH-CLEARED:OK' <<< "$output" || fail "a stale enabled value survived the replacing def"
+}
+
 @test "dynamic MCP: a matching def is left in place (no churn, no reorder)" {
   # A removal re-appends the entry, so a def that already matches must not be
   # touched — otherwise every reinit reorders the mcp map. jetbrains must NOT be

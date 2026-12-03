@@ -21,7 +21,7 @@ questions.
 
 The skills come from two places:
 
-- **`devbot:amplitude`** — this module's own, covering the two-switch gate, the region, authentication
+- **`devbot:amplitude`** — this module's own, covering the module switch, the region, authentication
   and the routing rule into everything below.
 - **Amplitude's official `builder-skills`**, vendored from
   [amplitude/builder-skills](https://github.com/amplitude/builder-skills) in two groups: the twelve
@@ -32,28 +32,29 @@ The skills come from two places:
 
 ## Configuration
 
-The module is **opt-in** — `modules.amplitude: true` wires the skills. The server is declared by
-`init.sh` rather than in a canonical `mcp.json`, because its URL depends on the region.
+The module is **opt-in** — `modules.amplitude: true` is its only switch: it wires the skills and
+registers the region's server, enabled. The server is declared by `init.sh` rather than in a
+canonical `mcp.json`, because its URL depends on the region.
 
 ```jsonc
 // .devbot.global.jsonc — machine default
-"amplitude": { "host": "eu" }
+"amplitude": { "host": "us" }
 
 // .devbot.project.jsonc — overrides the global value for this project
-"amplitude": { "host": "us", "enabled": true }
+"amplitude": { "host": "eu" }
 ```
 
-`host` names the data-residency region: `eu` (the default when unset) or `us`. The two regions have
+`host` names the data-residency region: `us` (the default when unset) or `eu`. The two regions have
 their own hosts, and the wrong one does not fail loudly — OAuth fails and the client lists no
 projects — so an unrecognised value warns and registers nothing rather than pointing the server at a
 host that answers with nothing.
 
-`enabled` (default `false`) sets the emitted server's initial state. opencode can also flip it from
-its MCP dialog; set it here when the harness is Claude Code, where a disabled server is omitted from
-`.mcp.json` and there is no per-server toggle.
+There is no separate per-server switch, unlike a static manifest's module: a dynamic entry is
+re-created whenever its definition differs from the config, so a harness toggle could never start it
+durably. `modules.amplitude: false` retires the server on the next reinit.
 
 ```bash
-devbot reinit .        # after changing amplitude.host or amplitude.enabled
+devbot reinit .        # after changing amplitude.host or modules.amplitude
 ```
 
 ## Authentication
@@ -63,7 +64,7 @@ user who signed in — including the `Use MCP (read)` and `Use MCP (write)` RBAC
 enforced per project and can refuse a write even for an organisation administrator.
 
 ```text
-opencode mcp auth amplitude-eu     # opencode: browser consent (amplitude-us for the US)
+opencode mcp auth amplitude-us     # opencode: browser consent (amplitude-eu for the EU)
 /mcp                            # Claude Code: run inside the session
 ```
 
@@ -75,11 +76,11 @@ server, which this module does not emit; prefer OAuth for interactive sessions.
 
 ## Context gathering
 
-When the module and the MCP server are both enabled **and** the request hints at product analytics —
+When the module is enabled, its server reachable, **and** the request hints at product analytics —
 metrics, funnels, retention, charts, dashboards, experiments, cohorts, taxonomy — the
 `devbot:gather-context` skill makes the scout read the relevant charts and metrics and report them in
 its context report, read-only. A session about unrelated code work never touches Amplitude. The
-two-switch check and the ask-to-enable path live in the skill's Availability gate.
+module switch and the reachability check live in the skill's Availability gate.
 
 ## See also
 

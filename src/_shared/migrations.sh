@@ -556,6 +556,67 @@ function migration_down-1.26.0 {
   return 0
 }
 
+# 1.27.0 — `modules.amplitude` becomes the module's only switch, and the retired
+# `amplitude.enabled` moves into it. The reconciler never rewrites a nested
+# object, so the dead key would outlive the release; worse, a machine that had
+# the server ON would lose it, because an unnamed module takes the shipped
+# `false`. The value therefore MOVES — `true` and `false` alike, or a project
+# that overrode a globally enabled server would start inheriting it. An explicit
+# `modules.amplitude` is never overwritten: that is the machine's own choice.
+#
+# The down half writes the module flag back as the legacy `enabled`, because the
+# pre-1.27.0 init still gates the server on it — a skipped down half would
+# silently lose the opt-in the up half moved. It over-applies to a machine that
+# named only `modules.amplitude` (below 1.27.0 that registered a disabled
+# server), which is the one state the up half cannot distinguish from its own.
+function migration_up-1.27.0 {
+  _migration_amplitude_switch "${1:?global config path required}" up
+}
+
+function migration_down-1.27.0 {
+  _migration_amplitude_switch "${1:?global config path required}" down
+}
+
+# _migration_amplitude_switch <config> <up|down> — the global config and every
+# project config, one helper launch each. A failure on one file stops the run:
+# a half-migrated set is what the next update would have to guess about.
+_migration_amplitude_switch() {
+  local config="$1" direction="$2"
+  local helper out path line changed=0
+  local -a paths=()
+
+  helper="$(_migration_tools_dir)/migrate_amplitude_switch.py"
+  if [[ ! -f "${helper}" ]]; then
+    _migration_warn "missing ${helper} — the amplitude switch was not migrated"
+    return 1
+  fi
+
+  while IFS= read -r path; do
+    [[ -n "${path}" ]] && paths+=("${path}")
+  done < <(_migration_config_paths "${config}")
+  if (( ${#paths[@]} == 0 )); then
+    _migration_skip "no config files to migrate"
+    return 0
+  fi
+
+  for path in "${paths[@]}"; do
+    if ! out="$(python3 "${helper}" "${path}" "${direction}" 2>&1)"; then
+      _migration_warn "could not migrate the amplitude switch in ${path}: ${out}"
+      return 1
+    fi
+    [[ "${out}" == UNCHANGED* ]] && continue
+    changed=1
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && _migration_ok "${path}: ${line}"
+    done <<< "${out}"
+  done
+
+  if (( changed == 0 )); then
+    _migration_skip "no amplitude switch to migrate"
+  fi
+  return 0
+}
+
 # _migration_rename_codebase <config> <up|down> — move the engine module key and
 # the provider value between their 1.25.0 and 1.26.0 spellings.
 _migration_rename_codebase() {

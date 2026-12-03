@@ -225,17 +225,18 @@ ran.
 
 ### 10. Search Amplitude for product-analytics context (only when the module is enabled and the task hints at it)
 
-Three conditions, and all must hold. The two switches are the same pair every
-live source uses:
+Three conditions, and all must hold. The module switch is the same gate every
+live source uses; `mcps` reports whether this project registered the server:
 
 ```bash
-devbot tool project-for-path <project> --key modules                    # absence => enabled
+devbot tool project-for-path <project> --key modules                    # merged map
 devbot tool project-for-path <project> --key mcps [--session-root DIR]  # server map
 ```
 
-The lookup runs only when the `modules` map does not disable `amplitude` **and**
+The lookup runs only when the `modules` map enables `amplitude` — the module
+ships off, so a project that names it nowhere has no server — **and**
 `mcps` maps the region's server — `amplitude-<region>`, resolved from
-`amplitude.host` with `eu` when unset — to `enabled`. A bare `amplitude` key is
+`amplitude.host` with `us` when unset — to `enabled`. A bare `amplitude` key is
 never the server name. Unlike Notion and Jira, that is still not
 enough: Amplitude answers questions about product data, so it is worth a search
 only when the request or the keywords point at analytics — a metric, a funnel, a

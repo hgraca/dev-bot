@@ -10,14 +10,7 @@
 # authentication per server name, so two projects on different regions would
 # otherwise share — and overwrite — a single credential.
 #
-# The server ships disabled (`amplitude.enabled`, default false): opencode keeps
-# it wired but not started, so it is connected from the harness; claudecode
-# omits a disabled server from .mcp.json, matching the per-server-enabled
-# contract.
-#
-# The server is named `amplitude-<region>`, not `amplitude`: opencode stores MCP
-# authentication per server name, so two projects on different regions would
-# otherwise share — and overwrite — a single credential.
+# The module switch is the server's only on/off.
 #
 # Usage:
 #   init.sh                    # init in current directory
@@ -41,7 +34,7 @@ PROJECT_CONFIG="${PROJECT_DIR}/.devbot.project.jsonc"
 READER="${MODULE_DIR}/../../_shared/read_jsonc.py"
 
 PREFIX="amplitude"
-DEFAULT_HOST="eu"
+DEFAULT_HOST="us"
 # The region decides which host holds the organisation's data. The wrong one
 # does not error: OAuth fails and the client lists no projects at all.
 EU_URL="https://mcp.eu.amplitude.com/mcp"
@@ -50,7 +43,7 @@ US_URL="https://mcp.amplitude.com/mcp"
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 # One value of the `amplitude` config object. The project's value wins; the
-# global one is the fallback. Booleans print as `true`/`false`.
+# global one is the fallback.
 _amplitude_config() {
   local key="$1" cfg value
   for cfg in "${PROJECT_CONFIG}" "${GLOBAL_CONFIG}"; do
@@ -63,9 +56,7 @@ try:
 except Exception:
     data = None
 value = data.get(os.environ["AMPLITUDE_KEY"]) if isinstance(data, dict) else None
-if isinstance(value, bool):
-    print("true" if value else "false")
-elif isinstance(value, str) and value:
+if isinstance(value, str) and value:
     print(value)
 ' 2>/dev/null || true)"
     if [[ -n "${value}" ]]; then
@@ -76,10 +67,11 @@ elif isinstance(value, str) and value:
   return 0
 }
 
-# Is the amplitude module itself turned off for this project?
-_amplitude_module_disabled() {
-  _devbot_get_disabled_modules "${PROJECT_DIR}" |
-    jq -e --arg m "amplitude" 'index($m) != null' >/dev/null 2>&1
+# Nothing to register: drop every group this module published, then let the
+# harness retire the manifests it generated from them.
+_amplitude_retire() {
+  _devbot_prune_runtime_mcp "${PROJECT_DIR}" "${PREFIX}"
+  _devbot_apply_runtime_mcps "${PROJECT_DIR}"
 }
 
 # The MCP URL for a region name; non-zero when the name is not one Amplitude
@@ -92,26 +84,21 @@ _amplitude_region_url() {
   esac
 }
 
-# Nothing to register: drop every group this module published, then let the
-# harness retire the manifests it generated from them.
-_amplitude_retire() {
-  _devbot_prune_runtime_mcp "${PROJECT_DIR}" "${PREFIX}"
-  _devbot_apply_runtime_mcps "${PROJECT_DIR}"
-}
-
 # Publish the server canonically; the selected harness applies it.
 _amplitude_write_manifest() {
-  local server="$1" url="$2" enabled="$3"
+  local server="$1" url="$2"
   _devbot_prune_runtime_mcp "${PROJECT_DIR}" "${PREFIX}" "${server}"
+  # Omit `enabled`: a def declaring one inherits the config's
+  # stale value; the harness default decides.
   _devbot_publish_runtime_mcp "${PROJECT_DIR}" "${server}" \
-    "$(jq -nc --arg s "${server}" --arg u "${url}" --argjson e "${enabled}" \
-      '{($s): {type: "http", url: $u, enabled: $e}}')" \
+    "$(jq -nc --arg s "${server}" --arg u "${url}" \
+      '{($s): {type: "http", url: $u}}')" \
     && _devbot_apply_runtime_mcps "${PROJECT_DIR}"
 }
 
 # ── main ──────────────────────────────────────────────────────────────────────
 
-if _amplitude_module_disabled; then
+if ! _devbot_module_enabled amplitude "${PROJECT_DIR}"; then
   _amplitude_retire
   exit 0
 fi
@@ -121,18 +108,11 @@ host="$(_amplitude_config host)"
 
 if ! url="$(_amplitude_region_url "${host}")"; then
   _amplitude_retire
-  _warn "amplitude — '${host}' is not a known region (set amplitude.host to 'eu' or 'us')"
+  _warn "amplitude — '${host}' is not a known region (set amplitude.host to 'us' or 'eu')"
   exit 0
 fi
 
-enabled="$(_amplitude_config enabled)"
-[[ "${enabled}" == "true" ]] || enabled="false"
-
 server="${PREFIX}-${host}"
-_amplitude_write_manifest "${server}" "${url}" "${enabled}"
+_amplitude_write_manifest "${server}" "${url}"
 
-if [[ "${enabled}" == "true" ]]; then
-  _ok "amplitude — MCP server '${server}' registered (enabled, ${host})"
-else
-  _ok "amplitude — MCP server '${server}' registered (disabled, ${host}; connect it from the harness)"
-fi
+_ok "amplitude — MCP server '${server}' registered (${host} region)"

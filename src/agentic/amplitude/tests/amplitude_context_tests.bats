@@ -2,9 +2,9 @@
 # =============================================================================
 # src/agentic/amplitude/tests/amplitude_context_tests.bats
 # The scout's use of Amplitude is instruction text, so these tests pin the
-# contract the gather-context skill has to carry: the two-switch gate, the third
-# condition unique to this source (the task must point at analytics), and the
-# read-only rule.
+# contract the gather-context skill has to carry: the module switch, the server
+# state, the third condition unique to this source (the task must point at
+# analytics), and the read-only rule.
 # =============================================================================
 
 setup() {
@@ -20,7 +20,7 @@ setup() {
 
 # ── gather-context ───────────────────────────────────────────────────────────
 
-@test "gather-context checks both switches inside the Amplitude step" {
+@test "gather-context checks the module switch and the server state inside the Amplitude step" {
   # A whole-file grep passes on steps 8 and 9, which carry the same command
   # block — so scope the assertion to step 10 or it stays green with the step
   # deleted.
@@ -87,7 +87,7 @@ setup() {
 
 # ── module skill and docs ────────────────────────────────────────────────────
 
-@test "the amplitude skill carries the two-switch availability gate" {
+@test "the amplitude skill carries the module switch and its server gate" {
   run grep -qF 'Availability gate' "$MODULE_SKILL"
   assert_success
   run grep -qF -- '--key mcps' "$MODULE_SKILL"
@@ -97,9 +97,9 @@ setup() {
   # The gate must resolve the regional key, not look for a bare `amplitude`.
   run grep -qF 'amplitude-<region>' "$MODULE_SKILL"
   assert_success
-  run grep -qF 'enable the MCP before continuing' "$MODULE_SKILL"
+  run grep -qF 'ask the user whether to opt in' "$MODULE_SKILL"
   assert_success
-  run grep -qF 'Never edit a config' "$MODULE_SKILL"
+  run grep -qF 'never edit the config silently' "$MODULE_SKILL"
   assert_success
 }
 

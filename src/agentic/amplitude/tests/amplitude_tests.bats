@@ -9,8 +9,10 @@
 # the server name because opencode stores MCP authentication per server name: one
 # `amplitude` key would make an EU and a US project share a credential.
 #
-# The server ships disabled — opencode keeps it wired-but-not-started so it is
-# connected from the harness; claudecode omits a disabled server from .mcp.json.
+# `modules.amplitude` is the only switch. On, the server is emitted with no
+# `enabled`, so the harness default applies — a def that declares one inherits a
+# stale value from the config on opencode v1 and could never flip it back. Off,
+# init retires what it wrote.
 # =============================================================================
 
 setup() {
@@ -37,6 +39,11 @@ teardown() {
 
 set_global() { printf '%s\n' "$1" >"${DEV_BOT_ROOT}/.devbot.global.jsonc"; }
 set_project() { printf '%s\n' "$1" >"${PROJECT}/.devbot.project.jsonc"; }
+set_dist() { printf '%s\n' "$1" >"${DEV_BOT_ROOT}/.devbot.global.dist.jsonc"; }
+
+# The module is the switch: every emission test opts in unless it is testing the
+# off path, so the opt-in is stated once rather than repeated in one JSON blob.
+enable_module() { set_global '{"modules": {"amplitude": true}}'; }
 
 # Print one manifest entry as sorted JSON, so a test can assert it exactly.
 entry() {
@@ -52,47 +59,50 @@ US_URL="https://mcp.amplitude.com/mcp"
 
 # ── emission ─────────────────────────────────────────────────────────────────
 
-@test "registers the EU server disabled when no host is configured" {
-  # EU is the module's default: an unset host must not leave the project without
-  # a server, and must not fall through to the US one.
+@test "an opted-in module registers the US server enabled when no host is configured" {
+  # US is the module's default; an unset host must not leave the project without
+  # a server, and must not fall through to the EU one.
+  enable_module
+
   run bash "${INIT}" "${PROJECT}"
   assert_success
 
-  [ -f "${PROJECT}/.opencode/amplitude-eu.mcp.json" ]
-  run entry "${PROJECT}/.opencode/amplitude-eu.mcp.json" "amplitude-eu"
-  assert_output "{\"enabled\": false, \"type\": \"remote\", \"url\": \"${EU_URL}\"}"
+  [ -f "${PROJECT}/.opencode/amplitude-us.mcp.json" ]
+  run entry "${PROJECT}/.opencode/amplitude-us.mcp.json" "amplitude-us"
+  assert_output "{\"type\": \"remote\", \"url\": \"${US_URL}\"}"
 }
 
 @test "maps amplitude.host to the region's host" {
-  set_global '{"amplitude": {"host": "us"}}'
+  # `enabled` left the config, not `host`: the region still has to be selectable.
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "eu"}}'
+
+  run bash "${INIT}" "${PROJECT}"
+  assert_success
+
+  run entry "${PROJECT}/.opencode/amplitude-eu.mcp.json" "amplitude-eu"
+  assert_output "{\"type\": \"remote\", \"url\": \"${EU_URL}\"}"
+}
+
+@test "an explicit us host matches the unset default" {
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "us"}}'
 
   run bash "${INIT}" "${PROJECT}"
   assert_success
 
   run entry "${PROJECT}/.opencode/amplitude-us.mcp.json" "amplitude-us"
-  assert_output "{\"enabled\": false, \"type\": \"remote\", \"url\": \"${US_URL}\"}"
-}
-
-@test "an explicit eu host matches the unset default" {
-  set_global '{"amplitude": {"host": "eu"}}'
-
-  run bash "${INIT}" "${PROJECT}"
-  assert_success
-
-  run entry "${PROJECT}/.opencode/amplitude-eu.mcp.json" "amplitude-eu"
-  assert_output "{\"enabled\": false, \"type\": \"remote\", \"url\": \"${EU_URL}\"}"
+  assert_output "{\"type\": \"remote\", \"url\": \"${US_URL}\"}"
 }
 
 @test "each region gets its own server key, so the credentials cannot collide" {
   # opencode keys MCP auth by server name: one shared `amplitude` key would let a
   # US project overwrite an EU project's token (or leave one unauthorised).
-  set_global '{"amplitude": {"host": "eu"}}'
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "eu"}}'
   run bash "${INIT}" "${PROJECT}"
   assert_success
   local eu_key
   eu_key="$(python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' "${PROJECT}/.opencode/amplitude-eu.mcp.json")"
 
-  set_global '{"amplitude": {"host": "us"}}'
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "us"}}'
   run bash "${INIT}" "${PROJECT}"
   assert_success
   local us_key
@@ -108,38 +118,31 @@ US_URL="https://mcp.amplitude.com/mcp"
 @test "the canonical manifest needs no command, env or oauth key" {
   # It is a hosted server reached over HTTP with OAuth: no local process to
   # start and no credential to carry, so oauth stays auto-detected.
-  set_global '{"amplitude": {"host": "eu"}}'
+  enable_module
 
   run bash "${INIT}" "${PROJECT}"
   assert_success
 
   run python3 -c '
 import json, sys
-m = json.load(open(sys.argv[1]))["mcp"]["amplitude-eu"]
+m = json.load(open(sys.argv[1]))["mcp"]["amplitude-us"]
 assert m["type"] == "http", m
 assert "command" not in m, m
 assert "env" not in m, m
 assert "oauth" not in m, m
+# No `enabled` on purpose: on opencode v1 a def that declares it
+# inherits the stale value already in the config.
+assert "enabled" not in m, m
 print("SHAPE:OK")
-' "${PROJECT}/.agents/mcp-runtime/amplitude-eu.json"
+' "${PROJECT}/.agents/mcp-runtime/amplitude-us.json"
   assert_success
   assert_output --partial "SHAPE:OK"
 }
 
-@test "the claudecode manifest omits a server the config disables" {
-  set_global '{"amplitude": {"host": "eu"}}'
-  set_project '{"harness": "claudecode"}'
-
-  run bash "${INIT}" "${PROJECT}"
-  assert_success
-
-  [ ! -e "${PROJECT}/.claude/amplitude-eu.mcp.json" ]
-}
-
-@test "amplitude.enabled true wires the claudecode server" {
-  # `enabled` is dev-bot's wire/don't-wire gate, not a Claude Code field, so an
-  # enabled server is wired without carrying a key the client would reject.
-  set_global '{"amplitude": {"host": "eu", "enabled": true}}'
+@test "the claudecode manifest wires an opted-in module's server" {
+  # Claude Code has no per-server switch, so an enabled module must be wired
+  # rather than omitted: omitting it is what a disabled server looks like there.
+  enable_module
   set_project '{"harness": "claudecode"}'
 
   run bash "${INIT}" "${PROJECT}"
@@ -147,26 +150,16 @@ print("SHAPE:OK")
 
   run python3 -c '
 import json, sys
-data = json.load(open(sys.argv[1]))["mcpServers"]["amplitude-eu"]
+data = json.load(open(sys.argv[1]))["mcpServers"]["amplitude-us"]
 print(sorted(data), data["type"], data["url"])
-' "${PROJECT}/.claude/amplitude-eu.mcp.json"
-  assert_output "['type', 'url'] http ${EU_URL}"
-}
-
-@test "amplitude.enabled true registers the opencode server enabled" {
-  set_global '{"amplitude": {"host": "us", "enabled": true}}'
-
-  run bash "${INIT}" "${PROJECT}"
-  assert_success
-
-  run entry "${PROJECT}/.opencode/amplitude-us.mcp.json" "amplitude-us"
-  assert_output "{\"enabled\": true, \"type\": \"remote\", \"url\": \"${US_URL}\"}"
+' "${PROJECT}/.claude/amplitude-us.mcp.json"
+  assert_output "['type', 'url'] http ${US_URL}"
 }
 
 # ── precedence ───────────────────────────────────────────────────────────────
 
 @test "a project host overrides the global one" {
-  set_global '{"amplitude": {"host": "eu"}}'
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "eu"}}'
   set_project '{"amplitude": {"host": "us"}}'
 
   run bash "${INIT}" "${PROJECT}"
@@ -176,15 +169,38 @@ print(sorted(data), data["type"], data["url"])
   assert_output --partial "\"url\": \"${US_URL}\""
 }
 
-@test "a project enabled flag overrides the global one" {
-  set_global '{"amplitude": {"host": "eu", "enabled": true}}'
-  set_project '{"amplitude": {"enabled": false}}'
+@test "a project module flag overrides the global one" {
+  # The switch is the `modules` map on both sides, so the project can turn on
+  # what the machine disables — the same precedence every other module has.
+  set_global '{"modules": {"amplitude": false}}'
+  set_project '{"modules": {"amplitude": true}}'
 
   run bash "${INIT}" "${PROJECT}"
   assert_success
 
-  run entry "${PROJECT}/.opencode/amplitude-eu.mcp.json" "amplitude-eu"
-  assert_output --partial '"enabled": false'
+  [ -f "${PROJECT}/.opencode/amplitude-us.mcp.json" ]
+}
+
+@test "a project can disable what the global config enables" {
+  set_global '{"modules": {"amplitude": true}}'
+  set_project '{"modules": {"amplitude": false}}'
+
+  run bash "${INIT}" "${PROJECT}"
+  assert_success
+
+  [ ! -e "${PROJECT}/.opencode" ]
+  [ ! -e "${PROJECT}/.claude" ]
+}
+
+@test "a stray amplitude.enabled no longer turns the server on" {
+  # The key was removed from the config; a leftover one must not look like it
+  # still works, or a user keeps editing a setting that does nothing.
+  set_global '{"modules": {"amplitude": false}, "amplitude": {"host": "eu", "enabled": true}}'
+
+  run bash "${INIT}" "${PROJECT}"
+  assert_success
+
+  [ ! -e "${PROJECT}/.opencode" ]
 }
 
 # ── invalid / absent ─────────────────────────────────────────────────────────
@@ -192,7 +208,7 @@ print(sorted(data), data["type"], data["url"])
 @test "rejects an unknown region instead of building a broken URL" {
   # The wrong host does not fail loudly at call time — OAuth fails and the
   # client lists no projects — so init has to catch the typo.
-  set_global '{"amplitude": {"host": "apac"}}'
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "apac"}}'
 
   run bash "${INIT}" "${PROJECT}"
   assert_success
@@ -202,14 +218,14 @@ print(sorted(data), data["type"], data["url"])
 }
 
 @test "prunes the manifest and registered key when the region becomes invalid" {
-  set_global '{"amplitude": {"host": "eu"}}'
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "eu"}}'
   run bash "${INIT}" "${PROJECT}"
   assert_success
 
   printf '{\n  "mcp": {\n    "amplitude-eu": { "type": "remote", "url": "x" },\n    "other": { "type": "remote", "url": "y" }\n  }\n}\n' \
     >"${PROJECT}/opencode.jsonc"
 
-  set_global '{"amplitude": {"host": "apac"}}'
+  set_global '{"modules": {"amplitude": true}, "amplitude": {"host": "apac"}}'
   run bash "${INIT}" "${PROJECT}"
   assert_success
 
@@ -232,23 +248,34 @@ print(sorted(json.load(open(sys.argv[1]))["mcp"]))
   [ ! -e "${PROJECT}/.claude" ]
 }
 
+@test "a name the config never mentions takes the shipped default" {
+  # The dist ships the module off, and a machine that has not reconciled its
+  # config yet must not be provisioned with a server by accident.
+  set_dist '{"modules": {"amplitude": false}}'
+
+  run bash "${INIT}" "${PROJECT}"
+  assert_success
+
+  [ ! -e "${PROJECT}/.opencode" ]
+}
+
 @test "prunes the manifest and registered key when the module is disabled" {
   # A fresh project proves nothing: the branch could be missing its retire call
   # and still write nothing. The documented promise is that disabling prunes
   # what a previous run wrote, so this test starts from a registered server.
-  set_global '{"amplitude": {"host": "eu"}, "modules": {"amplitude": true}}'
+  enable_module
   run bash "${INIT}" "${PROJECT}"
   assert_success
-  [ -f "${PROJECT}/.opencode/amplitude-eu.mcp.json" ]
+  [ -f "${PROJECT}/.opencode/amplitude-us.mcp.json" ]
 
-  printf '{\n  "mcp": {\n    "amplitude-eu": { "type": "remote", "url": "x" },\n    "other": { "type": "remote", "url": "y" }\n  }\n}\n' \
+  printf '{\n  "mcp": {\n    "amplitude-us": { "type": "remote", "url": "x" },\n    "other": { "type": "remote", "url": "y" }\n  }\n}\n' \
     >"${PROJECT}/opencode.jsonc"
 
-  set_global '{"amplitude": {"host": "eu"}, "modules": {"amplitude": false}}'
+  set_global '{"modules": {"amplitude": false}}'
   run bash "${INIT}" "${PROJECT}"
   assert_success
 
-  [ ! -f "${PROJECT}/.opencode/amplitude-eu.mcp.json" ]
+  [ ! -f "${PROJECT}/.opencode/amplitude-us.mcp.json" ]
   run python3 -c '
 import json, sys
 print(sorted(json.load(open(sys.argv[1]))["mcp"]))

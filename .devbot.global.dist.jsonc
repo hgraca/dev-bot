@@ -150,13 +150,13 @@
   //   }
   // },
   "autobot": {},
-  // Amplitude MCP connection. `host` names the data-residency region: `eu`
-  // (default) or `us`. The module is opt-in and registers an `amplitude` server
-  // disabled by default (set `enabled: true` to wire it on). A project value
-  // overrides this global one.
+  // Amplitude MCP connection. `host` names the data-residency region: `us`
+  // (default) or `eu`. The module is opt-in and, once on, registers the
+  // region's `amplitude-<region>` server enabled — the switch is
+  // `modules.amplitude`, not a key here. A project value overrides this one.
   // Example:
-  // "amplitude": { "host": "us", "enabled": true },
-  "amplitude": { "host": "eu" },
+  // "amplitude": { "host": "eu" },
+  "amplitude": { "host": "us" },
   // NetSuite MCP connection. `account_id` is the NetSuite account the project
   // connects as; the module ships enabled and registers a `netsuite-<account>`
   // server disabled by default (set `enabled: true` to wire it on). A project
