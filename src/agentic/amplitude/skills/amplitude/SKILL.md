@@ -88,6 +88,9 @@ connected. Route by task:
 - **Answering a data question** — `create-chart`, `create-dashboard`, `analyze-chart`, `analyze-dashboard`; `analyze-experiments` and `monitor-experiments` for tests.
 - **Taxonomy and governance** — Amplitude's tracking-plan tools directly: read before writing, and propose the change before applying it.
 
+At Get-e, load `devbot:amplitude-conventions` alongside any of these before a write, a tracking
+spec or tracking code: its naming, reuse and branch rules override generic advice.
+
 Never hand-roll a chart definition or an event name from memory. The taxonomy in
 the organisation is the contract; read it first, and reuse what exists.
 

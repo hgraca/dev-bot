@@ -324,3 +324,14 @@ print("OK")
   run grep -q 'amplitude.host' "${MODULE_DIR}/docs.md"
   assert_success
 }
+
+@test "ships the Get-e conventions skill with its references and lists it in docs.md" {
+  local skill="${MODULE_DIR}/skills/amplitude-conventions"
+  run grep -qx 'name: devbot:amplitude-conventions' "${skill}/SKILL.md"
+  assert_success
+  for ref in reusable-patterns charts verification; do
+    [ -f "${skill}/references/${ref}.md" ]
+  done
+  run grep -qx 'skills: \["amplitude", "amplitude-conventions"\]' "${MODULE_DIR}/docs.md"
+  assert_success
+}

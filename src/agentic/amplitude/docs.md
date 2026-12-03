@@ -1,7 +1,7 @@
 ---
 title: "Amplitude"
 description: "Read and edit Amplitude analytics, taxonomy and content from an agent, via Amplitude's hosted MCP server."
-skills: ["amplitude"]
+skills: ["amplitude", "amplitude-conventions"]
 mcps:
   amplitude: "Amplitude organisation data — charts, dashboards, cohorts, experiments, events and properties"
 ---
@@ -23,6 +23,9 @@ The skills come from two places:
 
 - **`devbot:amplitude`** — this module's own, covering the module switch, the region, authentication
   and the routing rule into everything below.
+- **`devbot:amplitude-conventions`** — Get-e's agreed Amplitude rules: event and property naming, the
+  duplicate and reuse check, the tracking-plan branch workflow, reusable patterns, chart naming and
+  tracking checks. It applies to every Amplitude write and to code that sends events.
 - **Amplitude's official `builder-skills`**, vendored from
   [amplitude/builder-skills](https://github.com/amplitude/builder-skills) in two groups: the twelve
   `analytics-skills` (create and analyse charts, dashboards and experiments) and the three
