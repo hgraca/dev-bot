@@ -1,6 +1,6 @@
 ---
 name: devbot:git-worktrees
-description: "Under the `worktrees` workflow (the default): use when you are about to make changes you will commit and are not already inside a linked git worktree — before editing, isolate the work in a worktree under <devbot_dir>/worktrees/, so the main checkout stays untouched."
+description: "Under the `worktrees` workflow (the default) or `branch-fallback-worktrees`: use when you are about to make changes you will commit and are not already inside a linked git worktree — before editing, isolate the work in a worktree under <devbot_dir>/worktrees/, or under `branch-fallback-worktrees` start the task branch in the main checkout when it is free."
 ---
 
 # Git Worktrees
@@ -11,7 +11,9 @@ copies the capture's vault notes into a temporary linked worktree, commits them 
 opens or appends that branch's standing pull request. This keeps the
 main checkout's checked-out branch untouched, and gives each task an isolated branch cut from the
 **remote** default branch. This is the `worktrees` workflow, the default; a project selects
-another workflow with the `workflow` key (see [Opting out](#opting-out)).
+another workflow with the `workflow` key (see [Opting out](#opting-out)). Under
+`branch-fallback-worktrees` a worktree is the exception: see
+[Branch-fallback-worktrees](#branch-fallback-worktrees).
 
 ## Before editing (MUST)
 
@@ -47,24 +49,56 @@ In a normal project the variable stays empty and the commands run as written:
 project=()
 ```
 
-Every subcommand that needs a repository takes that array — `create`, `enabled`, `list`, `path`,
-`push` and `remove` — so a polyrepo session acts on a child while running from its own root.
+Every subcommand that needs a repository takes that array — `checkout-state`, `start`, `create`,
+`enabled`, `list`, `path`, `push` and `remove` — so a polyrepo session acts on a child while running from its own root.
 `create` and `enabled` refuse the polyrepo root itself; the rest would silently resolve the
 polyrepo's repository, so always carry `--project`. `<branch>` is the branch name, never the
 worktree directory name. Running the tool with the child's main checkout as the working directory
 works too, but `--project` does not depend on the shell's location.
 
-Then check the workflow in use — exit `0` means the `worktrees` workflow applies; exit `1` means the
+Then check the workflow in use — exit `0` with `true` means the `worktrees` workflow applies; exit
+`0` with `fallback` means `branch-fallback-worktrees` — follow
+[Branch-fallback-worktrees](#branch-fallback-worktrees) first; exit `1` means the
 project selected another workflow (see [Opting out](#opting-out)), so work and commit in the **owning
 project's** main checkout as that workflow directs (in a polyrepo session that is `git -C
 "$owner"`, never the session root); exit `2` means the configured workflow is unknown — **stop and
-ask**, never guess. This policy does not apply outside `worktrees`:
+ask**, never guess. This policy does not apply under `trunk`:
 
 ```bash
 bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" enabled "${project[@]}"
 ```
 
-When the `worktrees` workflow is in use, detect where you are:
+### Branch-fallback-worktrees
+
+The task branch goes in the **main checkout**; a worktree only when the main checkout is busy and
+the user agrees. Already on this task's branch, in the main checkout or in a linked worktree —
+continue there; never start the task twice. Otherwise, before the first edit:
+
+```bash
+bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" start <branch> "${project[@]}"
+```
+
+- **Exit `0`** — the main checkout was free. The tool switched it to the default branch, pulled it
+  with `--ff-only` and created `<branch>`. Work and commit in the main checkout; the pull request
+  and review loop are those of the Worktrees workflow.
+- **Exit `3`** — busy: uncommitted or untracked files, unpushed commits or no upstream, a feature
+  branch without a pull request, or a check that could not run. The output names the branch and
+  each reason. Ask: _"The main checkout has unfinished work on `<branch>`. Should I open a new
+  worktree for this task?"_ Yes → `create` as below and work there. No → stop and wait. Never
+  commit, stash, discard or switch away the work that made it busy.
+- **Any other exit** — the tool refused (the branch exists, the default branch cannot
+  fast-forward). Report the message and ask; never redo it with plain git.
+
+`worktree.sh checkout-state` runs the same check without changing anything.
+
+**Stay on your branch.** Once your branch is pushed and has a pull request, another session may
+switch the main checkout. Before every edit and every commit, check that `git branch --show-current`
+still names your task branch; if it does not, stop and ask.
+
+**Several repositories.** Run `checkout-state` in every repository the task touches before the first
+`start`; if any is busy, ask before touching the others.
+
+When the `worktrees` workflow is in use — or the user chose a worktree above — detect where you are:
 
 ```bash
 git rev-parse --git-dir --git-common-dir
@@ -442,12 +476,13 @@ workflow with:
 
 ```jsonc
 // .devbot.project.jsonc
-{ "workflow": "trunk" }
+{ "workspace": { "workflow": "trunk" } } // or "branch-fallback-worktrees"
 ```
 
-Agents then follow that workflow — `trunk` edits and commits on the default branch — and
+Agents then follow that workflow. `trunk` edits and commits on the default branch, and
 `worktree.sh create` refuses with a `FATAL:` — raw `git worktree` is still available to a human who
-wants one anyway.
+wants one anyway. `branch-fallback-worktrees` keeps the branch and pull request but works in the main
+checkout (see [Branch-fallback-worktrees](#branch-fallback-worktrees)).
 
 ## See also
 

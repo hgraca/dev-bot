@@ -1598,3 +1598,20 @@ remote_commit() {
   assert [ -d "$WORKTREES/feat-parallel" ]
   assert_equal "$(git -C "$WORKTREES/feat-parallel" branch --show-current)" "feat/parallel"
 }
+
+@test "git-worktrees skill: branch-fallback-worktrees starts in the main checkout and asks when busy" {
+  local flat="$BATS_TEST_TMPDIR/git-worktrees-flat.md"
+  tr '\n' ' ' < "$MODULE_DIR/skills/git-worktrees/SKILL.md" | tr -s ' ' > "$flat"
+
+  local phrase
+  for phrase in \
+    '### Branch-fallback-worktrees' \
+    'worktree.sh" start <branch>' \
+    'Should I open a new worktree for this task?' \
+    'Never commit, stash, discard or switch away the work that made it busy' \
+    'still names your task branch; if it does not, stop and ask' \
+    'Run `checkout-state` in every repository the task touches'; do
+    run grep -qF -- "$phrase" "$flat"
+    assert_success
+  done
+}

@@ -130,7 +130,10 @@ builds its own temporary linked worktree and memory branch (`devbot:commit-memor
 owner, since the tool refuses a polyrepo root — exits `1` when the project follows another workflow
 (e.g. `"workflow": "trunk"`), in which case commit where that workflow directs: the **owning project's** main
 checkout (in a `workspace.type: "polyrepo"` session, `git -C <owner>`; otherwise the current one). Exit `2`
-means the configured workflow is unknown — stop and ask. Otherwise check where you are: `git rev-parse --git-dir --git-common-dir` printing the **same** path means you are in
+means the configured workflow is unknown — stop and ask. Exit `0` printing `fallback` is the
+`branch-fallback-worktrees` workflow: commit on the task's branch in the main checkout, or in the
+worktree the user chose when it was busy — `devbot:git-worktrees` starts the branch with
+`worktree.sh start` — and never on the default branch. Otherwise check where you are: `git rev-parse --git-dir --git-common-dir` printing the **same** path means you are in
 the main checkout and must isolate the work first:
 
 ```bash
