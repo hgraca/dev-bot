@@ -87,8 +87,9 @@ bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" create <branch> "${projec
 - hard-links `vendor/` and `node_modules/` from the main checkout into the new worktree — override
   with `--link <dir>` (repeatable) for other ecosystems, or skip with `--no-link` (see
   [Dependencies](#dependencies));
-- symlinks the runtime state the main checkout has — `.kube/`, `.certs/`, `.env` — so the project's
-  own commands work in the worktree on the first try (see [Runtime state](#runtime-state));
+- brings over the runtime state the main checkout has — `.kube/` and `.certs/` linked, `.env`
+  copied — so the project's own commands work in the worktree on the first try (see
+  [Runtime state](#runtime-state));
 - warns but proceeds if the main checkout is dirty.
 
 The main checkout's branch is never switched. The tool fails if the branch or worktree path
@@ -195,33 +196,47 @@ Linked files share inodes with the main checkout: a build that **writes** into a
 the worktree also mutates the main checkout's copy. Treat linked deps as read-only; when a tool must
 write there, drop only that default — `--link vendor` when `node_modules` is the write-heavy one,
 `--link node_modules` for the reverse — because any `--link` replaces the dependency defaults while
-the runtime links still happen. `--no-link` is for when both must go, and it skips the runtime links
+the runtime state still arrives. `--no-link` is for when both must go, and it skips the runtime state
 below; restore one by hand and add its `/<name>` line to `$(git -C <worktree> rev-parse --git-path
 info/exclude)`, so the worktree stays clean and `remove` is not refused. A project's own `.gitignore`
-substitutes only when its entry carries no trailing slash — `.env` matches a symlink, `.certs/` never
-does.
+substitutes only when its entry carries no trailing slash — `/.env` matches the copied file, but a
+pattern ending in `/` never matches a symlink like `.certs`.
 
 ## Runtime state
 
 A project that keeps its configuration outside git — a kubeconfig, the certificates it trusts, the
 `.env` its Makefile includes — cannot run its own commands in a bare worktree: the make target dies
-on the missing file before it starts. `create` symlinks `.kube/`, `.certs/` and `.env` from the
-main checkout when they exist there, so the first command works.
+on the missing file before it starts. `create` brings them over from the main checkout when they
+exist there, so the first command works.
 
-- **Symbolic links, not hard links** — the state is read and rewritten by tools (a kubeconfig, a
-  .env), and a link keeps one file instead of two copies that drift apart.
+- **Copy what the project derives per worktree, link what it shares.** `.env` is copied; `.kube/` and
+  `.certs/` are symlinked. On a file the project rewrites per worktree a link is a write-through:
+  `sed -i` replaces the link, so the worktree silently diverges, while `>>` appends into the **main
+  checkout's** file, which is how one worktree's database names and git paths end up in the main
+  `.env` for good. The kubeconfig and certificates are linked because the writes tools make to them
+  (token caches, `update-kubeconfig`) are meant to be shared.
+- **The copy is a snapshot, taken at `create`.** Later edits in either checkout do not reach the
+  other. A project whose targets derive `.env` values from the checkout (database names, host paths)
+  rewrites them on its first run in the worktree — that is the intended refresh, not a bug. The
+  worktree holds its own copy of whatever the file contains, secrets included, until `remove` deletes
+  it with the directory.
+- **A worktree created before this change still has the link.** `create` never replaces a path that
+  already exists, so an in-flight worktree keeps its append-into-main behaviour; replace it by hand
+  with `rm <worktree>/.env && cp -p <main-checkout>/.env <worktree>/.env`, both paths absolute so it
+  is safe from either directory. The ignore entry is already there.
 - **Absent state is silent.** Unlike a dependency dir, no runtime state is not a defect: the project
-  simply keeps none. `--no-link` produces a worktree with none linked.
-- **`--link` does not disturb it.** That flag names dependency dirs; the runtime links still happen.
+  simply keeps none. `--no-link` produces a worktree with none of it.
+- **`--link` does not disturb it.** That flag names dependency dirs; the runtime state still arrives.
 - **A path already in the worktree wins** — a tracked file of that name arrived with the checkout
   and is not replaced. The warning says so.
 - **The ignore entries are permanent, and repository-wide.** They live in the repository's
-  `info/exclude`, which every worktree and the main checkout share, so a name linked once — a runtime
-  path here, or a `--link` dir — stays ignored there for good: an untracked `.env` or directory of
-  that name in the main checkout stops appearing in `git status`. To recover, delete the line from
-  `.git/info/exclude` — runtime paths are listed under `# >>> DEVBOT - linked runtime state`,
-  `--link` dirs under `# >>> DEVBOT - linked dependencies` — and a live worktree that still links
-  that name then shows it untracked with `remove` refusing until the line comes back. `--no-link`
+  `info/exclude`, which every worktree and the main checkout share, so a name brought over once — a
+  runtime path here, or a `--link` dir — stays ignored there for good: an untracked `.env` or
+  directory of that name in the main checkout stops appearing in `git status`. To recover, delete the
+  line from `.git/info/exclude` — runtime paths are listed under
+  `# >>> DEVBOT - linked runtime state`, `--link` dirs under
+  `# >>> DEVBOT - linked dependencies` — and a live worktree that still has that name then shows it
+  untracked with `remove` refusing until the line comes back. `--no-link`
   only prevents the entry being written, so it is prevention, not a cure. Every write to that file
   is serialised under a lock beside it: a run waits while another holds it, takes over a lock whose
   owner stopped reporting itself, and fails after two minutes rather than writing unlocked, so two

@@ -12,4 +12,4 @@ aliases: ["cp not writing through dangling symlink", "audit launcher aborts", "c
 
 ## The fix, and its limit
 
-`rm -f .env && cp -a <main-checkout>/.env .env` in the worktree, then re-run the audit **once** — the documented launch exception, and it applies to `.kube` and `.certs` identically. A second failure keeps the stop rule. `worktree.sh` still leaves the link in place, so every full-audit round pays this cost until it either materialises the file or the fixture tolerates a missing `.env`.
+`rm -f .env && cp -a <main-checkout>/.env .env` in the worktree, then re-run the audit **once** — the documented launch exception, and it applies to `.kube` and `.certs` identically. A second failure keeps the stop rule. `worktree.sh` now **copies** `.env` at `create` (2026-12-03), so the `.env` half of this cost is gone for every worktree created since; `.kube` and `.certs` are still symlinked and still pay it. A worktree created before that change keeps its link until the file is replaced by hand.

@@ -411,16 +411,18 @@ worktree() {
   assert_output --partial "FATAL:"
 }
 
-# ── create: runtime state linking ────────────────────────────────────────────
+# ── create: runtime state ────────────────────────────────────────────────────
 
 # Runtime state the project reads but git does not carry: a kubeconfig, the
-# certificates it trusts, the .env its Makefile includes. Symbolic links, not
-# hard links — a rewrite of the file must stay one file, not two copies.
-@test "create: symlinks the runtime state the main checkout has" {
+# certificates it trusts, the .env its Makefile includes. Copied when the
+# project derives it per worktree, linked when the write is meant to be shared:
+# a link lets a make target append into the main checkout's file.
+@test "create: links the kubeconfig and certificates, copies .env" {
   mkdir -p "$WORK/.kube" "$WORK/.certs"
   printf 'apiVersion: v1\n' > "$WORK/.kube/config"
   printf 'pem\n' > "$WORK/.certs/tls.pem"
   printf 'APP=1\n' > "$WORK/.env"
+  chmod 600 "$WORK/.env"
 
   worktree create feat/runtime
 
@@ -428,11 +430,48 @@ worktree() {
   local wt="$WORKTREES/feat-runtime"
   assert [ -L "$wt/.kube" ]
   assert [ -L "$wt/.certs" ]
-  assert [ -L "$wt/.env" ]
   assert_equal "$(readlink "$wt/.kube")" "$WORK/.kube"
-  assert_equal "$(readlink "$wt/.env")" "$WORK/.env"
   assert_equal "$(cat "$wt/.kube/config")" "apiVersion: v1"
+
+  # .env is a copy: a real file carrying the source's bytes and its mode.
+  assert [ ! -L "$wt/.env" ]
+  assert [ -f "$wt/.env" ]
   assert_equal "$(cat "$wt/.env")" "APP=1"
+  assert_equal "$(ls -ld "$wt/.env" | cut -c1-10)" "-rw-------"
+}
+
+@test "create: a rewrite in the worktree leaves the main checkout's .env alone" {
+  # The acceptance criterion behind the copy. The append comes first on purpose:
+  # through a link it lands in the main checkout's file — the write-through the
+  # copy exists to stop — while sed -i afterwards would have detached the link
+  # and hidden it, passing against the old implementation.
+  printf 'APP=1\n' > "$WORK/.env"
+
+  worktree create feat/runtime-rewrite
+
+  local wt="$WORKTREES/feat-runtime-rewrite"
+  printf 'EXTRA=1\n' >> "$wt/.env"
+  assert_equal "$(cat "$WORK/.env")" "APP=1"
+
+  sed -i.bak 's/^APP=1$/APP=2/' "$wt/.env"
+  rm -f "$wt/.env.bak"
+
+  assert_equal "$(cat "$WORK/.env")" "APP=1"
+  assert_equal "$(cat "$wt/.env")" "$(printf 'APP=2\nEXTRA=1')"
+  # Neither .env appears as untracked: the copy is ignored by the shared exclude.
+  assert_equal "$(git -C "$WORK" status --porcelain -- .env)" ""
+  assert_equal "$(git -C "$wt" status --porcelain -- .env)" ""
+}
+
+@test "create: a second worktree gets its own copy, not the first's edits" {
+  printf 'APP=1\n' > "$WORK/.env"
+
+  worktree create feat/runtime-one
+  printf 'EDITED=1\n' >> "$WORKTREES/feat-runtime-one/.env"
+  worktree create feat/runtime-two
+
+  assert [ ! -L "$WORKTREES/feat-runtime-two/.env" ]
+  assert_equal "$(cat "$WORKTREES/feat-runtime-two/.env")" "APP=1"
 }
 
 @test "create: stays silent when the main checkout has no runtime state" {
@@ -445,6 +484,7 @@ worktree() {
   refute_output --partial ".certs"
   refute_output --partial ".env"
   assert [ ! -e "$WORKTREES/feat-no-runtime/.kube" ]
+  assert [ ! -e "$WORKTREES/feat-no-runtime/.env" ]
 }
 
 @test "create: --no-link skips the runtime state too" {
@@ -464,7 +504,8 @@ worktree() {
   worktree create feat/link-plus-runtime --link lib
 
   assert_success
-  assert [ -L "$WORKTREES/feat-link-plus-runtime/.env" ]
+  assert [ -f "$WORKTREES/feat-link-plus-runtime/.env" ]
+  assert [ ! -L "$WORKTREES/feat-link-plus-runtime/.env" ]
   assert [ "$WORK/lib/a.txt" -ef "$WORKTREES/feat-link-plus-runtime/lib/a.txt" ]
   assert [ ! -e "$WORKTREES/feat-link-plus-runtime/vendor" ]
 }
@@ -574,7 +615,7 @@ worktree() {
   worktree create feat/nested-env
   assert_success
 
-  assert [ -L "$WORKTREES/feat-nested-env/.env" ]
+  assert [ -f "$WORKTREES/feat-nested-env/.env" ]
   run bash -c "cd '$WORK' && git status --porcelain"
   assert_success
   # An ignored frontend/.env would leave `frontend/` empty and unreported.

@@ -23,8 +23,9 @@ retry: one report cannot tell "clean" from "not audited". There is exactly one e
 about the **launch**:
 
 A launcher failing because runtime state in the audited tree cannot resolve inside the container —
-a `.env`, `.kube` or `.certs` symlink `worktree.sh create` pointed at an absolute host path, which
-`test-reinit.sh`'s `cp -a` preserves and the mount does not carry. The log says
+a `.kube` or `.certs` symlink `worktree.sh create` pointed at an absolute host path, or an `.env`
+link in a worktree created before `create` copied that file instead — which `test-reinit.sh`'s
+`cp -a` preserves and the mount does not carry. The log says
 `cp: not writing through dangling symlink '…/.env'` and the install aborts before either audit
 starts.
 

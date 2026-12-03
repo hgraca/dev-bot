@@ -14,10 +14,11 @@
 #                      new untracked branch <branch> based on --base <ref>
 #                      (default: origin/<default>), then hard-link the
 #                      dependency dirs listed by --link (default: vendor,
-#                      node_modules) and symlink the runtime state (.kube,
-#                      .certs, .env) from the main checkout. Prints the worktree
-#                      path (stdout). Refused when the project follows a
-#                      workflow other than `worktrees`.
+#                      node_modules), symlink the runtime state whose writes
+#                      are shared (.kube, .certs) and copy the .env each
+#                      worktree derives, from the main checkout. Prints the
+#                      worktree path (stdout). Refused when the project
+#                      follows a workflow other than `worktrees`.
 #   enabled          — print true/false and exit 0/1 for the resolved workflow;
 #                      exit 2 when the configured workflow is unknown.
 #   list             — list the worktrees under <devbot_dir>/worktrees.
@@ -327,8 +328,8 @@ _ignore_in_worktree() {
     "${lines[@]}"
 }
 
-# Runtime state the project reads but git does not carry: the kubeconfig, the
-# certificates it trusts, the .env a Makefile includes. Absent state is silent.
+# Runtime state the project reads but git does not carry: the kubeconfig and
+# the certificates it trusts. Absent state is silent.
 _link_runtime() {
   local root="$1" wt="$2"
   shift 2
@@ -351,6 +352,30 @@ _link_runtime() {
   # expanded: under `set -u`, bash before 4.4 makes that an unbound variable.
   [[ "${#linked[@]}" -gt 0 ]] || return 0
   _ignore_runtime_in_worktree "${wt}" "${linked[@]}"
+}
+
+# Copy, not link: the project rewrites it in place.
+# A link writes through into the main checkout.
+_copy_runtime() {
+  local root="$1" wt="$2"
+  shift 2
+  local name src dest copied=()
+  for name in "$@"; do
+    src="${root}/${name}"
+    dest="${wt}/${name}"
+    [[ -e "${src}" ]] || continue
+    if [[ -e "${dest}" || -L "${dest}" ]]; then
+      _warn "create: ${name} already exists in the worktree — skipping"
+      continue
+    fi
+    if cp -p "${src}" "${dest}" 2>/dev/null; then
+      copied+=("${name}")
+    else
+      _warn "create: could not copy ${name} — copy it by hand: cp -p $(printf '%q' "${src}") $(printf '%q' "${dest}")"
+    fi
+  done
+  [[ "${#copied[@]}" -gt 0 ]] || return 0
+  _ignore_runtime_in_worktree "${wt}" "${copied[@]}"
 }
 
 # Anchored, and additive: the exclude file is the repository's, so a bare
@@ -554,7 +579,8 @@ cmd_create() {
   # Not governed by --link: that flag names dependency dirs, and narrowing it
   # must not silently drop the state the project needs to run at all.
   if [[ "${no_link}" != "true" ]]; then
-    _link_runtime "${root}" "${path}" .kube .certs .env
+    _link_runtime "${root}" "${path}" .kube .certs
+    _copy_runtime "${root}" "${path}" .env
   fi
 
   _copy_static_cache "${root}" "${path}"
@@ -827,8 +853,9 @@ Subcommands:
                     new branch based on --base <ref> (default origin/<default>);
                     hard-link the --link dirs (repeatable; default vendor,
                     node_modules) from the main checkout. --no-link disables.
-                    Runtime state (.kube, .certs, .env) present in the main
-                    checkout is symlinked too, except under --no-link.
+                    Runtime state in the main checkout is brought over too:
+                    .kube and .certs symlinked, .env copied. --no-link drops
+                    it along with the dependency dirs.
                     --project names the owning project (default: cwd) — required
                     in a polyrepo session, whose root has no commits.
                     Prints the path (refused outside the worktrees workflow)
