@@ -30,6 +30,29 @@ setup() {
   cat > "$STUB_BIN/mdctx" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "${BUILD_LOG}"
+# Write the requested index like the real engine: the publisher renames it into
+# place, so a build that produced nothing is a failed build.
+out=""
+corpus=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    build) corpus="${2:-}"; shift 2 ;;
+    -o|--output) out="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+[[ -n "$out" ]] || exit 0
+python3 - "$corpus" "$out" <<'PY'
+import json
+import os
+import sys
+
+corpus, out = sys.argv[1], sys.argv[2]
+os.makedirs(os.path.dirname(out), exist_ok=True)
+json.dump({"version": 1,
+           "root": os.path.relpath(corpus, os.path.dirname(out)),
+           "entries": {}}, open(out, "w"))
+PY
 STUB
   chmod +x "$STUB_BIN/mdctx"
 

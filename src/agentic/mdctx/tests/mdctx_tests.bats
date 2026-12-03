@@ -322,6 +322,18 @@ fi
 if [[ "${1:-}" == "build" ]]; then
   echo "$@" >> "${MDCTX_ARGS_FILE}"
   echo "Indexed 2 file(s) -> ok"
+  # Write the -o index like the real engine: a root relative to the index file,
+  # so the completeness check accepts what init published.
+  python3 - "$2" "$4" <<'PY'
+import json
+import os
+import sys
+
+corpus, out = sys.argv[1], sys.argv[2]
+json.dump({"version": 1,
+           "root": os.path.relpath(corpus, os.path.dirname(out)),
+           "entries": {}}, open(out, "w"))
+PY
   exit 0
 fi
 echo "unknown mdctx invocation: $*" >&2
@@ -339,10 +351,36 @@ MOCK
 
   assert_success
   run cat "${MDCTX_ARGS_FILE}"
-  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json$'
+  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json\.tmp$'
   [ -d "${PROJECT_DIR}/.mdctx" ]
   run grep -q '^\.mdctx$' "${PROJECT_DIR}/.git/info/exclude"
   assert_success
+}
+
+@test "init.sh: skips the build while another process holds the index lock" {
+  # The index lock is machine-wide and shared with the reindex engine, so an
+  # older init build cannot publish over a newer index (ARC-1161).
+  _setup_sandbox
+  _mock_mdctx_cli
+  _setup_project
+  export XDG_CACHE_HOME="${SANDBOX}/cache"
+  mkdir -p "${XDG_CACHE_HOME}/devbot"
+
+  python3 - "${XDG_CACHE_HOME}/devbot/reindex-memories.lock" <<'HOLD' &
+import fcntl, sys, time
+f = open(sys.argv[1], "w")
+fcntl.flock(f, fcntl.LOCK_EX)
+time.sleep(5)
+HOLD
+  local holder=$!
+  sleep 0.5
+
+  DEVBOT_INDEX_LOCK_WAIT=1 run bash "$MODULE_DIR/init.sh" "${PROJECT_DIR}"
+  wait "$holder"
+
+  assert_success
+  assert_output --partial "could not take the memory index lock"
+  [ ! -s "${MDCTX_ARGS_FILE}" ] || fail "built while the index lock was held"
 }
 
 @test "init.sh: creates the memory directory when missing and builds the index" {
@@ -358,7 +396,7 @@ MOCK
   assert_success
   [ -d "${PROJECT_DIR}/.agents/memory/latent" ]
   run cat "${MDCTX_ARGS_FILE}"
-  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json$'
+  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json\.tmp$'
   [ -d "${PROJECT_DIR}/.mdctx" ]
 }
 

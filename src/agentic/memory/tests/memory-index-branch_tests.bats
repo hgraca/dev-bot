@@ -31,16 +31,7 @@ setup() {
   # Fake mdctx that records its argv so a test can tell whether a build ran.
   STUB_DIR="$WORK/bin"
   mkdir -p "$STUB_DIR"
-  cat > "$STUB_DIR/mdctx" <<'SCRIPT'
-#!/usr/bin/env bash
-if [[ "${1:-}" == "--version" ]]; then
-  echo "0.1.0"
-  exit 0
-fi
-echo "$*" >> "${MDCTX_CALL_LOG:?MDCTX_CALL_LOG unset}"
-exit 0
-SCRIPT
-  chmod +x "$STUB_DIR/mdctx"
+  _write_mdctx_stub
 
   export MDCTX_CALL_LOG="$WORK/mdctx-calls.log"
   : > "$MDCTX_CALL_LOG"
@@ -48,6 +39,46 @@ SCRIPT
 
 teardown() {
   rm -rf "$WORK"
+}
+
+# The default fake mdctx: records its argv and writes the -o index exactly as
+# the real engine does (version, a root relative to the index file, an entries
+# map), so the row's completeness check accepts it. An index a build never
+# wrote fails the row.
+_write_mdctx_stub() {
+  cat > "$STUB_DIR/mdctx" <<'SCRIPT'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  echo "0.1.0"
+  exit 0
+fi
+echo "$*" >> "${MDCTX_CALL_LOG:?MDCTX_CALL_LOG unset}"
+corpus=""
+out=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    build) corpus="${2:-}"; shift 2 ;;
+    -o|--output) out="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+python3 - "$corpus" "$out" <<'PY'
+import json
+import os
+import sys
+
+corpus, out = sys.argv[1], sys.argv[2]
+json.dump(
+    {
+        "version": 1,
+        "root": os.path.relpath(corpus, os.path.dirname(out)),
+        "entries": {},
+    },
+    open(out, "w"),
+)
+PY
+SCRIPT
+  chmod +x "$STUB_DIR/mdctx"
 }
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -67,6 +98,18 @@ _make_git_project() {
 }
 
 _record_path() { echo "$1/.agents/logs/memory-index-branch.json"; }
+
+# A complete index for every row the sandbox builds — the state a completed
+# build leaves, which is what the record's fast path assumes. The engine refuses
+# to call a row current when its index is missing, truncated or rooted elsewhere.
+_seed_indices() {
+  local proj="$1"
+  mkdir -p "$proj/.mdctx" "$DEV_BOT_ROOT/storage/.mdctx"
+  printf '{"version":1,"root":"../.agents/memory/latent","entries":{}}\n' \
+    > "$proj/.mdctx/context-index.json"
+  printf '{"version":1,"root":"../global-memories","entries":{}}\n' \
+    > "$DEV_BOT_ROOT/storage/.mdctx/context-index.json"
+}
 
 _record_field() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],""))' "$1" "$2"
@@ -207,6 +250,7 @@ json.dump(
 @test "--ensure: no-op when branch, provider and tree_sha all match" {
   local proj="$WORK/project-current"
   _make_git_project "$proj"
+  _seed_indices "$proj"
   _write_record "$(_record_path "$proj")" main mdctx "$(_vault_tree_sha "$proj")"
 
   cd "$proj"
@@ -301,6 +345,7 @@ json.dump(
 @test "--ensure: no-op for an unrelated commit on the same branch" {
   local proj="$WORK/project-unrelated"
   _make_git_project "$proj"
+  _seed_indices "$proj"
   _write_record "$(_record_path "$proj")" main mdctx "$(_vault_tree_sha "$proj")"
 
   printf 'readme\n' > "$proj/README.md"
@@ -485,6 +530,13 @@ _hold_build_lock() {
 #!/usr/bin/env bash
 if [[ "\${1:-}" == "--version" ]]; then echo "0.1.0"; exit 0; fi
 echo "\$*" >> "\${MDCTX_CALL_LOG:?}"
+python3 - "\$2" "\$4" <<'PY'
+import json, os, sys
+corpus, out = sys.argv[1], sys.argv[2]
+json.dump({"version": 1,
+           "root": os.path.relpath(corpus, os.path.dirname(out)),
+           "entries": {}}, open(out, "w"))
+PY
 git -C "$proj" checkout -q -b moved-mid-build 2>/dev/null || true
 exit 0
 SCRIPT
@@ -499,6 +551,166 @@ SCRIPT
   [ "$(_record_field "$record" branch)" = "main" ] \
     || fail "record captured the post-build branch: $(_record_field "$record" branch)"
 }
+
+# ── Published index is atomic (ARC-1161) ─────────────────────────────────────
+#
+# mdctx truncates its -o file to zero bytes before writing it, so a build that
+# a restart kills mid-write leaves a partial index in place — and the freshness
+# record, which describes the corpus and not the file, still answers `current`.
+# The engine therefore builds beside the destination and publishes with a
+# rename: a reader sees the previous complete index, or the new one, never a
+# truncated file.
+
+@test "--sync: a build killed mid-write leaves the published index intact" {
+  local proj="$WORK/project-interrupted"
+  _make_git_project "$proj"
+  local index="$proj/.mdctx/context-index.json"
+  local previous='{"version":1,"root":"../.agents/memory/latent","entries":{"note.md":{}}}'
+  mkdir -p "$proj/.mdctx"
+  printf '%s\n' "$previous" > "$index"
+
+  # Truncate the output, write a partial payload, then die the way a killed
+  # build does (SIGKILL: no exit code, no cleanup of the engine's own).
+  cat > "$STUB_DIR/mdctx" <<'SCRIPT'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then echo "0.1.0"; exit 0; fi
+out=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o|--output) out="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '{"version":1,"root":"../.agents/memory/latent","entries":{"no' > "$out"
+kill -9 $$
+SCRIPT
+  chmod +x "$STUB_DIR/mdctx"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
+  cd "$WORK"
+
+  # Fail-open, and honest about it.
+  assert_output --partial '"status":"stale"'
+  # The published index is byte-identical: the killed build never replaced it.
+  [ "$(cat "$index")" = "$previous" ] \
+    || fail "a killed build replaced the published index"
+  # The record must not claim a build that never produced an index.
+  [ ! -f "$(_record_path "$proj")" ] || fail "recorded a killed build"
+  # The engine cleaned the partial sibling it built.
+  [ -z "$(compgen -G "${index}.tmp*")" ] || fail "left a sibling index behind"
+}
+
+@test "--sync: a failing build discards its sibling index and keeps the old one" {
+  local proj="$WORK/project-failed-build"
+  _make_git_project "$proj"
+  local index="$proj/.mdctx/context-index.json"
+  mkdir -p "$proj/.mdctx"
+  printf '{"version":1,"root":"x","entries":{"note.md":{}}}\n' > "$index"
+
+  cat > "$STUB_DIR/mdctx" <<'SCRIPT'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then echo "0.1.0"; exit 0; fi
+out=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o|--output) out="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf 'partial' > "$out"
+exit 3
+SCRIPT
+  chmod +x "$STUB_DIR/mdctx"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
+  cd "$WORK"
+
+  assert_output --partial '"status":"stale"'
+  run cat "$index"
+  assert_output --partial '"note.md"'
+  [ -z "$(compgen -G "${index}.tmp*")" ] || fail "left a sibling index behind"
+}
+
+@test "--sync: a successful build publishes the sibling index it wrote" {
+  local proj="$WORK/project-published"
+  _make_git_project "$proj"
+  local index="$proj/.mdctx/context-index.json"
+  local call_log="$MDCTX_CALL_LOG"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
+  cd "$WORK"
+
+  assert_success
+  # The engine builds beside the destination, never onto the live file.
+  grep -qE -- " -o ${index}\.tmp$" "$call_log" \
+    || fail "built in place: $(cat "$call_log")"
+  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$index" \
+    || fail "published index in $index does not parse"
+  [ -z "$(compgen -G "${index}.tmp*")" ] || fail "left the sibling index behind"
+}
+
+@test "--ensure: a damaged index is rebuilt even though the record still matches" {
+  local proj="$WORK/project-damaged-index"
+  _make_git_project "$proj"
+  local index="$proj/.mdctx/context-index.json"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
+  cd "$WORK"
+  assert_success
+  local before
+  before="$(wc -l < "$MDCTX_CALL_LOG")"
+
+  # A kill mid-write (or a full disk) leaves a truncated index; the record, which
+  # describes the corpus, still matches it.
+  printf '{"version":1,"root":"../.agents/memory/latent","entries":{"no' > "$index"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --ensure
+  cd "$WORK"
+
+  assert_success
+  [ "$(wc -l < "$MDCTX_CALL_LOG")" -gt "$before" ] \
+    || fail "an unparseable index was vouched for by the record"
+  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$index" \
+    || fail "the rebuild did not repair the index"
+}
+
+@test "--ensure: an index rewritten to the wrong corpus root is rebuilt" {
+  local proj="$WORK/project-empty-rewrite"
+  _make_git_project "$proj"
+  local index="$proj/.mdctx/context-index.json"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
+  cd "$WORK"
+  assert_success
+  local before
+  before="$(wc -l < "$MDCTX_CALL_LOG")"
+
+  # `mdctx search` cannot read a damaged index: it degrades to an empty index
+  # rooted at the index's own directory and WRITES it back. That file parses, so
+  # a parse-only check would let the record vouch for an empty index for good.
+  printf '{"version":1,"root":".","entries":{}}\n' > "$index"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --ensure
+  cd "$WORK"
+
+  assert_success
+  [ "$(wc -l < "$MDCTX_CALL_LOG")" -gt "$before" ] \
+    || fail "an index rooted at the wrong corpus was called current"
+  run python3 -c '
+import json, sys
+data = json.load(open(sys.argv[1]))
+print(data["root"])
+' "$index"
+  assert_output "../.agents/memory/latent"
+}
+
 
 # ── Record write is atomic / does not follow a symlink ───────────────────────
 

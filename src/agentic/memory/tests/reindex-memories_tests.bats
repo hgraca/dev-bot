@@ -563,14 +563,43 @@ _make_mdctx_env() {
   mkdir -p "$proj/.agents/memory/latent" "$proj/.agents/logs" "$proj/.mdctx"
   export DEV_BOT_ROOT="$devroot"
   export DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx
+  _write_mdctx_stub
+}
+
+# A fake mdctx that records its argv and writes the -o index the way the real
+# engine does, so the row's completeness check accepts what it published.
+_write_mdctx_stub() {
   cat > "$STUB_DIR/mdctx" <<'SCRIPT'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--version" ]]; then
   echo "0.1.0"
   exit 0
 fi
-echo "$*" >> "$MDCTX_CALL_LOG"
-exit 0
+echo "$*" >> "${MDCTX_CALL_LOG:-/dev/null}"
+corpus=""
+out=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    build) corpus="${2:-}"; shift 2 ;;
+    -o|--output) out="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+python3 - "$corpus" "$out" <<'PY'
+import json
+import os
+import sys
+
+corpus, out = sys.argv[1], sys.argv[2]
+json.dump(
+    {
+        "version": 1,
+        "root": os.path.relpath(corpus, os.path.dirname(out)),
+        "entries": {},
+    },
+    open(out, "w"),
+)
+PY
 SCRIPT
   chmod +x "$STUB_DIR/mdctx"
 }
@@ -595,8 +624,8 @@ SCRIPT
   done
   run cat "$call_log"
   # One build per store: the project latent corpus + the global-memories index.
-  assert_line --index 0 --regexp "^build ${proj}/\.agents/memory/latent -o ${proj}/\.mdctx/context-index\.json$"
-  assert_line --index 1 --regexp "^build ${devroot}/storage/global-memories -o ${devroot}/storage/\.mdctx/context-index\.json$"
+  assert_line --index 0 --regexp "^build ${proj}/\.agents/memory/latent -o ${proj}/\.mdctx/context-index\.json\.tmp$"
+  assert_line --index 1 --regexp "^build ${devroot}/storage/global-memories -o ${devroot}/storage/\.mdctx/context-index\.json\.tmp$"
 
   # Log markers (engine-agnostic memory-index.log).
   local j
@@ -736,6 +765,25 @@ _setup_configured_collections() {
   cat > "$STUB_DIR/mdctx" <<'SCRIPT'
 #!/usr/bin/env bash
 echo "$*" >> "${MDCTX_CALL_LOG:?}"
+corpus=""
+out=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    build) corpus="${2:-}"; shift 2 ;;
+    -o|--output) out="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+python3 - "$corpus" "$out" <<'PY'
+import json
+import os
+import sys
+
+corpus, out = sys.argv[1], sys.argv[2]
+json.dump({"version": 1,
+           "root": os.path.relpath(corpus, os.path.dirname(out)),
+           "entries": {}}, open(out, "w"))
+PY
 SCRIPT
   chmod +x "$STUB_DIR/mdctx"
 }
@@ -1156,7 +1204,23 @@ if [[ "${1:-}" == "--version" ]]; then
   echo "0.1.0"
   exit 0
 fi
-echo "Indexed 2 file(s) -> ${5:-}"
+out=""
+corpus=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    build) corpus="${2:-}"; shift 2 ;;
+    -o|--output) out="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+echo "Indexed 2 file(s) -> ${out}"
+python3 - "$corpus" "$out" <<'PY'
+import json, os, sys
+corpus, out = sys.argv[1], sys.argv[2]
+json.dump({"version": 1,
+           "root": os.path.relpath(corpus, os.path.dirname(out)),
+           "entries": {}}, open(out, "w"))
+PY
 exit 0
 SCRIPT
   chmod +x "$STUB_DIR/mdctx"

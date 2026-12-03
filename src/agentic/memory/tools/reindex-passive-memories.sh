@@ -508,10 +508,52 @@ _snapshot_checkout() {
   BUILD_COLLECTIONS_FP="$(_collections_fingerprint)"
 }
 
+# Complete: parses, v1, entries map, own corpus root.
+# The record sees the corpus, not the file (ARC-1161).
+_indices_are_complete() {
+  local key path kind _ index physical pairs="" tab
+  tab="$(printf '\t')"
+  while IFS="${tab}" read -r key path kind _ index physical; do
+    [[ -d "${path}" ]] || continue
+    [[ -f "${index}" ]] || return 1
+    pairs="${pairs}${index}${tab}${path}"$'\n'
+  done <<<"$(_collection_rows)"
+  [[ -n "${pairs}" ]] || return 0
+  python3 - "${pairs}" <<'PY'
+import json
+import os
+import sys
+
+for line in sys.argv[1].splitlines():
+    if not line.strip():
+        continue
+    index, corpus = line.split("\t", 1)
+    try:
+        data = json.load(open(index))
+    except (OSError, ValueError):
+        sys.exit(1)
+    root = data.get("root")
+    if data.get("version") != 1 or not isinstance(data.get("entries"), dict) or not root:
+        sys.exit(1)
+    # Foreign root: another index, or the empty file
+    # `mdctx search` writes when it cannot read one.
+    if not os.path.isabs(root):
+        root = os.path.join(os.path.dirname(index), root)
+    if os.path.realpath(root) != os.path.realpath(corpus):
+        sys.exit(1)
+sys.exit(0)
+PY
+}
+
 # True (exit 0) only when the record matches the current checkout and the qmd
 # collection is rooted at the latent corpus.
 _index_record_matches() {
   [[ -f "${BRANCH_RECORD}" ]] || return 1
+  # mdctx publishes one JSON index per row; one that is missing, truncated or
+  # rooted elsewhere is covered by no record, so --ensure must rebuild it.
+  if [[ "${PROVIDER}" == "mdctx" ]]; then
+    _indices_are_complete || return 1
+  fi
   # What every row's corpus looks like now, so the record can be asked which of
   # them it actually covers. A row whose corpus moved without a build is the
   # exact state a whole-index record could not express (audit-02 N2 / review B1).
@@ -743,7 +785,8 @@ _engine_build() {
       # when the build succeeded: the record must describe the corpus the index
       # now covers, and a failed row is not covered by anything.
       row_fp="$(_current_corpus_fingerprint "${path}")"
-      mdctx build "${path}" -o "${index}"
+      # mdctx truncates -o in place: publish a sibling build instead.
+      _devbot_mdctx_build "${path}" "${index}"
       rc=$?
       printf '[reindex-memories] %s: %s rc=%s\n' "${MODE}" "${key}" "${rc}"
       # The map is keyed by the row's identity — the (physical, index) pair the

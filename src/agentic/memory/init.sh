@@ -78,7 +78,7 @@ _register_global_memories() {
       _warn "mdctx not installed — skipping global index build (run 'devbot install' first)"
     else
       mkdir -p "$(dirname "${global_index}")"
-      if mdctx build "${global_memories_dir}" -o "${global_index}" >/dev/null 2>&1; then
+      if _devbot_mdctx_build "${global_memories_dir}" "${global_index}" >/dev/null 2>&1; then
         _ok "mdctx global index written (${global_index})"
       else
         _warn "Could not build mdctx global index for ${global_memories_dir}"

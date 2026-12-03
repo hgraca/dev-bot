@@ -77,11 +77,18 @@ _header_3 "Building mdctx project index"
 # and byte-stable (no spurious diffs). Never run `mdctx init` here — it
 # installs git hooks + a CI workflow into the project (devbot policy: our
 # manifests/lifecycle own registration, not the engine's auto-config).
-if mdctx build "${MEMORY_DIR}" -o "${INDEX_FILE}" 2>&1 | sed 's/^/  /'; then
-  _ok "mdctx project index written: ${INDEX_FILE}"
+# The index lock is machine-wide and shared with the reindex engine: taking it
+# keeps this build from publishing an older index over a newer one (and lets
+# the engine use one reusable sibling path).
+if ! _devbot_lock_memory_index; then
+  _warn "could not take the memory index lock — skipping the project index build"
 else
-  _error "mdctx build failed — check mdctx is installed (install.sh) and the memory dir is readable."
-  exit 1
+  if _devbot_mdctx_build "${MEMORY_DIR}" "${INDEX_FILE}" 2>&1 | sed 's/^/  /'; then
+    _ok "mdctx project index written: ${INDEX_FILE}"
+  else
+    _error "mdctx build failed — check mdctx is installed (install.sh) and the memory dir is readable."
+    exit 1
+  fi
 fi
 
 # ── Exclude .mdctx from git ───────────────────────────────────────────────────

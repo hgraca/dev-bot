@@ -1729,6 +1729,31 @@ _devbot_get_memory_search_provider() {
   esac
 }
 
+# _devbot_mdctx_build <corpus> <index>
+#   Build beside the destination, publish by rename, return mdctx's status; a
+#   failed or killed build leaves the previous index intact. mdctx truncates
+#   its -o file in place, so the live index must never be its target (ARC-1161).
+#   Every writer holds the memory index lock, so the sibling may be shared: the
+#   next build re-seeds it and a killed one cannot publish underneath.
+_devbot_mdctx_build() {
+  local corpus="${1:?Usage: _devbot_mdctx_build <corpus> <index>}" index="${2:?}"
+  local tmp="${index}.tmp" rc
+  mkdir -p "$(dirname "${index}")" 2>/dev/null || true
+  rm -f "${tmp}" 2>/dev/null
+  [[ -f "${index}" ]] && cp -f "${index}" "${tmp}" 2>/dev/null
+  mdctx build "${corpus}" -o "${tmp}"
+  rc=$?
+  if [[ ${rc} -eq 0 ]]; then
+    if ! mv -f "${tmp}" "${index}" 2>/dev/null; then
+      rc=1
+      rm -f "${tmp}" 2>/dev/null || true
+    fi
+  else
+    rm -f "${tmp}" 2>/dev/null || true
+  fi
+  return "${rc}"
+}
+
 # _devbot_memory_collection_field <project_dir> <key> <field>
 #   Prints one field of a resolved memory collection (empty when the resolver
 #   or the key is absent). The shared resolver is the single source of truth
