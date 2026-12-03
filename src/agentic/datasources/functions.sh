@@ -228,10 +228,8 @@ LIFECYCLE_LOCK="${RUNTIME_DIR}/lifecycle.lock"
 # down) or a skip (boot).
 _datasources_lock() {
   mkdir -p "$(dirname "${LIFECYCLE_LOCK}")" 2>/dev/null || return 1
-  # A literal, module-owned descriptor (never 200): bash 3.2 has no dynamic fd
-  # allocation, and eval'ing the path would execute shell syntax from a
-  # DEV_BOT_ROOT name. Holding a second lock is what makes up-shared.sh safe — it takes
-  # the session-registry lock on 200 later in the same process.
+  # Literal, module-owned fd — never 200 — because eval would run shell
+  # from a DEV_BOT_ROOT name and 200 is the later registry lock.
   { exec 201>"${LIFECYCLE_LOCK}"; } 2>/dev/null || return 1
   _devbot_lock_acquire 201 "${DATASOURCES_LOCK_WAIT:-60}" \
     "datasources — another lifecycle run is in progress"

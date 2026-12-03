@@ -883,7 +883,7 @@ _process_project() {
 #     warnings produces an unreadable stream, so the parent prints one ordered
 #     line per project and points at the log when a project fails.
 #
-# bash 3.2 compatible: per-PID `wait`, no `wait -n`, no associative arrays.
+# Reaping waits per PID in launch order — simple, but not work-conserving.
 
 _worker_log() {
   printf '%s/%02d.log' "$1" "$2"

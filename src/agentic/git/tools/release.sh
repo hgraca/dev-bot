@@ -12,13 +12,17 @@
 # plumbing in git.sh. `gh` is optional — a missing or unauthenticated CLI
 # degrades to a warning, never a failure.
 #
-# GATE: Linux and macOS. bash 3.2-safe (no ${v,,}, no associative arrays), no
-# GNU-only tools (no readlink -f, no sed -i, no sort -V).
+# GATE: Linux and macOS. bash >= 5.2, no GNU-only tools (no readlink -f,
+# no sed -i, no sort -V).
 # =============================================================================
 
 set -euo pipefail
 
 _GIT_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Sourced first: the shell-floor gate lives there, and git.sh's
+# exiting `_fatal` must win.
+# shellcheck source=../functions.sh
+source "${_GIT_SH_DIR}/../functions.sh"
 # shellcheck source=./git.sh
 source "${_GIT_SH_DIR}/git.sh"
 

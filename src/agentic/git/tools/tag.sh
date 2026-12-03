@@ -11,10 +11,9 @@
 #   tag      — create the annotated tag from the notes file
 #   push     — push the default branch and the tag to the chosen remotes
 #
-# GATE: Linux and macOS. bash 3.2-safe (no ${v,,}, no associative arrays), no
-# GNU-only tools (no readlink -f, no sed -i, no sort -V); git's own --sort is
-# used for version ordering. Needs git >= 2.23 (`git switch`), and >= 2.18 for
-# `git ls-remote --sort`.
+# GATE: Linux and macOS. bash >= 5.2, no GNU-only tools (no readlink -f,
+# no sed -i, no sort -V); git's own --sort is used for version ordering.
+# Needs git >= 2.23 (`git switch`), and >= 2.18 for `git ls-remote --sort`.
 #
 # stdout is machine-readable for `version` — diagnostics always go to stderr.
 # =============================================================================

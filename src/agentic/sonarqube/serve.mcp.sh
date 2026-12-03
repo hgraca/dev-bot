@@ -66,6 +66,5 @@ if [[ "${SONARQUBE_WORKSPACE_MOUNT:-true}" != "false" && -d "${PWD}" ]]; then
   MOUNT_ARGS+=(-v "${PWD}:/app/mcp-workspace:${MOUNT_MODE}")
 fi
 
-# ${arr[@]+...} keeps an empty MOUNT_ARGS safe under set -u on bash 3.2
-# (macOS /bin/bash), where a bare "${arr[@]}" is an unbound-variable error.
+# ${arr[@]+...} keeps an empty MOUNT_ARGS safe under set -u.
 exec docker "${ARGS[@]}" "${ENV_ARGS[@]}" "${STORAGE_ARGS[@]}" ${MOUNT_ARGS[@]+"${MOUNT_ARGS[@]}"} "${IMAGE}"

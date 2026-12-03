@@ -55,6 +55,11 @@ The repository is private, so the installer is served from the docs site:
 curl -fsSL https://get-e.github.io/dev-bot/install.sh | bash -s -- --ssh
 ```
 
+> [!IMPORTANT]
+> dev-bot needs **bash >= 5.2**. macOS's `/bin/bash` is 3.2, so run
+> `brew install bash` first (or `dev-tools`' host-requirements, which provisions
+> 5.2.15). The installer refuses an older shell and names the required version.
+
 > [!NOTE]
 > `--ssh` clones over SSH (`git@github.com:GET-E/dev-bot.git`). Drop it to clone
 > over HTTPS, or pass `--org <org> --repo <repo> --branch <branch> --host <host>`
@@ -111,6 +116,7 @@ runner for the shell test suite:
 
 | Tool                      | Why                                                               | Install                                              |
 | ------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
+| `bash` >= 5.2             | Every script in the repo; the shared library refuses older shells | `brew install bash` · system package manager         |
 | `bats` + support libs     | Shell test suite — the bulk of `make test`                        | `npm install -g bats bats-assert bats-support`       |
 | GNU `parallel` or `rush`  | Runs the BATS suite in parallel; without it `make test` is serial | `apt install parallel` · `brew install parallel`     |
 | `bun`                     | TypeScript test suite and the `.ts` tools                         | `curl -fsSL https://bun.sh/install \| bash`          |

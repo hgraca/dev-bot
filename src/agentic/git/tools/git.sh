@@ -6,10 +6,9 @@
 # (the git half) and `release.sh` (the GitHub half); it defines helpers only
 # and has no side effects — the sourcing tool owns `set -euo pipefail`.
 #
-# GATE: Linux and macOS. bash 3.2-safe (no ${v,,}, no associative arrays), no
-# GNU-only tools (no readlink -f, no sed -i, no sort -V); git's own --sort is
-# used for version ordering. Needs git >= 2.23 (`git switch`), and >= 2.18 for
-# `git ls-remote --sort`.
+# GATE: Linux and macOS. bash >= 5.2, no GNU-only tools (no readlink -f,
+# no sed -i, no sort -V); git's own --sort is used for version ordering.
+# Needs git >= 2.23 (`git switch`), and >= 2.18 for `git ls-remote --sort`.
 # =============================================================================
 
 # shellcheck disable=SC2034  # library: its shared vars are consumed by the sourcing tools

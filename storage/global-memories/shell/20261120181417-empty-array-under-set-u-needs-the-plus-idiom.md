@@ -15,4 +15,5 @@ the array happens to be empty. The portable form is `${arr[@]+"${arr[@]}"}`: the
 nothing at all when the array is unset or empty, and preserves each element — including elements
 containing spaces — when it is not. Note that `set -u` does *not* protect you here: the error is exactly
 what it raises. Guard only arrays that can be empty; a loop over a literal never-empty list is fine
-unguarded, and guarding everything hides which ones actually matter.
+unguarded, and guarding everything hides which ones actually matter. dev-bot itself now requires
+bash >= 5.2, so the trap only remains for scripts run outside its floor.

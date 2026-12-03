@@ -7,8 +7,8 @@
 # everything before it is devbot's own (consumed, not forwarded). No `--` →
 # all args forward unchanged (documented "unknown argument" behaviour).
 #
-# The helper prints one arg per line (bash 3.2-safe — no mapfile on macOS
-# default bash); callers assemble an argv array with a while-read loop.
+# The helper prints one arg per line; callers assemble an argv array with a
+# while-read loop.
 #
 # Run from project root:
 #   bats src/_shared/tests/passthrough_tests.bats
@@ -24,7 +24,7 @@ setup() {
 }
 
 # Capture the helper output into a bash argv array (same pattern cmd_harness
-# uses — while-read, not mapfile, for bash 3.2 compatibility).
+# uses — while-read keeps each arg's boundaries).
 _capture() {
   PASSTHROUGH=()
   while IFS= read -r arg; do

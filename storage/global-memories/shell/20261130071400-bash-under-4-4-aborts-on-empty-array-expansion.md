@@ -24,5 +24,5 @@ some_helper "${arr[@]}"
 ```
 
 The `"${arr[@]+"${arr[@]}"}"` form is equivalent where the repo already uses it; either way, a bare
-`"${arr[@]}"` on a possibly-empty array is the shape to grep for when a script claims bash 3.2
-support.
+`"${arr[@]}"` on a possibly-empty array is the shape to grep for when a script runs below bash 4.4
+(dev-bot's own floor is 5.2, so only scripts outside it are exposed).

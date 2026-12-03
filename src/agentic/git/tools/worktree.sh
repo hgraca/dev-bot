@@ -28,7 +28,7 @@
 #                      be opened as a pull request. Nothing local is merged.
 #   remove <branch>  — remove the worktree for <branch>. The branch ref stays.
 #
-# GATE: Linux and macOS. bash 3.2-safe, no GNU-only tools. git >= 2.23.
+# GATE: Linux and macOS. bash >= 5.2, no GNU-only tools. git >= 2.23.
 # =============================================================================
 
 set -euo pipefail

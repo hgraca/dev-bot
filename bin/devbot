@@ -578,7 +578,7 @@ cmd_harness() {
   # Harness-arg passthrough: `devbot ... -- arg-X` forwards only the tail
   # after the first `--` to the harness (pre-`--` args are devbot's own and
   # are consumed). No `--` → all args forward unchanged. Args keep their
-  # boundaries — assembled into an argv array via while-read (bash 3.2-safe).
+  # boundaries — assembled into an argv array via while-read.
   local -a harness_args=()
   local passthrough_arg
   while IFS= read -r passthrough_arg; do

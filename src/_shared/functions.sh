@@ -22,6 +22,15 @@
 # add their own info/ok/skip messages around them.
 # =============================================================================
 
+# ── Shell floor ────────────────────────────────────────────────────────────────
+# One gate for every tool: refuse a shell under 5.2.
+# A sourced file runs command by command.
+if (( BASH_VERSINFO[0] < 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] < 2) )); then
+  printf 'FATAL: %s requires bash >= 5.2 (this is %s).\n' "${0##*/}" "${BASH_VERSION}" >&2
+  printf 'Install it with `brew install bash` (macOS) or dev-tools host-requirements.\n' >&2
+  exit 1
+fi
+
 # ── Project root ───────────────────────────────────────────────────────────────
 
 export DEV_BOT_ROOT="${DEV_BOT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -598,10 +607,10 @@ _devbot_lock_wait() {
 # - nothing is `eval`ed: the lock path comes from DEV_BOT_ROOT / runtime dirs,
 #   and a checkout whose name carries `$(...)` would execute on the way to
 #   locking;
-# - no `exec {var}>`: dynamic descriptor allocation is bash 4+, while this
-#   repository keeps its shell helpers macOS bash 3.2 compatible.
+# - no `exec {var}>`: the caller opens the descriptor, so the helper never
+#   allocates one;
 #
-# `flock -n "${fd}"` takes the number as an argument, which 3.2 handles fine.
+# `flock -n "${fd}"` takes the number as an argument.
 _devbot_lock_acquire() {
   local fd="$1"
   local cap="${2:-600}"
@@ -2973,9 +2982,8 @@ _devbot_auto_update_if_enabled() {
 #
 #   Prints one arg per line (NOT a single line — args keep their boundaries,
 #   so quoting survives: `-c "two words"` forwards as two argv elements).
-#   Callers assemble an argv array with a while-read loop (bash 3.2-safe —
-#   macOS default bash has no mapfile), exactly as cmd_harness in bin/devbot
-#   does. Output is empty when there is nothing to forward.
+#   Callers assemble an argv array with a while-read loop, exactly as
+#   cmd_harness in bin/devbot does. Output is empty when nothing forwards.
 
 _devbot_passthrough_args() {
   # Nothing to forward — no output at all (printf '%s\n' "$@" with zero args

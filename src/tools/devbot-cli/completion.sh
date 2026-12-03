@@ -10,7 +10,7 @@
 # =============================================================================
 
 # shellcheck disable=SC2034  # completion vars are populated by _init_completion
-# shellcheck disable=SC2207  # mapfile is unavailable in macOS's bash 3.2
+# shellcheck disable=SC2207  # completion words are space-separated by design
 
 if ! type -t _init_completion >/dev/null 2>&1 && ! type -t compgen >/dev/null 2>&1; then
   return 0

@@ -209,7 +209,7 @@ _prune_db() {
     args+=(--force)
   fi
 
-  # ${args[@]+...} is the bash 3.2-safe form for a possibly-empty array under set -u.
+  # ${args[@]+...} keeps a possibly-empty array safe under `set -u`.
   python3 "${helper}" ${args[@]+"${args[@]}"}
 }
 

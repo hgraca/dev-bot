@@ -13,7 +13,7 @@ JSON
     ;;
 esac
 
-# Resolve symlinks where `readlink -f` exists; macOS bash 3.2 has none.
+# Resolve symlinks where `readlink -f` exists; macOS/BSD has none.
 _src="${BASH_SOURCE[0]}"
 if command -v readlink >/dev/null 2>&1 && readlink -f "$_src" >/dev/null 2>&1; then
   _src="$(readlink -f "$_src")"
