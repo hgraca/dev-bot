@@ -114,11 +114,40 @@ That yes covers the squash. The publish follows step 7: the tool when `workspace
 
 ### 6. Apply the squash
 
+Capture the identity first — it must survive the fold, and step 5's fetch may have moved the base
+underneath you:
+
 ```bash
+base="$(git rev-parse origin/<default>)"
+tree_before="$(git rev-parse HEAD^{tree})"
+delta() { git diff origin/<default>...HEAD | git patch-id --stable; }
+before="$(delta)"
 GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/<default>
 ```
 
 `GIT_SEQUENCE_EDITOR=:` replaces the todo-list editor with a no-op (`:` is a shell builtin that succeeds silently), accepting the pre-arranged list without opening an editor. This is safe _only because_ the plan was reviewed in step 5 — never combine it with an unreviewed rebase.
+
+**Verify the delta immediately (MUST)** — which comparison is exact depends on whether the base moved:
+
+```bash
+if [ "$(git rev-parse origin/<default>)" = "${base}" ]; then
+  [ "$(git rev-parse HEAD^{tree})" = "${tree_before}" ]   # base unmoved: exact
+else
+  [ "$(delta)" = "${before}" ]                            # base moved: patch identity
+fi
+```
+
+A bare `a && b` here is wrong: when the base moved the first test fails, the second never runs, and a
+correct squash reads as broken. Base unchanged, the tree must be byte-identical — that is the exact
+check, and the only one that sees a whitespace-only fixup vanish. Base moved (a fetch landed ahead of
+the rebase), the tree legitimately carries the new base, so compare patch identity instead. `git
+patch-id` ignores hunk line numbers and whitespace, so it survives the move; it is deliberately the
+fallback, and it is blind to a whitespace-only change, so a mismatch there is read with `git range-diff
+<pre-squash-sha>...HEAD` before acting. Never hash the raw diff: its hunk headers move with the base
+and would call a correct squash broken. A rebase finished with `git rebase --continue` can silently
+skip a fixup while reporting "Successfully rebased" — the exit message is not evidence. A dropped
+fixup is undone with `git reset --hard ORIG_HEAD` and the squash redone; context the base rewrote
+around your hunks is not a lost fold.
 
 ### 7. Publish the squash
 
@@ -177,10 +206,12 @@ Just before merge:
 
 1. **Capture and fetch** — `git rev-parse origin/<branch>` records the lease, then `git fetch origin <default>` refreshes the base. Never fetch `<branch>` itself: that would move the lease onto a colleague's tip.
 2. **Squash** — `GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash origin/<default>`, after showing the plan and getting approval (steps 5–6). Base on **`origin/<default>`, never the local `<default>`**: the local default may carry stranded commits, and rebasing onto it would make them ancestors of the branch and publish them with the rewrite.
-3. **Confirm** — nothing folded short of its target, and list any vault files in the range:
+3. **Confirm** — nothing folded short of its target, the tree or patch identity is unchanged, and any vault files in the range are listed:
 
    ```bash
    git log --oneline origin/<default>..HEAD                                     # no fixup!/squash!/amend! subjects
+   git rev-parse HEAD^{tree}                                                    # base unmoved: pre-squash tree
+   git diff origin/<default>...HEAD | git patch-id --stable                     # base moved: pre-squash id
    git log -m --format= --name-only origin/<default>..HEAD -- <vault-path>      # vault files: decide with the human
    ```
 
@@ -194,10 +225,16 @@ Do not merge the pull request while fixup subjects are still on the branch.
 
 ```bash
 git log --oneline <base>..HEAD    # no fixup! subjects should remain
-git diff <base>..HEAD | git hash-object --stdin   # run before and after; hashes must match
+git rev-parse HEAD^{tree}         # base unmoved: must equal the pre-squash tree
+git diff <base>...HEAD | git patch-id --stable   # base moved: must equal the pre-squash id
 ```
 
-The second check is the real test: squashing fixups reorganizes history without altering the final tree, so the cumulative diff must be identical before and after. This only holds when `<base>` is an ancestor the rebase does _not_ rewrite — with `--root` the base commit is itself rewritten, so compare `git rev-parse HEAD^{tree}` instead.
+This runs after **every** squash, not as a final courtesy — step 6 states the MUST and how to read
+each result. The tree is exact and catches every content change, a whitespace-only fixup included, but
+only while `<base>` stays where it was; `git patch-id` survives a base that moved and is blind to
+whitespace. A raw `git hash-object` of the diff is neither: its hunk headers move with the base. With
+`--root` the base commit is itself rewritten, so capture the identity against a ref the rewrite does
+not touch.
 
 ## Choosing the marker
 
