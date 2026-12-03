@@ -715,7 +715,13 @@ EOF
   "
   cd "${PROJECT_ROOT}"
   # timeout reports 124 when it had to signal — that's expected, not a failure.
-  sleep 0.5
+  # The teardown runs after the signal and can outlast a fixed sleep under
+  # parallel suite load, so wait for its marker with a bound instead.
+  local i
+  for i in $(seq 1 100); do
+    if grep -q "down-called" "${SANDBOX}/down.log" 2>/dev/null; then break; fi
+    sleep 0.1
+  done
   [ -f "${SANDBOX}/down.log" ]
   run cat "${SANDBOX}/down.log"
   assert_output "down-called"
