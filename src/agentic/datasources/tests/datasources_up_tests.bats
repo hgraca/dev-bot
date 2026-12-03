@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
 # src/agentic/datasources/tests/datasources_up_tests.bats
-# up.sh and down.sh: the compose lifecycle.
+# up-shared.sh and down.sh: the compose lifecycle.
 #
 # Which sidecars a catalogue demands, the shared gateway, and what down
 # leaves behind.
@@ -18,7 +18,7 @@ load 'datasources_test_helper'
 # ── down.sh ──────────────────────────────────────────────────────────────────
 
 @test "down: never waits for the lifecycle lock while the registry lock is held" {
-  # The last-session teardown calls this with the registry lock held, while up.sh
+  # The last-session teardown calls this with the registry lock held, while up-shared.sh
   # holds the lifecycle lock and waits for the registry. Blocking here would
   # deadlock both until their caps expire.
   _catalogue '{}'
@@ -60,7 +60,7 @@ load 'datasources_test_helper'
   assert_output --partial "nothing to stop"
 }
 
-# ── up.sh ────────────────────────────────────────────────────────────────────
+# ── up-shared.sh ────────────────────────────────────────────────────────────────────
 
 @test "up: waits for a lifecycle run in flight, then converges" {
   # The boot is the authoritative convergence for its own project — a session
@@ -74,7 +74,7 @@ load 'datasources_test_helper'
 
   local started=${SECONDS}
   run env DATASOURCES_PORT=1 DATASOURCES_BOOT_LOCK_WAIT=20 DEV_BOT_MCP_WAIT_TRIES=1 \
-    bash "${MODULE_DIR}/up.sh"
+    bash "${MODULE_DIR}/up-shared.sh"
   local elapsed=$(( SECONDS - started ))
   assert_success
   refute_output --partial "still in progress"
@@ -92,7 +92,7 @@ load 'datasources_test_helper'
   sleep 0.3
 
   run env DATASOURCES_PORT=1 DATASOURCES_BOOT_LOCK_WAIT=0 DEV_BOT_MCP_WAIT_TRIES=1 \
-    bash "${MODULE_DIR}/up.sh"
+    bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   assert_output --partial "may not answer until the next start"
   refute grep -q 'up -d' "${DOCKER_LOG}"
@@ -117,7 +117,7 @@ PY
 
   # A dead port keeps the readiness check instant, and never touches a real
   # gateway.
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   assert_output --partial "render failed; starting the gateway with the previous config"
   grep -q "up -d" "${DOCKER_LOG}"
@@ -139,7 +139,7 @@ sys.exit(2)
 PY
   export DATASOURCES_VALIDATOR="${boom}"
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   assert_output --partial "no usable datasources; gateway not started"
   refute grep -q "up -d" "${DOCKER_LOG}"
@@ -152,7 +152,7 @@ PY
   _catalogue '{}'
   _record_docker
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   assert_output --partial "no usable datasources; gateway not started"
 
@@ -166,7 +166,7 @@ PY
   _sqlite_catalogue
   _docker_without_toolbox_image
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   assert_output --partial "not present locally"
   assert_output --partial "downloading now"
@@ -177,7 +177,7 @@ PY
   _sqlite_catalogue
   _record_docker   # `image inspect` succeeds → the image is present
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   refute_output --partial "not present locally"
 }
@@ -188,7 +188,7 @@ PY
   _sqlite_catalogue
   _recording_validator
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   refute grep -q -- '--skip-canary' "${VALIDATOR_ARGS_LOG}"
 }
@@ -207,7 +207,7 @@ SH
   chmod +x "${SANDBOX_DIR}/nodaemon/docker"
   export PATH="${SANDBOX_DIR}/nodaemon:${PATH}"
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
   refute_output --partial "not present locally"
 }
@@ -228,7 +228,7 @@ SH
 
   local started=${SECONDS}
   run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 DATASOURCES_DOCKER_PROBE_TIMEOUT=1 \
-    bash "${MODULE_DIR}/up.sh"
+    bash "${MODULE_DIR}/up-shared.sh"
   local elapsed=$(( SECONDS - started ))
 
   assert_success
@@ -240,7 +240,7 @@ SH
   _sqlite_catalogue
   _record_docker
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
 
   grep -q "up -d" "${DOCKER_LOG}"
@@ -249,12 +249,12 @@ SH
 @test "up: a sidecar-only catalogue starts the sidecar, not the gateway" {
   # A sidecar has no toolbox source, so the gateway has nothing to serve — but
   # the sidecar's own service must still be started. The project dir is what
-  # demands it, so up.sh must be told which project it is serving.
+  # demands it, so the script must be told which project it is serving.
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
   _project_config '["search"]'
   _record_docker
 
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
 
   grep -q "up -d --build search" "${DOCKER_LOG}"
@@ -274,7 +274,7 @@ SH
   _live_session "${other}"
   _record_docker
 
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
   grep -q "up -d --build search" "${DOCKER_LOG}"
 
@@ -291,7 +291,7 @@ SH
   _project_config '[]'
   _record_docker
 
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
   refute grep -q "up -d --build search" "${DOCKER_LOG}"
 
@@ -305,7 +305,7 @@ SH
   _project_config '[]'
   _docker_reporting_running_sidecars search
 
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
   grep -q "stop dev-bot-datasources-search" "${DOCKER_LOG}"
 }
@@ -323,7 +323,7 @@ SH
   _live_session "${other}"
   _docker_reporting_running_sidecars alpha beta
 
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
   grep -q "up -d --build alpha" "${DOCKER_LOG}"
   grep -q "up -d --build beta" "${DOCKER_LOG}"
@@ -340,7 +340,7 @@ SH
   _project_config '[]'
   _docker_reporting_running_sidecars search
 
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
   refute grep -q "stop dev-bot-datasources-search" "${DOCKER_LOG}"
   assert_output --partial "leaving the running sidecars untouched"
@@ -357,7 +357,7 @@ SH
   _live_session "${other}"
   _record_docker
 
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
   refute grep -q "up -d --build search" "${DOCKER_LOG}"
 
@@ -372,7 +372,7 @@ SH
   mkdir -p "${RUNTIME_DIR}"
   printf '%s\n' "${sleeper}" > "${RUNTIME_DIR}/refresh.pid"
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
 
   run kill -0 "${sleeper}"
@@ -387,10 +387,144 @@ SH
   # Datasources are evaluated once, at startup — nothing is left running.
   _sqlite_catalogue
 
-  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh"
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh"
   assert_success
 
   [ ! -f "${RUNTIME_DIR}/refresh.pid" ]
+}
+
+# ── project phase: a herdr pane's start ─────────────────────────────────────
+# The launcher boot ran the machine phase, so a pane converges without
+# rendering and without touching a healthy gateway — but it must still bring
+# back a gateway that died, and start the sidecars its own live session demands.
+# The module's up.sh is the runner's entry point for this; it hands off here.
+
+# The rendered artifacts a launcher boot leaves behind, as compose sees them.
+_seed_rendered_compose() {
+  mkdir -p "${RUNTIME_DIR}"
+  {
+    printf 'services:\n'
+    printf '  datasources-mcp:\n    container_name: dev-bot-datasources-mcp\n'
+    local name
+    for name in "$@"; do
+      printf '  %s:\n    container_name: dev-bot-datasources-%s\n' "${name}" "${name}"
+    done
+  } > "${RUNTIME_DIR}/docker-compose.yml"
+}
+
+@test "project: a stopped gateway is restarted from the rendered config" {
+  _sqlite_catalogue
+  mkdir -p "${CONF_DIR}"
+  printf 'kind: source\nname: scratch\n' > "${CONF_DIR}/tools.yaml"
+  _seed_rendered_compose
+  _record_docker   # `inspect` answers false → the gateway is not running
+
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 \
+    bash "${MODULE_DIR}/up-shared.sh" --project-only "${PROJECT_DIR}"
+
+  assert_success
+  assert_output --partial "gateway restarted from the rendered config"
+  grep -q "up -d --no-deps datasources-mcp" "${DOCKER_LOG}"
+}
+
+@test "project: a restarted gateway is waited on before the harness starts" {
+  # The pane's harness starts right behind this. A toolbox still booting is the
+  # red MCP the machine phase's wait exists to prevent, so the restart path
+  # owes the same wait.
+  _sqlite_catalogue
+  mkdir -p "${CONF_DIR}"
+  printf 'kind: source\nname: scratch\n' > "${CONF_DIR}/tools.yaml"
+  _seed_rendered_compose
+  _record_docker
+  _record_curl
+
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 \
+    bash "${MODULE_DIR}/up-shared.sh" --project-only "${PROJECT_DIR}"
+
+  assert_success
+  assert_output --partial "gateway reachable at"
+  grep -q '/mcp' "${CURL_LOG}"
+}
+
+@test "project: never renders — the catalogue belongs to the machine phase" {
+  _sqlite_catalogue
+  mkdir -p "${CONF_DIR}"
+  printf 'kind: source\nname: scratch\n' > "${CONF_DIR}/tools.yaml"
+  _seed_rendered_compose
+  _record_docker
+  _recording_validator
+
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 \
+    bash "${MODULE_DIR}/up-shared.sh" --project-only "${PROJECT_DIR}"
+
+  assert_success
+  # The oracle would run only inside a render; an empty log proves none ran.
+  [ ! -s "${VALIDATOR_ARGS_LOG}" ]
+}
+
+@test "project: a healthy gateway is not restarted but is still waited on" {
+  # Running is not serving: a container that is merely up can still be
+  # initialising, and the harness starts right behind this. The wait is one
+  # curl when the gateway already answers, so the healthy path stays cheap.
+  _sqlite_catalogue
+  mkdir -p "${CONF_DIR}"
+  printf 'kind: source\nname: scratch\n' > "${CONF_DIR}/tools.yaml"
+  _seed_rendered_compose
+  _docker_with_running_gateway
+  _record_curl
+
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 \
+    bash "${MODULE_DIR}/up-shared.sh" --project-only "${PROJECT_DIR}"
+
+  assert_success
+  refute_output --partial "restarted from the rendered config"
+  assert_output --partial "gateway reachable at"
+  refute grep -q "up -d --no-deps datasources-mcp" "${DOCKER_LOG}"
+}
+
+@test "project: starts a sidecar its own boot demands" {
+  # The project being booted is the pane's, so its opt-ins are the demand even
+  # though no session file lists it yet.
+  _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
+  _project_config '["search"]'
+  _seed_rendered_compose search
+  _record_docker   # `ps` lists no running container
+
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 \
+    bash "${MODULE_DIR}/up-shared.sh" --project-only "${PROJECT_DIR}"
+
+  assert_success
+  grep -q "up -d --build search" "${DOCKER_LOG}"
+}
+
+@test "project: the module's up.sh is the runner's entry point" {
+  # bin/up.sh dispatches the project phase by filename, so the wrapper is what a
+  # herdr pane actually runs.
+  _sqlite_catalogue
+  mkdir -p "${CONF_DIR}"
+  printf 'kind: source\nname: scratch\n' > "${CONF_DIR}/tools.yaml"
+  _seed_rendered_compose
+  _record_docker
+
+  run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up.sh" "${PROJECT_DIR}"
+
+  assert_success
+  assert_output --partial "gateway restarted from the rendered config"
+}
+
+@test "project: leaves a demanded sidecar that is already running alone" {
+  # The launcher boot started it; re-running `--build` on every pane start would
+  # pay a rebuild for a container that is already correct.
+  _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
+  _project_config '["search"]'
+  _seed_rendered_compose search
+  _docker_reporting_running_sidecars search
+
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 \
+    bash "${MODULE_DIR}/up-shared.sh" --project-only "${PROJECT_DIR}"
+
+  assert_success
+  refute grep -q "up -d --build search" "${DOCKER_LOG}"
 }
 
 @test "render: takes the lifecycle lock, so it cannot land mid-reload" {
@@ -407,7 +541,7 @@ SH
 }
 
 @test "render: does not re-take the lock its caller already holds" {
-  # up.sh and reload.sh hold it across their render; re-taking would deadlock.
+  # up-shared.sh and reload.sh hold it across their render; re-taking would deadlock.
   _sqlite_catalogue
   mkdir -p "${RUNTIME_DIR}"
   ( exec 205>"${RUNTIME_DIR}/lifecycle.lock"; flock -x 205; sleep 5 ) &

@@ -644,7 +644,20 @@ cmd_harness() {
   # A skipped start skips its module up.sh scripts too, so the
   # probe requires this project's own completed start first. The up re-probes
   # under an install-level lock, so an overlapping start waits, then skips.
-  if bash "${DEV_BOT_ROOT}/bin/up.sh" --is-up "$(pwd)" >/dev/null 2>&1; then
+  #
+  # A herdr pane never boots the stack — the launcher boot did. It converges the
+  # project phase only, and decides on the stack's LIVENESS (no stamp): this
+  # project may never have completed a start of its own. When the stack is
+  # genuinely gone — a detached herdr that outlived its launcher — the pane is
+  # the only thing left that can boot it.
+  if _devbot_in_herdr_pane; then
+    if bash "${DEV_BOT_ROOT}/bin/up.sh" --stack-up "$(pwd)" >/dev/null 2>&1; then
+      _skip "herdr pane — stack already up; converging this project's up scripts"
+      bash "${DEV_BOT_ROOT}/bin/up.sh" --project-only "$(pwd)" || up_rc=$?
+    else
+      bash "${DEV_BOT_ROOT}/bin/up.sh" --if-needed "$(pwd)" || up_rc=$?
+    fi
+  elif bash "${DEV_BOT_ROOT}/bin/up.sh" --is-up "$(pwd)" >/dev/null 2>&1; then
     _skip "devbot services already running — skipping 'devbot up'"
   else
     bash "${DEV_BOT_ROOT}/bin/up.sh" --if-needed "$(pwd)" || up_rc=$?

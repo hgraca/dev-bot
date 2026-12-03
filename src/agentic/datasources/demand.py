@@ -6,7 +6,7 @@
 # A sidecar datasource (opensearch, s3) is a heavyweight container served by its
 # own MCP server, so it is rendered and started only when some project opts into
 # it. Two callers need the same answer from different universes — render.sh from
-# the machine's configured projects, datasources/up.sh from the live sessions —
+# the machine's configured projects, datasources/up-shared.sh from the live sessions —
 # so the rule lives here once and the two cannot drift.
 #
 # `demanded_sidecars` / `filter_demanded_sidecars` are the pure rule. The static

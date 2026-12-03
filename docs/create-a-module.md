@@ -30,6 +30,7 @@ Every module follows the same structure; **all entries are optional** — includ
   update.sh             Dependency update script
   init.sh               Per-project init + dependency self-heal
   up.sh                 Post-docker startup script
+  up-shared.sh          Install-wide startup (full boots only, project or not)
   pre.sh                Prerequisites check
   functions.sh          Thin wrapper sourcing `src/_shared/functions.sh`
   mcp.json              Canonical MCP server manifest (harness-agnostic — see [MCP configuration](/mcp-config))
@@ -187,15 +188,16 @@ No project configuration is required.
 
 Dev-bot runs these automatically, identically for internal and external modules:
 
-| Script       | When it runs                       | Purpose                                      |
-| ------------ | ---------------------------------- | -------------------------------------------- |
-| `pre.sh`     | `devbot install` / `devbot update` | Check prerequisites (non-destructive)        |
-| `install.sh` | `devbot install`                   | Install OS-level dependencies (idempotent)   |
-| `update.sh`  | `devbot update`                    | Update dependencies                          |
-| `up.sh`      | `devbot up`                        | Post-docker startup (pull models, seed data) |
-| `down.sh`    | `devbot down`                      | Pre-teardown cleanup                         |
-| `init.sh`    | `devbot init`                      | Per-project init + dependency self-heal      |
-| `reset.sh`   | `devbot reinit`                    | Reset per-project state                      |
+| Script         | When it runs                       | Purpose                                                     |
+| -------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `pre.sh`       | `devbot install` / `devbot update` | Check prerequisites (non-destructive)                       |
+| `install.sh`   | `devbot install`                   | Install OS-level dependencies (idempotent)                  |
+| `update.sh`    | `devbot update`                    | Update dependencies                                         |
+| `up.sh`        | `devbot up`                        | Post-docker startup (pull models, seed data)                |
+| `up-shared.sh` | every full boot                    | Install-wide startup — services the compose scan cannot see |
+| `down.sh`      | `devbot down`                      | Pre-teardown cleanup                                        |
+| `init.sh`      | `devbot init`                      | Per-project init + dependency self-heal                     |
+| `reset.sh`     | `devbot reinit`                    | Reset per-project state                                     |
 
 All must be idempotent and source `functions.sh`.
 

@@ -3,7 +3,7 @@
 # Stops the datasource gateway.
 #
 # The compose file is the one render.sh generates into storage/datasources/, so
-# bin/down.sh's compose discovery does not see it — see up.sh for why.
+# bin/down.sh's compose discovery does not see it — see up-shared.sh for why.
 set -euo pipefail
 
 MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,7 +44,7 @@ main() {
   # design — a session exit must never hang — so a lock that cannot be had
   # within the cap warns and proceeds.
   #
-  # The last-session teardown calls this with the REGISTRY lock held, while up.sh
+  # The last-session teardown calls this with the REGISTRY lock held, while up-shared.sh
   # takes the lifecycle lock and then waits for the registry lock: waiting here
   # would deadlock the two. Under the registry lock the acquisition is therefore
   # non-blocking, and a miss proceeds straight to the stop.

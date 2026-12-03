@@ -51,6 +51,8 @@ Sidecar credentials are environment variables too — nothing mounts `~/.aws` in
 
 ## Lifecycle
 
+The gateway is started by this module's `up-shared.sh` on **every full boot** — including a bare `devbot` started outside any project, which is how herdr's launcher boot covers every registered project. The compose file is rendered per full boot, so rotating a credential in `.env` reaches the container on the next start. A herdr pane's start skips that phase, so the module's `up.sh` runs in project mode: it restarts a gateway that died from the rendered compose (never re-rendering) and starts the sidecars its live sessions demand.
+
 A sidecar is **demand-gated**, not merely module-gated. It is rendered into the gateway's compose file only when a project listed in `.devbot.global.jsonc::projects` — or the project being wired — opts into it, and it **runs** only while a live `devbot` session serves such a project. The toolbox gateway is unaffected: it keeps its own availability filter, because one unreachable database would otherwise take it down (see [What it does](#what-it-does)).
 
 Two things follow. A sidecar whose last consumer's session exits is stopped — by `reconcile.sh`, which the session registry runs on every non-final session exit (the last exit tears the whole gateway down) — so a project that wants nothing does not pay for another project's sidecar. And a sidecar's port is allocated from the same demand-filtered catalogue the compose is rendered from, so a manifest URL and its service listener cannot drift. The render side is deliberately session-independent (`.devbot.global.jsonc::projects` plus the project being wired), because ports are allocated at reinit, before a session exists.

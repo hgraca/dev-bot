@@ -395,7 +395,6 @@ EOF
 @test "_run_service_scripts skips disabled modules without --all" {
   # Contrast case for --all: the default is still the per-project filter.
   _source_lib
-  command -v jq &>/dev/null || skip "jq not installed"
   export MOCK_DISABLED_MODULES='["skip-me"]'
   _add_module "src/tools" "skip-me" "down.sh" 'echo "skip_me_ran"'
   _add_module "src/tools" "keep-me" "down.sh" 'echo "keep_me_ran"'
@@ -424,7 +423,6 @@ EOF
   # `devbot up` is the only diagnosis the user gets for a module that failed
   # mid-boot: a dim "had issues" skip reads as a tolerated no-op.
   _source_lib
-  command -v jq &>/dev/null || skip "jq not installed"
   export MOCK_DISABLED_MODULES='[]'
   _add_module "src/tools" "failer" "up.sh" 'echo "failer_ran"; exit 2'
   _add_module "src/tools" "survivor" "up.sh" 'echo "survivor_ok"'
@@ -444,7 +442,6 @@ EOF
   # A module up.sh may detach a long-lived child (graphify's cache prune). An
   # inherited flock fd would keep the caller's up lock held for that child's
   # whole lifetime, stalling the next start. down.sh holds a second one on 201.
-  command -v jq &>/dev/null || skip "jq not installed"
   _add_module "src/tools" "probe" "up.sh" \
     'for fd in 200 201; do python3 -c "import os; os.fstat($fd)" 2>/dev/null && echo "fd$fd=open" || echo "fd$fd=closed"; done'
 
@@ -475,4 +472,33 @@ EOF
   run _run_service_scripts --all "down.sh" "/my/project"
   assert_success
   assert_output --partial "args: /my/project"
+}
+
+@test "_run_service_scripts --shared selects with the union over every project" {
+  # The machine phase runs for the SHARED stack, so its module set is the union
+  # over every registered project — the same rule the compose scan applies. The
+  # invoking project's own set must not narrow it.
+  _source_lib
+  export MOCK_DISABLED_MODULES='[]'
+  _devbot_get_shared_disabled_modules() { echo '["skip-me"]'; }
+  _add_module "src/tools" "skip-me" "up-shared.sh" 'echo "skip_me_ran"'
+  _add_module "src/tools" "keep-me" "up-shared.sh" 'echo "keep_me_ran"'
+
+  run _run_service_scripts --shared "up-shared.sh" "/fake/project"
+
+  assert_success
+  refute_output --partial "skip_me_ran"
+  assert_output --partial "keep_me_ran"
+}
+
+@test "_run_service_scripts --shared does not forward its flag to the script" {
+  _source_lib
+  export MOCK_DISABLED_MODULES='[]'
+  _add_module "src/tools" "probe" "up-shared.sh" 'echo "args: $*"'
+
+  run _run_service_scripts --shared "up-shared.sh" "/my/project"
+
+  assert_success
+  assert_output --partial "args: /my/project"
+  refute_output --partial "--shared"
 }

@@ -6,7 +6,7 @@
 # dynamic (they come from .devbot.global.jsonc). A static compose file cannot
 # enumerate them. Because the rendered file lives under storage/, bin/up.sh's
 # compose discovery (src/{tools,agentic,harnesses}) does not see it — this
-# module brings its own compose up and down in up.sh / down.sh.
+# module brings its own compose up and down in up-shared.sh / down.sh.
 #
 # Only env var NAMES are written here, never values: compose interpolates the
 # values from the environment `devbot up` builds, so no credential touches disk.
@@ -22,7 +22,7 @@ services:
     container_name: dev-bot-datasources-mcp
     # NO healthcheck: the toolbox image is distroless — no shell, and none of
     # curl/wget/python3/node — so no probe can run inside it. Readiness is
-    # checked from outside instead, by up.sh waiting on a real MCP handshake,
+    # checked from outside instead, by up-shared.sh waiting on a real MCP handshake,
     # which is the same substitute signoz uses for the same reason.
     # Started on demand by `devbot up` and left running, like every other
     # dev-bot gateway: deliberately not `unless-stopped`, so it does not return

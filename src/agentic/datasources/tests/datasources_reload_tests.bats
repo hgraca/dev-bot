@@ -475,7 +475,7 @@ SH
   sleep 0.3
 
   # Even with a generous cap in the environment it must not wait: the caller
-  # holds the registry lock, and up.sh (lifecycle → registry) would deadlock.
+  # holds the registry lock, and up-shared.sh (lifecycle → registry) would deadlock.
   local started=${SECONDS}
   run env DATASOURCES_LOCK_WAIT=60 bash "${MODULE_DIR}/reconcile.sh"
   local elapsed=$(( SECONDS - started ))

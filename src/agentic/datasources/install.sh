@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # src/agentic/datasources/install.sh
 # Renders the gateway's runtime artifacts. The pinned mcp-toolbox image is NOT
-# pulled here — the module's own up.sh pulls it on first use, and install runs
+# pulled here — the module's own up-shared.sh pulls it on first use, and install runs
 # with `--all`, so a gateway that a project never enables would download it for
 # nothing. Idempotent — safe to re-run.
 set -euo pipefail
@@ -18,7 +18,7 @@ main() {
 
   # Docker is not required here any more: nothing is pulled and render.sh only
   # writes the gateway's runtime artifacts.
-  _skip "datasources — toolbox image ${TOOLBOX_IMAGE}:${TOOLBOX_VERSION} pulled by the module's up.sh on first use"
+  _skip "datasources — toolbox image ${TOOLBOX_IMAGE}:${TOOLBOX_VERSION} pulled by the module's up-shared.sh on first use"
 
   # No canary: it would `docker run` the pinned toolbox (pulling it when
   # missing) — the exact install-time download this module stopped doing.

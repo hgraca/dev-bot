@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # src/agentic/datasources/functions.sh
 # Thin wrapper: sources the root shared library, plus the module's helpers that
-# the lifecycle scripts (up.sh, reload.sh, reconcile.sh) share.
+# the lifecycle scripts (up-shared.sh, reload.sh, reconcile.sh) share.
 set -euo pipefail
 MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export MODULE_DIR
@@ -221,7 +221,7 @@ _stop_legacy_poller() {
 LIFECYCLE_LOCK="${RUNTIME_DIR}/lifecycle.lock"
 
 # Takes the lock on a descriptor of its own for the caller's lifetime — the
-# kernel releases it on exit, including a kill. It must NOT be fd 200: up.sh
+# kernel releases it on exit, including a kill. It must NOT be fd 200: up-shared.sh
 # takes the session-registry lock on 200 later in the same process, and reusing
 # that descriptor would silently release this one. Returns non-zero when another
 # run holds it past the cap; the caller decides whether that is fatal (reload,
@@ -230,7 +230,7 @@ _datasources_lock() {
   mkdir -p "$(dirname "${LIFECYCLE_LOCK}")" 2>/dev/null || return 1
   # A literal, module-owned descriptor (never 200): bash 3.2 has no dynamic fd
   # allocation, and eval'ing the path would execute shell syntax from a
-  # DEV_BOT_ROOT name. Holding a second lock is what makes up.sh safe — it takes
+  # DEV_BOT_ROOT name. Holding a second lock is what makes up-shared.sh safe — it takes
   # the session-registry lock on 200 later in the same process.
   { exec 201>"${LIFECYCLE_LOCK}"; } 2>/dev/null || return 1
   _devbot_lock_acquire 201 "${DATASOURCES_LOCK_WAIT:-60}" \
@@ -294,7 +294,7 @@ _sidecar_compose() {
 # ── Sidecar reconcile ────────────────────────────────────────────────────────
 #
 # A sidecar is rendered from the static project set but RUNS only while a live
-# session wants it. up.sh applies this on boot; reconcile.sh applies it on a
+# session wants it. up-shared.sh applies this on boot; reconcile.sh applies it on a
 # session's exit. Both converge to the same answer, derived from the live session
 # registry, so they are last-writer-safe rather than lock-ordered.
 

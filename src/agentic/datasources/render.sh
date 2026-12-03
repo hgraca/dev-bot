@@ -9,7 +9,7 @@
 # Both are written atomically (temp file + mv) so a render failure never leaves
 # the running gateway pointed at a half-written configuration.
 #
-# Invoked by install.sh, update.sh and up.sh. Not auto-discovered: the generic
+# Invoked by install.sh, update.sh and up-shared.sh. Not auto-discovered: the generic
 # module runner only runs install/update/init/uninstall/up/down/pre/reset.
 set -euo pipefail
 
@@ -17,7 +17,7 @@ MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEV_BOT_ROOT="${DEV_BOT_ROOT:-$(cd "${MODULE_DIR}/../../.." && pwd)}"
 export DEV_BOT_ROOT
 
-# The project this render serves, passed by up.sh. Absent at install time
+# The project this render serves, passed by up-shared.sh. Absent at install time
 # (nothing is being served yet), when the demand universe falls back to the
 # configured project list alone.
 PROJECT_DIR=""
@@ -66,7 +66,7 @@ _container_name() {
 # source failure for a config that is actually fine; only a rejection that
 # survives one more reload cycle is treated as real.
 #
-# Skipped when the gateway is not running: install.sh and up.sh render before
+# Skipped when the gateway is not running: install.sh and up-shared.sh render before
 # the container exists.
 _verify_reload() {
   local container
@@ -135,7 +135,7 @@ main() {
   # of a reload either. Taken BEFORE the render lock, matching reload.sh's order
   # (it holds the lifecycle lock and then renders): the reverse order deadlocks
   # when a standalone render and a reload meet. The caller that already holds it
-  # (up.sh, reload.sh) says so, because re-taking it here would deadlock.
+  # (up-shared.sh, reload.sh) says so, because re-taking it here would deadlock.
   if [[ "${DATASOURCES_LIFECYCLE_HELD:-0}" != "1" ]]; then
     if ! _datasources_lock; then
       _error "datasources — another lifecycle run is in progress; skipping this render"
@@ -153,7 +153,7 @@ main() {
   trap 'rm -f "${CONF_DIR}/tools.yaml.tmp" "${RUNTIME_DIR}/docker-compose.yml.tmp"' EXIT
 
   # The availability filter must see the SAME environment the container gets.
-  # Compose takes its values from the environment up.sh builds (which includes
+  # Compose takes its values from the environment up-shared.sh builds (which includes
   # the repo .env), so the filter has to read it too — otherwise a datasource
   # whose values live there is judged env-incomplete and never activates. The
   # loader ignores blank placeholders, so a template's `NAME=` cannot blank a

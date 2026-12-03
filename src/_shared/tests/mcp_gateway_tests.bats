@@ -343,12 +343,20 @@ SH
 
 @test "every gateway module up.sh delegates to the shared wait helper" {
   # Guards against a module re-inlining its own wait loop (four copies is what
-  # made the behaviour untestable in the first place).
-  local entry mod fail=0
+  # made the behaviour untestable in the first place). A machine-level module
+  # ships up-shared.sh (and up.sh for the project phase), so the helper must be
+  # called by one of the module's scripts, not a fixed filename.
+  local entry mod fail=0 up f called
   for entry in $(_gateways) $(_generated_gateways); do
     mod="${entry%%:*}"
-    grep -q '_devbot_wait_for_mcp_gateway' "${PROJECT_ROOT}/src/agentic/${mod}/up.sh" \
-      || { echo "${mod}/up.sh does not call _devbot_wait_for_mcp_gateway"; fail=1; }
+    called=0
+    for up in up.sh up-shared.sh; do
+      f="${PROJECT_ROOT}/src/agentic/${mod}/${up}"
+      [[ -f "${f}" ]] || continue
+      grep -q '_devbot_wait_for_mcp_gateway' "${f}" && called=1
+    done
+    [[ "${called}" -eq 1 ]] \
+      || { echo "${mod}: no up script calls _devbot_wait_for_mcp_gateway"; fail=1; }
   done
   [ "${fail}" -eq 0 ]
 }

@@ -4,7 +4,7 @@
 #
 # Invoked by the session registry on a session's EXIT, while other sessions may
 # still be live: a sidecar whose last consumer just left is stopped now rather
-# than lingering until the next boot. It is the same rule up.sh applies at boot
+# than lingering until the next boot. It is the same rule up-shared.sh applies at boot
 # (see functions.sh), so the two converge.
 #
 # The caller holds the registry lock and exports _DEVBOT_REGISTRY_LOCK_HELD. This
@@ -12,7 +12,7 @@
 # between a reload's sidecar reconciliation and its verification, or a healthy
 # sidecar would read as unavailable.
 #
-# It takes that lock WITHOUT waiting. up.sh holds the lifecycle lock and then
+# It takes that lock WITHOUT waiting. up-shared.sh holds the lifecycle lock and then
 # waits for the registry lock, so a blocking acquisition here — under the
 # registry lock — would be the other half of a deadlock. Non-blocking is also
 # the benign direction for an exit: either the lock is free and the converge

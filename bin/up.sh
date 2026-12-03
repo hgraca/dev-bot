@@ -9,12 +9,19 @@
 #   bin/up.sh /path/to/project   # run in specified project
 #   bin/up.sh --is-up [/path]    # silent probe: exit 0 iff every declared docker
 #                                # service is already running (used by `devbot`)
+#   bin/up.sh --stack-up [/path] # silent probe: exit 0 iff the shared stack's
+#                                # compose services are running, no stamp asked
+#                                # for (a herdr pane decides on this)
+#   bin/up.sh --project-only [/path]  # project module scripts only; the machine
+#                                # phase already ran
 #   bin/up.sh --if-needed [/path]  # run the sequence unless a start completed
 #                                  # while waiting for the install-level up lock
 #
 # Adding a new up step:
 #   Create src/tools/<module>/up.sh, src/agentic/<module>/up.sh or
 #   src/harnesses/<module>/up.sh — it will be auto-discovered and run.
+#   A step that is install-wide rather than project-scoped is
+#   up-shared.sh: it runs on every full boot, whatever project is served.
 # =============================================================================
 
 set -euo pipefail
@@ -65,14 +72,24 @@ _up_install_trap() {
 # ── `--is-up` probe (internal; the bare `devbot` start asks before running) ───
 UP_IS_UP=0
 UP_IF_NEEDED=0
+UP_STACK_UP=0
+UP_PROJECT_ONLY=0
 while [[ "${1:-}" == --* ]]; do
   case "$1" in
     --is-up)
       UP_IS_UP=1
       shift
       ;;
+    --stack-up)
+      UP_STACK_UP=1
+      shift
+      ;;
     --if-needed)
       UP_IF_NEEDED=1
+      shift
+      ;;
+    --project-only)
+      UP_PROJECT_ONLY=1
       shift
       ;;
     --)
@@ -92,12 +109,36 @@ if [[ -z "${PROJECT_DIR}" || ! -d "${PROJECT_DIR}" ]]; then
   exit 1
 fi
 
+# Run the module scripts for this boot.
+#
+# Two phases, two scopes. `up-shared.sh` is machine-level: it converges
+# install-wide services the compose scan cannot see (the datasources gateway is
+# rendered, not discovered), so it runs wherever the boot lands — a folder that
+# is not a project included, and with the SAME selection the compose scan uses
+# (the union over every registered project). A project `up.sh` writes into the
+# project folder, so a folder that is not a project has no scripts to run.
 _run_up_scripts() {
   _header_2 "Up Scripts"
+  # `_run_service_scripts` republishes MODULE_SCRIPT_FAILED on every call, so the
+  # machine phase's failures would be erased by a clean project phase and
+  # `_record_start` would vouch for a boot that never converged. Keep them.
+  local machine_failures=0
+  if [[ "${UP_PROJECT_ONLY}" -eq 0 ]]; then
+    _run_service_scripts --shared "up-shared.sh" "${PROJECT_DIR}"
+    machine_failures="${MODULE_SCRIPT_FAILED:-0}"
+  fi
+  _run_project_up_scripts
+  if [[ "${machine_failures}" -gt 0 ]]; then
+    MODULE_SCRIPT_FAILED="${machine_failures}"
+    export MODULE_SCRIPT_FAILED
+  fi
+}
+
+_run_project_up_scripts() {
   # A module up.sh writes into the project folder, so a folder
   # that is not a project has no scripts to run.
   if [[ ! -f "${PROJECT_DIR}/.devbot.project.jsonc" ]]; then
-    _skip "no project here — module up scripts are project-scoped"
+    _skip "no project here — project module scripts are project-scoped"
     return 0
   fi
   # Deliberately THIS project's set, unlike the compose selection above. A module
@@ -457,7 +498,21 @@ _up_stamp_matches() {
 # ── Already-up probe ──────────────────────────────────────────────────────────
 # `bin/up.sh --is-up`: exit 0 only when this project's start already completed
 # here and every docker service it declares is still running. Silent, read-only.
-_up_is_up() {
+#
+# `--stack-up` is the install-level half on its own: the shared stack is live,
+# with no stamp asked for. A herdr pane asks it, because the launcher boot owns
+# the stack while the pane's project may never have completed a start of its own.
+#
+# It is NOT the liveness-only skip ADR 20261125210000 rejected. That probe would
+# have skipped a project's WHOLE start on compose liveness, whose stamp covers
+# module-script work the compose scan cannot see. Here the skipped work is the
+# machine phase only, and every service it owns is still verified: the compose
+# containers by this probe, and the rendered, module-owned services (the
+# datasources gateway and its sidecars) by that module's own project phase, which
+# every such boot runs — it restarts a dead gateway and starts the sidecars the
+# live sessions demand. A compose container that died, or a config change that
+# added one, fails this probe and takes the full boot.
+_up_probe_preamble() {
   [[ -f "${DEV_BOT_ROOT}/.devbot.global.jsonc" ]] || return 1
   docker info >/dev/null 2>&1 || return 1
   # The stamp records the gateways' desired mount roots, so the probe must see
@@ -466,8 +521,9 @@ _up_is_up() {
   # The compose set includes a mandatory PLAYWRIGHT_ROOT; without it compose
   # aborts before answering, and the probe would report every start as needed.
   _devbot_probe_playwright_root >/dev/null 2>&1 || return 1
-  _up_stamp_matches || return 1
+}
 
+_up_compose_running() {
   # Same selection `_docker_up` uses; its disabled-module notes are chatter the
   # caller must not see.
   _compose_opts >/dev/null 2>&1 || return 1
@@ -483,6 +539,25 @@ _up_is_up() {
     [[ -n "${service}" ]] || continue
     grep -Fxq "${service}" <<< "${running}" || return 1
   done <<< "${declared}"
+}
+
+_up_is_up() {
+  _up_probe_preamble || return 1
+  _up_stamp_matches || return 1
+  _up_compose_running
+}
+
+_stack_is_up() {
+  _up_probe_preamble || return 1
+  _compose_opts >/dev/null 2>&1 || return 1
+  # Nothing compose-owned to converge: the machine phase would be a no-op, so
+  # "not up" here would re-run it on every pane start for nothing. The
+  # module-owned services (the datasources gateway and sidecars) are NOT evidence
+  # for this answer — the module's own project phase verifies them, and a pane
+  # runs it. An empty selection is different from `--is-up`'s use of the same
+  # check: there, "nothing declared" is a project whose whole sequence is unproven.
+  [[ ${#COMPOSE_OPTS[@]} -gt 0 ]] || return 0
+  _up_compose_running
 }
 
 # ── Up lock ───────────────────────────────────────────────────────────────────
@@ -718,12 +793,17 @@ _devbot_resolve_codebase_memory_root() {
 
 # ── Resolve the Playwright gateway's mount root ──────────────────────────────
 # The compose file interpolates PLAYWRIGHT_ROOT as mandatory, and three entry
-# points hand it to docker: `main()` here, `--is-up`, and `bin/down.sh`. Each
-# resolves it through the shared helper, so none of them can forget.
-# A project that disables the module selects no such file, so its knob must not
-# abort the start — and the stamp must agree, or it would never match.
+# points hand it to docker: `main()` here, `--is-up` and `--stack-up`, and
+# `bin/down.sh`. Each resolves it through the shared helper, so none of them
+# can forget.
+# Which compose files are selected is the SHARED set (the union over every
+# registered project), so the knob is required whenever the UNION keeps the
+# module — one project opting out does not stop another project's compose file
+# from interpolating it, and compose then fails before answering anything. Only
+# when no registered project enables it is there nothing to interpolate, and
+# the stamp records "-" so it cannot mismatch.
 _devbot_playwright_enabled() {
-  ! _devbot_get_disabled_modules "${PROJECT_DIR}" 2>/dev/null \
+  ! _devbot_get_shared_disabled_modules "${PROJECT_DIR}" 2>/dev/null \
     | tr -d '[]" ' | tr ',' '\n' | grep -Fxq playwright
 }
 
@@ -764,11 +844,9 @@ _devbot_stamp_playwright_root() {
 }
 
 # ── main ───────────────────────────────────────────────────────────────────────
-main() {
-  local total_start=${SECONDS}
-
-  _header_1 "DevBot Up"
-
+# The machine phase: everything the install owns, whatever project is being
+# served. Split out so a herdr pane can converge its own project without it.
+_run_machine_phase() {
   # Invalidate the previous record first: an abort at ANY later step (compose,
   # a module script, the ERR trap) must not leave the old stamp vouching for a
   # start this run did not complete.
@@ -788,10 +866,34 @@ main() {
   _docker_up
   _UP_STEP="external module config"
   _rebuild_external_module_config
+}
+
+main() {
+  local total_start=${SECONDS}
+
+  _header_1 "DevBot Up"
+
+  # A herdr pane runs the project phase only: the launcher boot already ran the
+  # machine phase and recorded the stamp, so running it here would restart the
+  # shared gateways for nothing.
+  if [[ "${UP_PROJECT_ONLY}" -eq 0 ]]; then
+    _run_machine_phase
+  else
+    _load_env_file
+  fi
+
   _UP_STEP="module up scripts"
   _run_up_scripts
 
-  _record_start
+  # Only a full start records one: the project phase does not prove the stack
+  # was converged, and the stamp's job is to vouch for a completed sequence. A
+  # project-only run that FAILED must also drop the stamp it cannot vouch for.
+  if [[ "${UP_PROJECT_ONLY}" -eq 0 ]]; then
+    _record_start
+  elif ! _start_complete; then
+    _clear_up_stamp
+    _warn "project scripts failed — no up stamp; the next start retries the up sequence"
+  fi
 
   echo -e "  ${TEXT_DIM}⏱  Total: $(_fmt_duration $(( SECONDS - total_start )))${TEXT_CLEAR}"
   echo
@@ -803,6 +905,10 @@ main() {
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   if [[ "${UP_IS_UP}" -eq 1 ]]; then
     _up_is_up && exit 0
+    exit 1
+  fi
+  if [[ "${UP_STACK_UP}" -eq 1 ]]; then
+    _stack_is_up && exit 0
     exit 1
   fi
   _up_run_locked "$@"

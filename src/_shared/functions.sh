@@ -1090,6 +1090,12 @@ _devbot_get_harness() {
 #   them herdr takes the terminal only when its binary resolves (HERDR_BIN_PATH,
 #   else `herdr` on PATH).
 
+# A herdr pane: herdr is restoring its workspace, so the launcher boot already
+# owns the stack and this start owns no boot of it.
+_devbot_in_herdr_pane() {
+  [[ "${HERDR_ENV:-}" == "1" && -n "${HERDR_PANE_ID:-}" ]]
+}
+
 # herdr may take the boot: nothing asked for the harness,
 # this is no herdr pane, and the module is enabled.
 _devbot_herdr_wanted() {
@@ -1098,7 +1104,7 @@ _devbot_herdr_wanted() {
   if [[ "${gui}" == "true" || "${arg_count}" -gt 0 ]]; then
     return 1
   fi
-  if [[ "${HERDR_ENV:-}" == "1" && -n "${HERDR_PANE_ID:-}" ]]; then
+  if _devbot_in_herdr_pane; then
     return 1
   fi
   _devbot_module_enabled herdr
@@ -1970,15 +1976,23 @@ _devbot_module_gate() {
     ${project_arg[@]+"${project_arg[@]}"} 2>/dev/null || echo "[]"
 }
 
-# _devbot_disabled_module_names [project_dir]
+# _devbot_disabled_module_names [--shared] [project_dir]
 #   The disabled set as one name per line — the form the module loops compare
 #   against. Resolving the split here, in the same process, is what keeps a
 #   caller from paying a second interpreter launch for the same answer.
+#   --shared answers for the SHARED stack: the union over every registered
+#   project, the rule the compose selection uses (see
+#   _devbot_get_shared_disabled_modules).
 _devbot_disabled_module_names() {
+  local getter=_devbot_get_disabled_modules
+  if [[ "${1:-}" == "--shared" ]]; then
+    getter=_devbot_get_shared_disabled_modules
+    shift
+  fi
   # python3, not jq: jq is not a prerequisite (bin/install.sh checks python3),
   # and a missing parser would answer "nothing disabled" — enabling a module the
   # machine explicitly turned off.
-  _devbot_get_disabled_modules "${1:-}" \
+  "${getter}" "${1:-}" \
     | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)))' 2>/dev/null || true
 }
 
@@ -2976,7 +2990,7 @@ _devbot_passthrough_args() {
 
 # ── Service lifecycle runner (up.sh / down.sh) ──────────────────────────────────
 #
-# _run_service_scripts [--all] <script_name> [args...]
+# _run_service_scripts [--all | --shared] <script_name> [args...]
 #   Runs <script_name> (e.g. up.sh, down.sh) in every module directory —
 #   internal (src/tools, src/agentic, src/harnesses) and external
 #   (storage/external-agentic-modules) — skipping disabled modules.
@@ -2985,15 +2999,23 @@ _devbot_passthrough_args() {
 #   — a module disabled in this project may still have left a NON-compose
 #   container behind (playwright reaps its own), and the disabled filter would
 #   otherwise leave it uncollected.
-#   Module scripts are always selected for the INVOKING project: they write into
-#   it. Only the compose selection is shared (see _devbot_get_shared_...).
-
+#   --shared: select with the union over every registered project instead of
+#   this one. The machine-level up phase converges the SHARED stack, so a module
+#   another project enables must not be filtered out by the invoking one.
+#   Module scripts are otherwise selected for the INVOKING project: they write
+#   into it. Only the compose selection is shared (see _devbot_get_shared_...).
 _run_service_scripts() {
-  local include_disabled=0
-  if [[ "${1:-}" == "--all" ]]; then
-    include_disabled=1
-    shift
-  fi
+  local selection="project"
+  case "${1:-}" in
+    --all)
+      selection="all"
+      shift
+      ;;
+    --shared)
+      selection="shared"
+      shift
+      ;;
+  esac
 
   local script_name="$1"
   shift
@@ -3001,11 +3023,12 @@ _run_service_scripts() {
   local -a base_dirs=("${DEV_BOT_ROOT}/src/tools" "${DEV_BOT_ROOT}/src/agentic" "${DEV_BOT_ROOT}/src/harnesses")
   [[ -d "${DEV_BOT_ROOT}/storage/external-agentic-modules" ]] && base_dirs+=("${DEV_BOT_ROOT}/storage/external-agentic-modules")
 
-  local disabled_raw="" disabled_modules=""
-  if [[ ${include_disabled} -eq 0 ]]; then
-    disabled_raw=$(_devbot_get_disabled_modules "${1:-}")
-    disabled_modules=$(echo "${disabled_raw}" | jq -r '.[]' 2>/dev/null || true)
-  fi
+  local disabled_modules=""
+  case "${selection}" in
+    all) ;;
+    shared) disabled_modules="$(_devbot_disabled_module_names --shared "${1:-}")" ;;
+    project) disabled_modules="$(_devbot_disabled_module_names "${1:-}")" ;;
+  esac
 
   local count=0
   local skipped=0
@@ -3016,7 +3039,7 @@ _run_service_scripts() {
       local module_name
       module_name="$(basename "${module_dir}")"
 
-      if [[ ${include_disabled} -eq 0 ]] && echo "${disabled_modules}" | grep -Fxq "${module_name}" 2>/dev/null; then
+      if [[ "${selection}" != "all" ]] && echo "${disabled_modules}" | grep -Fxq "${module_name}" 2>/dev/null; then
         skipped=$((skipped + 1))
         continue
       fi

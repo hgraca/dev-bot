@@ -10,6 +10,11 @@
 # project's stamp, a changed wiring, no daemon, no config, an unresolvable
 # compose model, no declared service — exits 1, so the caller falls back to the
 # normal start rather than skipping it. The probe prints nothing.
+#
+# `--stack-up` is the install-level half on its own: the shared stack is live,
+# with no stamp asked for. A herdr pane uses it to decide whether the launcher
+# boot already did the stack, since a pane's project may never have run a full
+# start of its own.
 # =============================================================================
 
 setup() {
@@ -100,6 +105,18 @@ _devbot_persist_playwright_root() { echo "$1" >> "${PERSIST_CALLS_FILE:-/dev/nul
 
 _devbot_load_env_file() { return 0; }
 
+# The stack's own answer to the module gate: the union over every registered
+# project, which is what decides the compose selection. Tests that need the two
+# answers to differ set MOCK_SHARED_DISABLED; otherwise the stub mirrors the
+# project answer, which is the single-project case.
+_devbot_get_shared_disabled_modules() {
+  if [[ -n "${MOCK_SHARED_DISABLED:-}" ]]; then
+    echo "${MOCK_SHARED_DISABLED}"
+    return 0
+  fi
+  _devbot_get_disabled_modules "$@"
+}
+
 # The install-level up lock bin/up.sh holds and bin/down.sh waits on.
 _devbot_up_lock_path() { echo "${DEV_BOT_ROOT}/storage/run/up.lock"; }
 
@@ -185,6 +202,15 @@ _run_is_up() {
     source "'"${SANDBOX}"'/bin/up.sh"
     PROJECT_DIR="'"${PROBE_PROJECT}"'"
     _up_is_up
+  '
+}
+
+# The install-level half: the shared stack's containers, no stamp involved.
+_run_stack_up() {
+  run bash -c '
+    source "'"${SANDBOX}"'/bin/up.sh"
+    PROJECT_DIR="'"${PROBE_PROJECT}"'"
+    _stack_is_up
   '
 }
 
@@ -624,6 +650,66 @@ _run_is_up_dispatch() {
   refute_output --partial "up -d"
 }
 
+# ── --stack-up: the install-level half, no stamp ───────────────────────────
+
+@test "stack-up: a live shared stack answers 0 even when this project never ran" {
+  printf 'codebase-memory-mcp\nmdctx-mcp\n' > "${MOCK_DECLARED}"
+  printf 'codebase-memory-mcp\nmdctx-mcp\n' > "${MOCK_RUNNING}"
+
+  _run_stack_up
+
+  assert_success
+  [ -z "${output}" ]
+}
+
+@test "stack-up: a stack with no compose service to declare answers 0" {
+  # A machine whose only services are module-owned (the datasources gateway and
+  # sidecars) has an empty compose selection. The machine phase has nothing to
+  # converge there, so answering "down" would re-run it on every pane start.
+  rm -f "${SANDBOX}/src/tools/litellm/docker-compose.yml"
+  : > "${MOCK_DECLARED}"
+  : > "${MOCK_RUNNING}"
+
+  _run_stack_up
+
+  assert_success
+  [ -z "${output}" ]
+}
+
+@test "stack-up: a declared service that is not running answers 1" {
+  printf 'codebase-memory-mcp\nmdctx-mcp\n' > "${MOCK_DECLARED}"
+  printf 'mdctx-mcp\n' > "${MOCK_RUNNING}"
+
+  _run_stack_up
+
+  assert_failure
+}
+
+@test "stack-up dispatch: answers 0 on a live stack without taking the up lock" {
+  printf 'litellm\n' > "${MOCK_DECLARED}"
+  printf 'litellm\n' > "${MOCK_RUNNING}"
+
+  run bash "${SANDBOX}/bin/up-full.sh" --stack-up "${PROBE_PROJECT}"
+
+  assert_success
+  [ -z "${output}" ]
+  [ ! -e "${SANDBOX}/storage/run/up.lock" ]
+  run cat "${DOCKER_ARGS_FILE}"
+  refute_output --partial "up -d"
+}
+
+@test "stack-up dispatch: answers 1 when the stack is down" {
+  printf 'litellm\n' > "${MOCK_DECLARED}"
+  printf 'litellm\n' > "${MOCK_RUNNING}"
+  export MOCK_DOCKER_INFO_RC=1
+
+  run bash "${SANDBOX}/bin/up-full.sh" --stack-up "${PROBE_PROJECT}"
+
+  unset MOCK_DOCKER_INFO_RC
+  assert_failure
+  [ -z "${output}" ]
+}
+
 @test "is-up: a disabled playwright module neither blocks the stamp nor the probe" {
   # Nothing interpolates the compose file when the module is off, so an unusable
   # PLAYWRIGHT_ROOT is not part of the recorded state. It must still let a stamp
@@ -649,6 +735,47 @@ with open(path, 'w') as fh:
   MOCK_PLAYWRIGHT_ROOT="relative/path" _run_is_up
 
   assert_success
+}
+
+@test "playwright gate: the union decides, not this project" {
+  # The compose selection is the SHARED set, so a project opting out does not
+  # remove a file another project enables. A project-scoped gate left the root
+  # unexported here, compose could not answer `config --services`, and the probe
+  # read a live stack as down — while the fallback boot failed the same way.
+  python3 -c "
+import json, sys
+with open(sys.argv[1], 'w') as fh:
+    json.dump({'modules': {'playwright': False}}, fh)
+" "${SANDBOX}/.devbot.global.jsonc"
+  export MOCK_SHARED_DISABLED='[]'
+
+  run bash -c '
+    source "'"${SANDBOX}"'/bin/up.sh"
+    PROJECT_DIR="'"${PROBE_PROJECT}"'"
+    _devbot_playwright_enabled
+  '
+
+  unset MOCK_SHARED_DISABLED
+  # Enabled: the knob is required, so an unusable root fails instead of passing.
+  assert_success
+}
+
+@test "playwright gate: off only when the union disables it" {
+  # The single-project case must keep working: the knob is not part of the state
+  # when nothing in the shared set interpolates the file.
+  python3 -c "
+import json, sys
+with open(sys.argv[1], 'w') as fh:
+    json.dump({'modules': {'playwright': False}}, fh)
+" "${SANDBOX}/.devbot.global.jsonc"
+
+  run bash -c '
+    source "'"${SANDBOX}"'/bin/up.sh"
+    PROJECT_DIR="'"${PROBE_PROJECT}"'"
+    _devbot_playwright_enabled
+  '
+
+  assert_failure
 }
 
 @test "is-up: the probe never persists configuration" {

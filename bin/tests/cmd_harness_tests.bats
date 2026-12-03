@@ -38,7 +38,9 @@ setup() {
   # Stub up.sh — the real one starts docker services. Also records whether a
   # session file already exists at up-time (proves register runs BEFORE up), and
   # answers the `--is-up` probe the start runs first: UP_CHECK_RC (default 1,
-  # "not up") so every other test still sees the normal start.
+  # "not up") so every other test still sees the normal start. A herdr pane
+  # asks `--stack-up` instead — the install-level half, no stamp — answered by
+  # UP_STACK_CHECK_RC (default 1, "the launcher's stack is gone").
   cat > "${SANDBOX}/bin/up.sh" <<EOF
 #!/usr/bin/env bash
 if [[ "\${1:-}" == "--is-up" ]]; then
@@ -46,6 +48,10 @@ if [[ "\${1:-}" == "--is-up" ]]; then
   printf 'check-called %s\n' "\${2:-}" > "${SANDBOX}/check.log"
   printf 'sessions-at-check=%s\n' "\${local_files}" >> "${SANDBOX}/check.log"
   exit "\${UP_CHECK_RC:-1}"
+fi
+if [[ "\${1:-}" == "--stack-up" ]]; then
+  printf 'stack-check-called %s\n' "\${2:-}" > "${SANDBOX}/stack-check.log"
+  exit "\${UP_STACK_CHECK_RC:-1}"
 fi
 printf '%s\n' "\$*" > "${SANDBOX}/up-args.log"
 echo "up-called"
@@ -257,14 +263,66 @@ _run_cmd_harness() {
   printf '#!/usr/bin/env bash\nprintf "herdr-ran\\n" > "%s/herdr.log"\n' "${SANDBOX}" >"${stub}"
   chmod +x "${stub}"
   export HERDR_BIN_PATH="${stub}" HERDR_ENV=1 HERDR_PANE_ID=pane-3
+  export UP_STACK_CHECK_RC=0
   rm -f "${SANDBOX}/herdr.log" "${SANDBOX}/start-args.log"
 
   _run_cmd_harness
 
+  unset UP_STACK_CHECK_RC
   assert_success
   run cat "${SANDBOX}/start-args.log"
   assert_line --index 0 "start-opencode"
   [ ! -f "${SANDBOX}/herdr.log" ]
+}
+
+@test "a herdr pane converges only the project scripts — the stack is the launcher's" {
+  # ADR 20261129190800: devbot owns the boot, herdr owns the panes. The pane
+  # start must not re-run the stack; it converges what is project-scoped, and a
+  # folder that is not a project never reaches here (cmd_harness refuses it).
+  local stub="${SANDBOX}/stub-herdr"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${stub}"
+  chmod +x "${stub}"
+  export HERDR_BIN_PATH="${stub}" HERDR_ENV=1 HERDR_PANE_ID=pane-3
+  export UP_STACK_CHECK_RC=0
+  rm -f "${SANDBOX}/up-args.log" "${SANDBOX}/check.log" "${SANDBOX}/stack-check.log" \
+    "${SANDBOX}/start-args.log"
+
+  _run_cmd_harness
+
+  unset UP_STACK_CHECK_RC
+  assert_success
+  assert_output --partial "stack already up"
+  run cat "${SANDBOX}/up-args.log"
+  assert_output --partial "--project-only"
+  assert_output --partial "${PROJECT}"
+  # Never the stack sequence, and never the per-project skip probe: a pane's
+  # project may never have completed a start of its own.
+  refute_output --partial "--if-needed"
+  [ ! -f "${SANDBOX}/check.log" ]
+  run cat "${SANDBOX}/stack-check.log"
+  assert_output --partial "${PROJECT}"
+  run cat "${SANDBOX}/start-args.log"
+  assert_line --index 0 "start-opencode"
+}
+
+@test "a herdr pane boots the stack itself when the launcher's stack is gone" {
+  # The skip rests on the launcher having brought the stack up. When that is no
+  # longer true the pane is the only thing left that can boot it.
+  local stub="${SANDBOX}/stub-herdr"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${stub}"
+  chmod +x "${stub}"
+  export HERDR_BIN_PATH="${stub}" HERDR_ENV=1 HERDR_PANE_ID=pane-3 UP_STACK_CHECK_RC=1
+  rm -f "${SANDBOX}/up-args.log" "${SANDBOX}/start-args.log"
+
+  _run_cmd_harness
+
+  unset UP_STACK_CHECK_RC
+  assert_success
+  run cat "${SANDBOX}/up-args.log"
+  assert_output --partial "--if-needed"
+  refute_output --partial "--project-only"
+  run cat "${SANDBOX}/start-args.log"
+  assert_line --index 0 "start-opencode"
 }
 
 @test "cmd_harness forwards all args unchanged when no -- is present" {

@@ -288,7 +288,7 @@ main() {
   fi
 
   _devbot_load_env
-  # Before the render, for the same reason up.sh does it: a detached poller from
+  # Before the render, for the same reason up-shared.sh does it: a detached poller from
   # an older install would rewrite tools.yaml under this render — even after the
   # verification — so the command could verify one catalogue and hand the
   # gateway another.

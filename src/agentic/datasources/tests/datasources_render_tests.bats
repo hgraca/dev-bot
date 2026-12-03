@@ -44,7 +44,7 @@ SH
     _recording_validator
     run bash "${MODULE_DIR}/install.sh"
     assert_success
-    assert_output --partial "pulled by the module's up.sh on first use"
+    assert_output --partial "pulled by the module's up-shared.sh on first use"
     # Declared sources used to reach the validator's canary, whose `docker run`
     # pulls the toolbox image. Install renders with the canary skipped instead.
     if [[ "${catalogue}" == "declared" ]]; then
