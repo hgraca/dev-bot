@@ -2,7 +2,8 @@
 .SILENT:
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-print-directory
-SHELL=/bin/bash
+# Probe now: a local include's SHELL would run it otherwise.
+BASH_ON_PATH := $(shell command -v bash 2>/dev/null)
 EXEC_SHELL=/bin/bash
 # Declare all non-file targets as phony so a same-named file or directory in the
 # repo root never shadows them (e.g. a stray `test` dir would otherwise make
@@ -24,6 +25,12 @@ endif
 ifneq ("$(wildcard Makefile.vars.local.mk)","")
   include Makefile.vars.local.mk
 endif
+
+# Recipes: the bash on PATH, never macOS 3.2. Probed before the local
+# includes and pinned after them, so an override cannot lower it.
+SHELL := $(or $(BASH_ON_PATH),/bin/bash)
+BASH_FLOOR_OK := $(shell $(SHELL) -c '((BASH_VERSINFO[0]>5||(BASH_VERSINFO[0]==5&&BASH_VERSINFO[1]>=2))) && echo ok')
+$(if $(BASH_FLOOR_OK),,$(error dev-bot requires bash >= 5.2 — install it with `brew install bash` (macOS) or dev-tools host-requirements))
 
 _DIR_NAME := $(shell basename $(CURDIR))
 ifeq ($(_IS_WORKTREE),1)
