@@ -35,7 +35,22 @@ case "$*" in
           "${PR_IS_DRAFT:-false}" "${PR_MERGEABLE:-MERGEABLE}" "${PR_MERGE_STATE-CLEAN}"
       ;;
   "pr view"*)
-      printf '{"number":172,"state":"OPEN","isDraft":false,"reviewDecision":"%s","headRefName":"feat/x","baseRefName":"main","title":"test pr","url":"https://example/pr/172"}\n' "${PR_REVIEW_DECISION:-}"
+      printf '{"number":172,"state":"OPEN","isDraft":false,"reviewDecision":"%s","headRefName":"feat/x","baseRefName":"main","title":"test pr","url":"%s"}\n' "${PR_REVIEW_DECISION:-}" "${PR_URL:-https://github.com/GET-E/dev-bot/pull/172}"
+      ;;
+  "event listen"*"--help"*) exit 0 ;;
+  "event listen"*)
+      [ -n "${PR_EVENT_LOG:-}" ] && echo "$*" >>"$PR_EVENT_LOG"
+      case "${PR_EVENT:-timeout}" in
+        event)
+            # The review lands only once the listener is attached, which is the
+            # window a poll would sit through.
+            touch "@WOKEN@"
+            echo '{"type":"com.github.pull_request.review.submitted.v1"}'
+            ;;
+        unsupported) echo 'unknown command "event" for "gh"' >&2; exit 1 ;;
+        hang) sleep 30 ;; # never answers: the tool's own bound must end it
+        *) exit 8 ;;
+      esac
       ;;
   "api graphql"*)
       touch "@MARKER@"
@@ -49,7 +64,11 @@ case "$*" in
           exit 1
       fi ;;
   "api "*"/reviews"*)
-      if [ "$scenario" = review ]; then
+      if [ "$scenario" = review_after_wake ]; then
+          if [ -f "@WOKEN@" ]; then
+              echo '{"id":78,"user":"copilot-pull-request-reviewer[bot]","state":"COMMENTED","submitted_at":"2026-01-01T00:00:00Z","body":"Found a null deref in the retry loop."}'
+          fi
+      elif [ "$scenario" = review ]; then
           echo '{"id":77,"user":"copilot-pull-request-reviewer[bot]","state":"COMMENTED","submitted_at":"2026-01-01T00:00:00Z","body":"Found a null deref in the retry loop."}'
       elif [ "$scenario" = comments ]; then
           echo '{"id":78,"user":"copilot-pull-request-reviewer[bot]","state":"COMMENTED","submitted_at":"2026-01-01T00:00:00Z","body":""}'
@@ -158,6 +177,7 @@ STUB
     chmod +x "$STUBS/gh"
     sed -i "s|@MARKER@|$BATS_TEST_TMPDIR/requested|g" "$STUBS/gh"
     sed -i "s|@REPOARG@|$BATS_TEST_TMPDIR/repoarg|g" "$STUBS/gh"
+    sed -i "s|@WOKEN@|$BATS_TEST_TMPDIR/woken|g" "$STUBS/gh"
     export PATH="$STUBS:$PATH"
 }
 
@@ -760,4 +780,128 @@ STUB
     assert [ -f "$BATS_TEST_TMPDIR/repoarg" ]
     run cat "$BATS_TEST_TMPDIR/repoarg"
     assert_output --partial "repo view GET-E/dev-bot"
+}
+
+# ── Event transport: the wait wakes on the pull request's events ─────────────
+
+@test "an event wakes the wait instead of sleeping the interval" {
+    # --interval 30 outlasts the 10s timeout; only a listener that returns on
+    # the event can let the second read see the review the listener saw.
+    export PR_WATCH_SCENARIO=review_after_wake
+    export PR_EVENT=event
+    run bash "$TOOL" 172 --no-request --timeout 10 --interval 30
+    assert_equal "$status" 5
+    assert_output --partial "transport: event"
+    assert_output --partial "null deref"
+}
+
+@test "--transport poll never invokes the listener" {
+    export PR_WATCH_SCENARIO=review_after_wake
+    export PR_EVENT=event
+    export PR_EVENT_LOG="$BATS_TEST_TMPDIR/events"
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1 --transport poll
+    assert_equal "$status" 4
+    refute [ -f "$PR_EVENT_LOG" ]
+    assert_output --partial "transport: poll"
+}
+
+@test "a listener timeout is the wait's own timeout, not an error" {
+    # gh exits 8 when its own --timeout expires; that is a normal poll tick.
+    export PR_WATCH_SCENARIO=none
+    export PR_EVENT=timeout
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1
+    assert_equal "$status" 4
+    refute_output --partial "ERROR:"
+    assert_output --partial "transport: event"
+}
+
+@test "a listener gh cannot run falls back to polling" {
+    export PR_WATCH_SCENARIO=review_after_wake
+    export PR_EVENT=unsupported
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1
+    assert_equal "$status" 4
+    refute_output --partial "ERROR:"
+    assert_output --partial "transport: poll"
+}
+
+@test "auto does not listen on a host the event stream does not cover" {
+    # gh event listen answers only for github.com.
+    export PR_WATCH_SCENARIO=review_after_wake
+    export PR_EVENT=event
+    export PR_EVENT_LOG="$BATS_TEST_TMPDIR/events"
+    export PR_URL="https://example.com/GET-E/dev-bot/pull/172"
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1
+    assert_equal "$status" 4
+    refute [ -f "$PR_EVENT_LOG" ]
+    assert_output --partial "transport: poll"
+    # A silent fallback is unreadable: the digest says why it is polling.
+    assert_output --partial "only github.com"
+}
+
+@test "--transport event attempts the stream a host guard would skip" {
+    # event is the caller insisting, so it is not vetoed before it is tried;
+    # the failure still falls back instead of breaking the wait.
+    export PR_WATCH_SCENARIO=review_after_wake
+    export PR_EVENT=unsupported
+    export PR_EVENT_LOG="$BATS_TEST_TMPDIR/events"
+    export PR_URL="https://example.com/GET-E/dev-bot/pull/172"
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1 --transport event
+    assert_equal "$status" 4
+    run cat "$PR_EVENT_LOG"
+    assert_output --partial "event listen --resource https://example.com"
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1 --transport event
+    assert_output --partial "transport: poll"
+    assert_output --partial "event listen unavailable"
+}
+
+@test "the review leg listens for a submitted review and a finished check" {
+    export PR_WATCH_SCENARIO=none
+    export PR_EVENT=event
+    export PR_EVENT_LOG="$BATS_TEST_TMPDIR/events"
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1
+    assert_equal "$status" 4
+    run cat "$PR_EVENT_LOG"
+    assert_output --partial "review.submitted.v1"
+    assert_output --partial "check_suite.status.changed.v1"
+}
+
+@test "the green leg does not wake on events it never reads" {
+    export PR_WATCH_SCENARIO=none
+    export PR_WATCH_REQUIRED=pending
+    export PR_EVENT=event
+    export PR_EVENT_LOG="$BATS_TEST_TMPDIR/events"
+    run bash "$TOOL" 172 --until green --timeout 2 --interval 1
+    assert_equal "$status" 4
+    run cat "$PR_EVENT_LOG"
+    refute_output --partial "review.submitted.v1"
+    assert_output --partial "check_suite.status.changed.v1"
+}
+
+@test "json names the transport that did the waiting" {
+    export PR_WATCH_SCENARIO=review_after_wake
+    export PR_EVENT=event
+    run bash "$TOOL" 172 --no-request --timeout 10 --interval 30 --json
+    assert_equal "$status" 5
+    assert_output --partial '"transport": "event"'
+}
+
+@test "a run that never waited does not claim a transport" {
+    # Nothing waited, so naming one would describe a step that never happened.
+    export PR_WATCH_SCENARIO=review
+    run bash "$TOOL" 172 --no-request --timeout 5 --interval 1
+    assert_equal "$status" 5
+    refute_output --partial "transport:"
+}
+
+@test "a hung listener falls back without outliving the wait it serves" {
+    # At --interval 1 the subprocess bound must be seconds plus a small edge:
+    # a minute of slack would push the wait past its own --timeout.
+    export PR_WATCH_SCENARIO=none
+    export PR_EVENT=hang
+    SECONDS=0
+    run bash "$TOOL" 172 --no-request --timeout 2 --interval 1
+    assert_equal "$status" 4
+    [ "$SECONDS" -lt 10 ]
+    assert_output --partial "transport: poll"
+    assert_output --partial "timed out"
 }

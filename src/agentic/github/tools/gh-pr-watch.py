@@ -43,6 +43,19 @@ the digest.
 The pull request may be given as a number, `#number`, `owner/repo#number` or a
 PR URL; a URL's repository is used when `--repo` is absent.
 
+The wait between reads is event-driven by default: `gh event listen` wakes it
+the moment a review, a check suite or the pull request's state changes, so a
+landed review is read at once instead of on the next tick. `--interval` stays
+the upper bound — the listener is limited to it, which is also what covers the
+events it misses before attaching, since every iteration re-reads the pull
+request anyway. The stream is a preview and answers for github.com only, so
+`--transport auto` sleeps where it cannot listen and `--transport poll` pins the
+old behaviour; a listener that fails mid-run falls back to sleeping.
+
+`gh event listen` creates or reuses one subscription per resource and event
+set, and a subscription lives 24 hours, so a session leaves at most one behind
+per pull request rather than one per tick.
+
 Usage:
     gh-pr-watch.py 172
     gh-pr-watch.py https://github.com/GET-E/dev-bot/pull/172 --timeout 600
@@ -70,6 +83,17 @@ EXIT_CHECKS_FAILED = 3
 EXIT_TIMEOUT = 4
 EXIT_REVIEW_FAILED = 5
 EXIT_ALL_GREEN = 6
+EXIT_LISTEN_TIMEOUT = 8  # gh event listen's own --timeout expiry
+
+# gh answers the event stream for github.com pull requests only. The listener is
+# a wake-up, never the verdict: every iteration re-reads the pull request, so an
+# event missed before it attached costs one interval and nothing else.
+REVIEW_EVENTS = (
+    "com.github.pull_request.review.submitted.v1",
+    "com.github.pull_request.check_suite.status.changed.v1",
+    "com.github.pull_request.state.changed.v1",
+)
+GREEN_EVENTS = REVIEW_EVENTS[1:]
 
 # mergeable alone does not say whether the merge would be accepted: a branch
 # behind its base, in conflict, still a draft, or still being computed is not
@@ -548,6 +572,59 @@ def checks(repo: str, number: str) -> tuple[str, list[dict]]:
     return bucket_of(rows), rows
 
 
+class Waker:
+    """Waits between reads — on the pull request's events, or by sleeping.
+
+    The listener is only ever a wake-up: the loop re-reads the pull request
+    after every wait, so what it missed or repeated cannot become the answer.
+    """
+
+    def __init__(self, url: str, mode: str, green: bool) -> None:
+        self.url = url
+        self.events = GREEN_EVENTS if green else REVIEW_EVENTS
+        self.fell_back = ""
+        # auto takes the cheapest transport it can get; event is the caller
+        # insisting, so it attempts the stream wherever the URL points.
+        self.active = mode == "event" or (mode == "auto" and self._available())
+
+    def _available(self) -> bool:
+        if not self.url.startswith("https://github.com/"):
+            self.fell_back = "only github.com pull requests have an event stream"
+            return False
+        _, rc, _ = gh(["event", "listen", "--help"], timeout=30)
+        if rc != 0:
+            self.fell_back = "this gh has no event listen"
+        return rc == 0
+
+    def wait(self, seconds: float) -> None:
+        if not self.active:
+            time.sleep(seconds)
+            return
+        started = time.monotonic()
+        _, rc, err = gh(
+            [
+                "event",
+                "listen",
+                "--resource",
+                self.url,
+                "--event",
+                ",".join(self.events),
+                "--timeout",
+                f"{max(1, int(seconds))}s",
+            ],
+            timeout=int(seconds) + 5,
+        )
+        if rc in (0, EXIT_LISTEN_TIMEOUT):
+            return
+        # A preview that broke costs the wait its speed, never its answer.
+        self.active = False
+        self.fell_back = (err or "listener failed").splitlines()[0][:80]
+        # Only the remainder: a hung listener must not double the interval.
+        remaining = seconds - (time.monotonic() - started)
+        if remaining > 0:
+            time.sleep(remaining)
+
+
 def render(
     repo: str,
     state: dict,
@@ -559,6 +636,7 @@ def render(
     outcome: str,
     merge: str = "",
     gate: str = "",
+    transport: str = "",
 ) -> str:
     lines = [
         f"## PR #{state.get('number')} — {state.get('title', '')}",
@@ -572,6 +650,8 @@ def render(
         f"- checks: {bucket}"
         + (f" ({len(rows)} checks)" if rows else ""),
     ]
+    if transport:
+        lines.append(f"- transport: {transport}")
     if merge:
         lines.append(f"- merge state: {merge}")
     if gate and gate != bucket:
@@ -628,13 +708,22 @@ def main(argv: list[str]) -> int:
     parser.add_argument("number", help="pull request number")
     parser.add_argument("--repo", default=None, help="owner/name (default: current repo)")
     parser.add_argument("--timeout", type=int, default=900, help="seconds to wait (default 900)")
-    parser.add_argument("--interval", type=int, default=60, help="poll seconds (default 60)")
+    parser.add_argument(
+        "--interval", type=int, default=60, help="max seconds between reads (default 60)"
+    )
     parser.add_argument("--no-request", action="store_true", help="do not request a review")
     parser.add_argument(
         "--until",
         choices=["review", "green"],
         default="review",
         help="wait for a review (default) or for the merge gate to be green",
+    )
+    parser.add_argument(
+        "--transport",
+        choices=["auto", "event", "poll"],
+        default="auto",
+        help="how to wait between reads: events where gh supports them (default), "
+        "always events, or always polling",
     )
     parser.add_argument(
         "--ignore-check",
@@ -677,6 +766,9 @@ def main(argv: list[str]) -> int:
         print(f"ERROR: {requested}", file=sys.stderr)
         return EXIT_ERROR
     green = args.until == "green"
+    # Built once: the pull request's URL does not change during a wait, and a
+    # fallback to polling then lasts the rest of the run.
+    waker = Waker(state.get("url") or "", args.transport, green)
     # Only a review newer than this cursor belongs to this round — and the head
     # is the later bound, so a request from a previous head cannot satisfy it.
     # --until green reads no reviews, so it needs no cursor.
@@ -772,7 +864,7 @@ def main(argv: list[str]) -> int:
             code = EXIT_TIMEOUT
             break
         waits += 1
-        time.sleep(min(args.interval, max(1, int(deadline - time.monotonic()))))
+        waker.wait(min(args.interval, max(1, int(deadline - time.monotonic()))))
 
     outcome = {
         EXIT_REVIEW: "review",
@@ -783,6 +875,15 @@ def main(argv: list[str]) -> int:
     }[code]
     # status is the pre-rename field: it keeps the spellings it always had.
     legacy = {EXIT_REVIEW: "review", EXIT_CHECKS_FAILED: "checks_failed", EXIT_TIMEOUT: "timeout"}
+    transport = "event" if waker.active else "poll"
+    # The digest names what did the waiting, so a run that never waited says
+    # nothing; the JSON keeps the transport in force either way.
+    transport_label = (
+        transport
+        + (f" (event listen unavailable: {waker.fell_back})" if waker.fell_back else "")
+        if waits
+        else ""
+    )
     if args.json:
         print(
             json.dumps(
@@ -793,6 +894,7 @@ def main(argv: list[str]) -> int:
                     "pr": args.number,
                     "request": requested,
                     "waits": waits,
+                    "transport": transport if waits else None,
                     "checks": bucket,
                     "merge_state": merge_state or None,
                     "ignored_checks": [row.get("name") for row in ignored],
@@ -814,9 +916,10 @@ def main(argv: list[str]) -> int:
                 outcome,
                 merge_state,
                 blocking,
+                transport_label,
             )
         )
-        print(f"_{requested}; {waits} poll(s)_")
+        print(f"_{requested}; {waits} wait(s)_")
     return code
 
 

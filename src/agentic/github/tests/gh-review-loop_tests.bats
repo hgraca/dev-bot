@@ -147,6 +147,18 @@ setup() {
   grep -q 'call per review cycle' "${SKILL_FLAT}"
 }
 
+@test "the wait names the event transport and its fallback" {
+  # Assert the Wait passage itself, not tokens that survive elsewhere in the
+  # file: deleting the fallback clause must fail this test.
+  wait_section="${BATS_TEST_TMPDIR}/wait-section.md"
+  sed -n '/^### Wait$/,/^### Read$/p' "${SKILL}" | tr '\n' ' ' | tr -s ' ' >"${wait_section}"
+  [ -s "${wait_section}" ]
+  grep -q -- '--transport poll' "${wait_section}"
+  grep -q 'bounded by `--interval`' "${wait_section}"
+  grep -q 'an older gh, a non-`github.com` host' "${wait_section}"
+  grep -q '`transport:` line says which happened' "${wait_section}"
+}
+
 @test "review loop gates on green required checks and mergeability" {
   # The gate is one gh-pr-watch call, not a hand-rolled poll.
   grep -q 'gh-pr-watch <pr> .*--until green' "${SKILL_FLAT}"

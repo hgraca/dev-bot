@@ -101,7 +101,7 @@ findings, and name the level in the hand-over — the effort is a setting only t
 
 Drive the wait with `gh-pr-watch` — `devbot tool gh-pr-watch <pr>` runs the CLI the `devbot-tools` MCP
 server exposes under the same name. It takes whatever the loop was given — a number, `#number`,
-`owner/repo#number` or a PR URL — polls the reviews and the required checks, prints one digest, and
+`owner/repo#number` or a PR URL — waits on the reviews and the required checks, prints one digest, and
 answers with its exit code:
 
 | Exit | Meaning                                  | What the loop does                    |
@@ -118,10 +118,13 @@ devbot tool gh-pr-watch <pr> --no-request --timeout 900 --interval 60
 ```
 
 `--no-request` because [Request](#request) already queued it; drop the flag to have the tool request
-and wait in one call. Never hand-roll a `sleep` loop, a `gh run watch` or a `gh pr checks` poll for
-this: the tool exists so the answer is an exit code rather than a digest someone has to read. It
-fails fast on a required check — reported on the poll that sees it, within one `--interval`, with the
-check named.
+and wait in one call. Between reads it wakes on the pull request's own event stream (`gh event
+listen`, bounded by `--interval`), so a landed review is read at once rather than on the next tick;
+where gh cannot listen — an older gh, a non-`github.com` host, an account without the preview — it
+sleeps, and the digest's `transport:` line says which happened. `--transport poll` pins the sleeping
+behaviour. Never hand-roll a `sleep` loop, a `gh run watch` or a `gh pr checks` poll for this: the tool
+exists so the answer is an exit code rather than a digest someone has to read. It fails fast on a
+required check — reported on the wake that sees it, within one `--interval`, with the check named.
 
 Run it as a background job (`background: true`, or a `notifyOnExit` PTY on opencode v1) when the wait
 should outlive the turn: end that turn on `[WAITING_FOR_PTY]`, and the job's exit notification wakes
@@ -179,7 +182,7 @@ devbot tool gh-pr-watch <pr> --repo <owner>/<repo> --until green --timeout 900
 | `1`  | `gh` failed                                                          | report it, never read as a timeout    |
 
 `--until green` requests no review and reads none: it is the second leg of the loop, not a substitute
-for [Wait](#wait). A failed check returns `3` on the poll that sees it, so a red run does not wait out
+for [Wait](#wait). A failed check returns `3` on the wake that sees it, so a red run does not wait out
 the timeout. Its digest names the `merge state`, so a timeout says which leg was short.
 
 `6` is the checks and the branch's readiness, not the approval: a missing required approval, an
