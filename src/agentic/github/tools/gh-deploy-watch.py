@@ -559,7 +559,7 @@ def main(argv: list[str]) -> int:
                 else f"branch `{args.branch}`",
             )
         )
-        print(f"_{waits} poll(s)_")
+        print(f"_{waits} wait(s)_")
     return code
 
 
