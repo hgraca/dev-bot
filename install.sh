@@ -87,6 +87,15 @@ if [[ "${PRINT_URL}" == true ]]; then
   exit 0
 fi
 
+# ── Refuse an old shell before doing any work ───────────────────────────────
+# Runs on the shell it rejects: macOS ships 3.2.
+# Same gate as functions.sh, unsourceable here.
+if ((BASH_VERSINFO[0] < 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] < 2))); then
+  printf 'FATAL: %s requires bash >= 5.2 (this is %s).\n' "${0##*/}" "${BASH_VERSION}" >&2
+  printf 'Install it with `brew install bash` (macOS) or dev-tools host-requirements.\n' >&2
+  exit 1
+fi
+
 # ── Resolve the dev-bot root: in-clone vs standalone ────────────────────────
 # When piped via `curl … | bash` (no file), BASH_SOURCE is empty and the [0]
 # subscript is unbound under set -u — fall back to PWD.

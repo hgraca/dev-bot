@@ -205,3 +205,78 @@ MOCK
   run cat "${GIT_ARGS_FILE}"
   assert_output --regexp 'pull --ff-only origin dev8'
 }
+
+# ── The shell floor, enforced before the clone ───────────────────────────────
+# The root entry point runs under the host's own shell (macOS ships 3.2). It
+# must refuse a shell below the floor itself, before fetching anything: the
+# in-repo installer's refusal only arrives after a full clone.
+
+_require_docker() {
+  command -v docker >/dev/null 2>&1 ||
+    skip "docker is required for the old-shell check"
+  docker info >/dev/null 2>&1 ||
+    skip "no docker daemon for the old-shell check"
+}
+
+@test "install.sh refuses an old shell before it clones" {
+  _require_docker
+  local target="${BATS_TEST_TMPDIR}/install-target"
+
+  # Copied out of the checkout and run from a neutral directory, the like of
+  # `curl … | bash`: DEV_BOT_ROOT is empty, so this is the clone path. Without
+  # the check the repo would be fetched (here: with no network) and only
+  # bin/install.sh would refuse afterwards.
+  run docker run --rm --network none --user "$(id -u):$(id -g)" \
+    -e HOME=/work/home \
+    -v "${PROJECT_ROOT}:/repo:ro,z" \
+    -v "${BATS_TEST_TMPDIR}:/work:rw,z" \
+    "bash:3.2" bash -c '
+      cp /repo/install.sh /work/bootstrap
+      cd /work
+      bash /work/bootstrap --install-dir /work/install-target \
+        --org example --repo missing --host example.invalid
+    '
+
+  [ "${status}" -ne 0 ]
+  assert_output --partial "requires bash >= 5.2"
+  [ ! -e "${target}" ] || {
+    echo "the installer created ${target} before refusing the shell"
+    return 1
+  }
+}
+
+@test "install.sh on a supported shell still reaches the clone step" {
+  _require_docker
+
+  # The guard is a floor, not a blanket stop: a current shell gets past it and
+  # runs the clone. Git is stubbed — the image ships neither git nor curl — so
+  # the run is observable, completes, and the assertion is on the clone call.
+  mkdir -p "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_TMPDIR}/home"
+  cat > "${BATS_TEST_TMPDIR}/bin/git" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> /work/git-args
+if [ "$1" = "clone" ]; then
+  for dir in "$@"; do last="$dir"; done
+  mkdir -p "$last/bin"
+  printf '#!/bin/sh\nexit 0\n' >"$last/bin/install.sh"
+  : >"$last/bin/devbot"
+fi
+STUB
+  chmod +x "${BATS_TEST_TMPDIR}/bin/git"
+
+  run docker run --rm --network none --user "$(id -u):$(id -g)" \
+    -e HOME=/work/home \
+    -v "${PROJECT_ROOT}:/repo:ro,z" \
+    -v "${BATS_TEST_TMPDIR}:/work:rw,z" \
+    "bash:5.2" bash -c '
+      cp /repo/install.sh /work/bootstrap
+      cd /work
+      PATH=/work/bin:$PATH bash /work/bootstrap --install-dir /work/install-target \
+        --org example --repo missing --host example.invalid
+    '
+
+  refute_output --partial "requires bash >= 5.2"
+  assert_success
+  run cat "${BATS_TEST_TMPDIR}/git-args"
+  assert_output --regexp '^clone .*--branch .*example\.invalid/example/missing\.git'
+}
