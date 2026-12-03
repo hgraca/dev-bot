@@ -1388,3 +1388,211 @@ PY
   assert_success
   [ -d "${output}" ]
 }
+
+# ── branch-fallback-worktrees: checkout-state / start ────────────────────────
+
+# A fake `gh` on PATH. GH_STUB_PR_COUNT is what `gh pr list ... --jq length`
+# prints; GH_STUB_FAIL=1 makes it fail like an expired token or no network.
+# Every call is logged to $GH_STUB_LOG.
+fallback_setup() {
+  printf '{ "devbot_dir": ".agents", "workspace": { "workflow": "branch-fallback-worktrees" } }\n' \
+    > "$WORK/.devbot.project.jsonc"
+  git -C "$WORK" branch -q --set-upstream-to=origin/main main
+  mkdir -p "$SANDBOX/bin"
+  cat > "$SANDBOX/bin/gh" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GH_STUB_LOG"
+[[ "${GH_STUB_FAIL:-0}" == "1" ]] && { echo "gh: token expired" >&2; exit 1; }
+printf '%s\n' "${GH_STUB_PR_COUNT:-0}"
+SH
+  chmod +x "$SANDBOX/bin/gh"
+  export PATH="$SANDBOX/bin:$PATH"
+  export GH_STUB_LOG="$SANDBOX/gh.log"
+  : > "$GH_STUB_LOG"
+}
+
+# A pushed feature branch with an upstream, left checked out.
+pushed_feature() {
+  git -C "$WORK" checkout -q -b "$1"
+  printf '%s\n' "$1" >> "$WORK/file.txt"
+  git -C "$WORK" commit -qam "$1"
+  git -C "$WORK" push -q -u origin "$1"
+}
+
+# Someone else lands a commit on origin/main.
+remote_commit() {
+  git clone -q "$ORIGIN" "$SANDBOX/other"
+  git -C "$SANDBOX/other" -c user.email=o@o -c user.name=O -c commit.gpgsign=false \
+    commit -q --allow-empty -m "elsewhere"
+  git -C "$SANDBOX/other" push -q origin main
+}
+
+@test "checkout-state: free on a clean, pushed default branch without asking gh" {
+  fallback_setup
+  export GH_STUB_FAIL=1
+
+  worktree checkout-state
+
+  assert_success
+  assert_output "free"
+  assert_equal "$(cat "$GH_STUB_LOG")" ""
+}
+
+@test "checkout-state: uncommitted changes make it busy, on any branch" {
+  fallback_setup
+  printf 'wip\n' >> "$WORK/file.txt"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_line --index 0 "busy"
+  assert_output --partial "uncommitted changes"
+}
+
+@test "checkout-state: an untracked file makes it busy" {
+  fallback_setup
+  printf 'new\n' > "$WORK/new.txt"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "uncommitted changes"
+}
+
+@test "checkout-state: unpushed commits make it busy" {
+  fallback_setup
+  git -C "$WORK" commit -q --allow-empty -m "local only"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "unpushed commits"
+}
+
+@test "checkout-state: a feature branch with no upstream is busy" {
+  fallback_setup
+  git -C "$WORK" checkout -q -b feat/local
+  export GH_STUB_PR_COUNT=1
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "no upstream"
+}
+
+@test "checkout-state: a pushed feature branch without a pull request is busy" {
+  fallback_setup
+  pushed_feature feat/no-pr
+  export GH_STUB_PR_COUNT=0
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "no pull request"
+}
+
+@test "checkout-state: a pushed feature branch with a pull request in any state is free" {
+  fallback_setup
+  pushed_feature feat/has-pr
+  export GH_STUB_PR_COUNT=1
+
+  worktree checkout-state
+
+  assert_success
+  assert_output "free"
+  run grep -c -- "--head feat/has-pr --state all" "$GH_STUB_LOG"
+  assert_output "1"
+}
+
+@test "checkout-state: a failed pull request lookup counts as busy" {
+  fallback_setup
+  pushed_feature feat/gh-down
+  export GH_STUB_FAIL=1
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "could not check"
+}
+
+@test "start: on a free checkout, pulls the default branch and cuts the task branch from it" {
+  fallback_setup
+  remote_commit
+
+  worktree start feat/task
+
+  assert_success
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/task"
+  assert_equal "$(git -C "$WORK" rev-parse feat/task)" "$(git -C "$WORK" rev-parse origin/main)"
+  assert_equal "$(git -C "$WORK" rev-parse main)" "$(git -C "$WORK" rev-parse origin/main)"
+}
+
+@test "start: from a feature branch with a pull request, switches back to the default branch first" {
+  fallback_setup
+  pushed_feature feat/done
+  export GH_STUB_PR_COUNT=1
+
+  worktree start feat/next
+
+  assert_success
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/next"
+  assert_equal "$(git -C "$WORK" rev-parse feat/next)" "$(git -C "$WORK" rev-parse origin/main)"
+}
+
+@test "start: refuses a busy checkout and leaves it untouched" {
+  fallback_setup
+  printf 'wip\n' >> "$WORK/file.txt"
+
+  worktree start feat/task
+
+  assert_failure 3
+  assert_output --partial "uncommitted changes"
+  assert_equal "$(git -C "$WORK" branch --show-current)" "main"
+  run git -C "$WORK" rev-parse --verify --quiet refs/heads/feat/task
+  assert_failure
+}
+
+@test "start: a diverged local default branch stops without creating the task branch" {
+  fallback_setup
+  git -C "$WORK" commit -q --allow-empty -m "local only on main"
+  pushed_feature feat/elsewhere
+  export GH_STUB_PR_COUNT=1
+  remote_commit
+
+  worktree start feat/task
+
+  assert_failure
+  assert_output --partial "fast-forward"
+  run git -C "$WORK" rev-parse --verify --quiet refs/heads/feat/task
+  assert_failure
+}
+
+@test "start: refuses outside the branch-fallback-worktrees workflow" {
+  fallback_setup
+  printf '{ "devbot_dir": ".agents", "workspace": { "workflow": "worktrees" } }\n' > "$WORK/.devbot.project.jsonc"
+
+  worktree start feat/task
+
+  assert_failure
+  assert_output --partial "branch-fallback-worktrees"
+  assert_equal "$(git -C "$WORK" branch --show-current)" "main"
+}
+
+@test "enabled: reports true under the branch-fallback-worktrees workflow" {
+  fallback_setup
+
+  worktree enabled
+
+  assert_success
+  assert_output "true"
+}
+
+@test "create: is allowed under the branch-fallback-worktrees workflow" {
+  fallback_setup
+
+  worktree create feat/parallel --no-link
+
+  assert_success
+  assert [ -d "$WORKTREES/feat-parallel" ]
+  assert_equal "$(git -C "$WORKTREES/feat-parallel" branch --show-current)" "feat/parallel"
+}

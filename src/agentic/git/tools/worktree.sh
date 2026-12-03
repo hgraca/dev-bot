@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # ---
-# description: Isolate a task's commits in a linked git worktree under <devbot_dir>/worktrees, based on the remote default branch; used by the default `worktrees` workflow
+# description: Isolate a task's commits in a linked git worktree under <devbot_dir>/worktrees, based on the remote default branch; used by the default `worktrees` workflow, and by `branch-fallback-worktrees` when the main checkout is busy
 # ---
 # =============================================================================
 # src/agentic/git/tools/worktree.sh
 # Deterministic half of the worktree-per-task policy. An agent runs every
-# subcommand from the main checkout; the tool never switches the main
-# checkout's checked-out branch, and every worktree is cut from the *remote*
-# default branch, not from whatever the main checkout happens to be on.
+# subcommand from the main checkout, and every worktree is cut from the
+# *remote* default branch, not from whatever the main checkout is on. Only
+# `start` switches the main checkout's branch, and only when `checkout-state`
+# finds it free under the `branch-fallback-worktrees` workflow.
+#
+#   checkout-state   — print `free` and exit 0 only when the main checkout holds
+#                      no unfinished work; otherwise print `busy`, the branch
+#                      and one `reason:` line per finding, and exit 3.
+#   start  <branch>  — under `branch-fallback-worktrees`: refuse a busy main
+#                      checkout, else switch it to the default branch, pull it
+#                      with --ff-only and create <branch> there.
 #
 #   create <branch> [--base <ref>] [--link <dir>]... [--no-link]
 #                    — add a worktree under <devbot_dir>/worktrees/<slug>, on a
@@ -17,8 +25,8 @@
 #                      node_modules), symlink the runtime state whose writes
 #                      are shared (.kube, .certs) and copy the .env each
 #                      worktree derives, from the main checkout. Prints the
-#                      worktree path (stdout). Refused when the project
-#                      follows a workflow other than `worktrees`.
+#                      worktree path (stdout). Refused under the `trunk`
+#                      workflow.
 #   enabled          — print true/false and exit 0/1 for the resolved workflow;
 #                      exit 2 when the configured workflow is unknown.
 #   list             — list the worktrees under <devbot_dir>/worktrees.
@@ -52,6 +60,9 @@ SCRIPT_DIR="$(cd -P "$(dirname "${SCRIPT_SOURCE}")" && pwd)"
 source "${SCRIPT_DIR}/../functions.sh"
 
 DEFAULT_REMOTE="origin"
+KNOWN_WORKFLOWS="worktrees, branch-fallback-worktrees, trunk"
+# 0 is reserved for a main checkout verified free, so a crash reads as busy.
+BUSY_STATUS=3
 
 # Set while `create` holds the repository's exclude lock; the EXIT trap releases it.
 _LOCK_FILE=""
@@ -532,9 +543,9 @@ cmd_create() {
   local workflow
   workflow="$(_workflow "${root}")"
   case "${workflow}" in
-    worktrees) ;;
+    worktrees | branch-fallback-worktrees) ;;
     trunk) _fatal "create: this project follows the trunk workflow — commit on the default branch instead" ;;
-    *) _fatal "create: unknown workflow '${workflow}' — known workflows: worktrees, trunk" ;;
+    *) _fatal "create: unknown workflow '${workflow}' — known workflows: ${KNOWN_WORKFLOWS}" ;;
   esac
   devbot_dir="$(_devbot_dir_for "${root}")"
   default="$(_remote_default "${root}")"
@@ -619,6 +630,141 @@ _prime_codebase_index() {
   return 0
 }
 
+# ── checkout-state / start ───────────────────────────────────────────────────
+
+# Unfinished work in the main checkout at <root>, one reason per line; nothing
+# when it is free. A check that cannot run is a reason too.
+_busy_reasons() {
+  local root="$1" default="$2" branch upstream ahead count
+  if [[ -n "$(git -C "${root}" status --porcelain 2>/dev/null)" ]]; then
+    echo "uncommitted changes"
+  fi
+  branch="$(git -C "${root}" branch --show-current 2>/dev/null || true)"
+  if [[ -z "${branch}" ]]; then
+    echo "detached HEAD"
+    return 0
+  fi
+  upstream="$(git -C "${root}" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+  if [[ -z "${upstream}" && "${branch}" == "${default}" ]] \
+    && git -C "${root}" rev-parse --verify --quiet "refs/remotes/${DEFAULT_REMOTE}/${default}" >/dev/null; then
+    upstream="${DEFAULT_REMOTE}/${default}"
+  fi
+  if [[ -z "${upstream}" ]]; then
+    echo "no upstream for ${branch}"
+  else
+    ahead="$(git -C "${root}" rev-list --count "${upstream}..HEAD" 2>/dev/null || echo "?")"
+    if [[ "${ahead}" == "?" ]]; then
+      echo "could not check for unpushed commits on ${branch}"
+    elif [[ "${ahead}" != "0" ]]; then
+      echo "unpushed commits on ${branch} (${ahead})"
+    fi
+  fi
+  [[ "${branch}" != "${default}" ]] || return 0
+  count="$(cd "${root}" && gh pr list --head "${branch}" --state all --json number --jq length 2>/dev/null)" || count=""
+  if [[ ! "${count}" =~ ^[0-9]+$ ]]; then
+    echo "could not check for a pull request on ${branch} (gh failed)"
+  elif [[ "${count}" == "0" ]]; then
+    echo "no pull request for ${branch}"
+  fi
+}
+
+# Print the state of the main checkout at <root>; return 0 when free.
+_checkout_state() {
+  local root="$1" default="$2" reasons="" reason
+  if ! git -C "${root}" fetch --quiet "${DEFAULT_REMOTE}" 2>/dev/null; then
+    reasons="could not fetch ${DEFAULT_REMOTE}"$'\n'
+  fi
+  reasons="${reasons}$(_busy_reasons "${root}" "${default}")"
+  if [[ -z "${reasons//[$'\n']/}" ]]; then
+    printf 'free\n'
+    return 0
+  fi
+  printf 'busy\n'
+  printf 'branch: %s\n' "$(git -C "${root}" branch --show-current 2>/dev/null || true)"
+  while IFS= read -r reason; do
+    [[ -n "${reason}" ]] && printf 'reason: %s\n' "${reason}"
+  done <<<"${reasons}"
+  return "${BUSY_STATUS}"
+}
+
+# The main checkout for --project <dir> (default: cwd), refusing a polyrepo root.
+_checkout_root() {
+  local sub="$1" project="$2" root
+  root="$(_git_root "${project}")"
+  [[ -n "${root}" ]] || _fatal "${sub}: not inside a git repository"
+  if [[ "$(_devbot_get_workspace_config "type" "${root}")" == "polyrepo" ]]; then
+    _fatal "${sub}: ${root} is a polyrepo project, not a codebase — pass --project <owning-project>"
+  fi
+  printf '%s\n' "${root}"
+}
+
+cmd_checkout_state() {
+  local project=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --project)
+        [[ -n "${2:-}" && -d "${2}" ]] || _fatal "checkout-state: --project requires a directory"
+        project="$2"
+        shift 2
+        ;;
+      -h | --help)
+        _usage
+        return 0
+        ;;
+      *) _fatal "checkout-state: unknown argument '$1'" ;;
+    esac
+  done
+  local root
+  root="$(_checkout_root checkout-state "${project}")"
+  _checkout_state "${root}" "$(_remote_default "${root}")"
+}
+
+cmd_start() {
+  local branch="" project=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --project)
+        [[ -n "${2:-}" && -d "${2}" ]] || _fatal "start: --project requires a directory"
+        project="$2"
+        shift 2
+        ;;
+      -h | --help)
+        _usage
+        return 0
+        ;;
+      -*) _fatal "start: unknown argument '$1'" ;;
+      *)
+        [[ -z "${branch}" ]] || _fatal "start: one <branch> only"
+        branch="$1"
+        shift
+        ;;
+    esac
+  done
+  [[ -n "${branch}" ]] || _fatal "start: missing <branch>"
+
+  local root workflow default state rc=0
+  root="$(_checkout_root start "${project}")"
+  workflow="$(_workflow "${root}")"
+  [[ "${workflow}" == "branch-fallback-worktrees" ]] \
+    || _fatal "start: only the branch-fallback-worktrees workflow starts a task in the main checkout — this project follows '${workflow}'"
+  git check-ref-format --branch "${branch}" >/dev/null 2>&1 || _fatal "start: '${branch}' is not a valid branch name"
+  if git -C "${root}" rev-parse --verify --quiet "refs/heads/${branch}" >/dev/null; then
+    _fatal "start: branch '${branch}' already exists — continue it instead of starting it again"
+  fi
+  default="$(_remote_default "${root}")"
+
+  state="$(_checkout_state "${root}" "${default}")" || rc=$?
+  if [[ "${rc}" -ne 0 ]]; then
+    printf '%s\n' "${state}"
+    return "${rc}"
+  fi
+  git -C "${root}" switch --quiet "${default}" || _fatal "start: could not switch to ${default}"
+  git -C "${root}" pull --quiet --ff-only "${DEFAULT_REMOTE}" "${default}" \
+    || _fatal "start: ${default} cannot fast-forward to ${DEFAULT_REMOTE}/${default} — it has diverged; stop and ask the user"
+  git -C "${root}" switch --quiet -c "${branch}" || _fatal "start: could not create ${branch}"
+  printf '%s\n' "${root}"
+}
+
 # ── enabled ──────────────────────────────────────────────────────────────────
 
 # Source of truth for the opt-out: prints `true`/`false`, exits 0 when enabled
@@ -651,7 +797,7 @@ cmd_enabled() {
   local workflow
   workflow="$(_workflow "${root}")"
   case "${workflow}" in
-    worktrees)
+    worktrees | branch-fallback-worktrees)
       printf 'true\n'
       return 0
       ;;
@@ -661,7 +807,7 @@ cmd_enabled() {
       ;;
     *)
       # A distinct status: callers must stop and ask, not fall back to trunk.
-      printf 'ERROR: unknown workflow %s — known workflows: worktrees, trunk\n' "'${workflow}'" >&2
+      printf 'ERROR: unknown workflow %s — known workflows: %s\n' "'${workflow}'" "${KNOWN_WORKFLOWS}" >&2
       return 2
       ;;
   esac
@@ -1018,6 +1164,16 @@ _usage() {
 Usage: worktree.sh <subcommand> [options]
 
 Subcommands:
+  checkout-state [--project <dir>]
+                    print `free` (exit 0) when the main checkout holds no
+                    unfinished work, else `busy`, `branch: <name>` and one
+                    `reason:` line each (exit 3). Busy means uncommitted or
+                    untracked files, unpushed commits or no upstream, a feature
+                    branch with no pull request, or a check that could not run
+  start  <branch> [--project <dir>]
+                    branch-fallback-worktrees only: refuse a busy main checkout,
+                    else switch it to the default branch, pull --ff-only and
+                    create <branch>. Prints the main checkout's path
   create <branch> [--base <ref>] [--project <dir>] [--link <dir>]... [--no-link]
                     create a worktree under <devbot_dir>/worktrees/<slug> on a
                     new branch based on --base <ref> (default origin/<default>);
@@ -1028,7 +1184,7 @@ Subcommands:
                     it along with the dependency dirs.
                     --project names the owning project (default: cwd) — required
                     in a polyrepo session, whose root has no commits.
-                    Prints the path (refused outside the worktrees workflow)
+                    Prints the path (refused under the trunk workflow)
   enabled [--project <dir>]
                     print true/false and exit 0/1 for the resolved workflow;
                     exit 2 when the configured workflow is unknown
@@ -1071,6 +1227,8 @@ main() {
   local sub="${1:-}"
   shift || true
   case "${sub}" in
+    checkout-state) cmd_checkout_state "$@" ;;
+    start) cmd_start "$@" ;;
     create) cmd_create "$@" ;;
     enabled) cmd_enabled "$@" ;;
     list) cmd_list "$@" ;;
