@@ -63,8 +63,8 @@ _require_docker() {
   done
 
   run docker run --rm --network none \
-    -v "${PROJECT_ROOT}:/repo:ro" \
-    -v "${BATS_TEST_TMPDIR}:/list:ro" \
+    -v "${PROJECT_ROOT}:/repo:ro,z" \
+    -v "${BATS_TEST_TMPDIR}:/list:ro,z" \
     "${FLOOR_IMAGE}" bash -c '
       fail=0
       while IFS= read -r f; do
@@ -81,7 +81,7 @@ _require_docker() {
 
   local version
   for version in ${BELOW_FLOOR_IMAGES}; do
-    run docker run --rm --network none -v "${PROJECT_ROOT}:/repo:ro" \
+    run docker run --rm --network none -v "${PROJECT_ROOT}:/repo:ro,z" \
       "bash:${version}" bash -c '
         out="$(source /repo/src/_shared/functions.sh 2>&1)" && exit 0
         printf "%s\n" "${out}"
@@ -103,7 +103,7 @@ _require_docker() {
 @test "the floor itself still loads (bash 5.2)" {
   _require_docker "${FLOOR}"
 
-  run docker run --rm --network none -v "${PROJECT_ROOT}:/repo:ro" \
+  run docker run --rm --network none -v "${PROJECT_ROOT}:/repo:ro,z" \
     "${FLOOR_IMAGE}" bash -c '
       source /repo/src/_shared/functions.sh && printf "loaded\n"
     '
@@ -117,7 +117,7 @@ _require_docker() {
 
   # release.sh sources the library for the gate alone; a tool that forgets the
   # source would run here instead of refusing.
-  run docker run --rm --network none -v "${PROJECT_ROOT}:/repo:ro" \
+  run docker run --rm --network none -v "${PROJECT_ROOT}:/repo:ro,z" \
     "bash:3.2" bash -c '
       fail=0
       for s in bin/devbot src/agentic/git/tools/release.sh; do
@@ -178,7 +178,7 @@ _require_docker() {
   # grep -L prints the files WITHOUT a match and exits 0 when any is missing,
   # so an empty output means every surface carries the floor.
   run grep -L '5\.2' \
-    src/_shared/functions.sh Makefile README.md \
+    src/_shared/functions.sh Makefile README.md install.sh \
     src/agentic/git/tools/worktree.sh src/agentic/git/tools/release.sh \
     src/agentic/git/tools/git.sh src/agentic/git/tools/tag.sh
 
