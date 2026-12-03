@@ -1578,13 +1578,15 @@ remote_commit() {
   assert_equal "$(git -C "$WORK" branch --show-current)" "main"
 }
 
-@test "enabled: reports true under the branch-fallback-worktrees workflow" {
+@test "enabled: reports fallback under the branch-fallback-worktrees workflow" {
   fallback_setup
 
   worktree enabled
 
+  # Exit 0 (worktrees allowed), but not `true`: a caller reading the output
+  # must start in the main checkout and create a worktree only when busy.
   assert_success
-  assert_output "true"
+  assert_output "fallback"
 }
 
 @test "create: is allowed under the branch-fallback-worktrees workflow" {

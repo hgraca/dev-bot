@@ -27,7 +27,8 @@
 #                      worktree derives, from the main checkout. Prints the
 #                      worktree path (stdout). Refused under the `trunk`
 #                      workflow.
-#   enabled          — print true/false and exit 0/1 for the resolved workflow;
+#   enabled          — print true/false and exit 0/1 for the resolved workflow
+#                      (`fallback`, exit 0, under branch-fallback-worktrees);
 #                      exit 2 when the configured workflow is unknown.
 #   list             — list the worktrees under <devbot_dir>/worktrees.
 #   path   <branch>  — print the absolute path git registered for <branch>, read
@@ -768,7 +769,9 @@ cmd_start() {
 # ── enabled ──────────────────────────────────────────────────────────────────
 
 # Source of truth for the opt-out: prints `true`/`false`, exits 0 when enabled
-# (the default) and 1 when the project disabled worktrees.
+# (the default) and 1 when the project disabled worktrees. Under
+# branch-fallback-worktrees it prints `fallback` and exits 0: a worktree is
+# allowed, but only when `checkout-state` finds the main checkout busy.
 cmd_enabled() {
   local project=""
   while [[ $# -gt 0 ]]; do
@@ -797,8 +800,12 @@ cmd_enabled() {
   local workflow
   workflow="$(_workflow "${root}")"
   case "${workflow}" in
-    worktrees | branch-fallback-worktrees)
+    worktrees)
       printf 'true\n'
+      return 0
+      ;;
+    branch-fallback-worktrees)
+      printf 'fallback\n'
       return 0
       ;;
     trunk)
@@ -1186,7 +1193,8 @@ Subcommands:
                     in a polyrepo session, whose root has no commits.
                     Prints the path (refused under the trunk workflow)
   enabled [--project <dir>]
-                    print true/false and exit 0/1 for the resolved workflow;
+                    print true/false and exit 0/1 for the resolved workflow
+                    (fallback and exit 0 under branch-fallback-worktrees);
                     exit 2 when the configured workflow is unknown
   list   [--project <dir>]
                     list the worktrees under <devbot_dir>/worktrees
