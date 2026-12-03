@@ -80,6 +80,23 @@ request; nothing is merged.
    `workspace.allow_force_push` to `true`, otherwise hand the user the exact command. You never merge
    it.
 
+### Branch-fallback-worktrees workflow
+
+The Worktrees workflow, except that a single active task works in the main checkout. Every task still
+gets its own branch and pull request; a linked worktree is created only when the main checkout is
+busy and the user agrees. Only step 3 differs:
+
+3. **Start the task branch** — when the assessment found the task already on its branch, in the
+   main checkout or in a linked worktree, continue there. Otherwise run `worktree.sh start <branch>`
+   per `devbot:git-worktrees` before the first edit. The tool decides, not you, whether the main
+   checkout is busy: uncommitted or untracked files, unpushed commits or no upstream, a feature
+   branch without a pull request, or a check that could not run. Free — it pulls the default
+   branch with `--ff-only` and creates the branch in the main checkout. Busy — ask _"The main
+   checkout has unfinished work on `<branch>`. Should I open a new worktree for this task?"_; yes
+   creates one (`worktree.sh create <branch>`), no stops. A task spanning several repositories
+   checks every one first and asks if any is busy. Before every edit and commit, confirm `HEAD` is
+   still the task's branch; if not, stop and ask.
+
 ### Trunk workflow
 
 Work directly on the default branch, review locally, and stop for the user's gate before pushing.
@@ -255,7 +272,7 @@ Commit style:
 - **Atomic commits** — one logical change per commit; each commit builds and reviews on its own (see `devbot:git-atomic-commits`).
 - **Partial staging** — when a file holds unrelated changes, stage hunks selectively with `git add -p` rather than the whole file (see `devbot:git-advanced-operations`).
 - **Fixup commits** — when a commit needs a correction and it is unique to the current feature branch, record the fix with `git commit --fixup` against the earlier commit rather than creating a new standalone commit. This is the required form on a feature branch; the fixups are squashed into their targets before the branch is merged (projects commonly enforce this with a no-fixup CI guard) and must never be recorded on the default branch itself (see `devbot:git-fixup-commits`).
-- **Worktree first, no silent exceptions** — commit from a linked worktree. If you believe a worktree commit will not take effect (harness-consumed tooling), ask the user instead of silently working in the main checkout; a user-approved main-checkout commit is staged and committed by pathspec (see `devbot:git-worktrees` and `devbot:git-commits`).
+- **Worktree first, no silent exceptions** — commit from a linked worktree (under `branch-fallback-worktrees`, from the task's branch wherever `worktree.sh start` or the user put it). If you believe a worktree commit will not take effect (harness-consumed tooling), ask the user instead of silently working in the main checkout; a user-approved main-checkout commit is staged and committed by pathspec (see `devbot:git-worktrees` and `devbot:git-commits`).
 
 ## Cross-Cutting Rules
 

@@ -124,6 +124,27 @@ setup() {
   done
 }
 
+@test "branch-fallback-worktrees sits between worktrees and trunk and differs only in step 3" {
+  local worktrees fallback trunk
+  worktrees="$(grep -n '^### Worktrees workflow' "$SKILL" | cut -d: -f1)"
+  fallback="$(grep -n '^### Branch-fallback-worktrees workflow' "$SKILL" | cut -d: -f1)"
+  trunk="$(grep -n '^### Trunk workflow' "$SKILL" | cut -d: -f1)"
+  [ -n "$fallback" ]
+  [ "$worktrees" -lt "$fallback" ]
+  [ "$fallback" -lt "$trunk" ]
+
+  local needle
+  for needle in \
+    'Only step 3 differs' \
+    'worktree.sh start <branch>' \
+    'The tool decides, not you, whether the main checkout is busy' \
+    'Should I open a new worktree for this task?' \
+    'confirm `HEAD` is still the task'"'"'s branch'; do
+    run grep -qF -- "$needle" "$FLAT"
+    assert_success
+  done
+}
+
 @test "the review-loop mechanics stay in devbot:review-loop, not the always-loaded skill" {
   run grep -qF 'devbot:review-loop' "$FLAT"
   assert_success
