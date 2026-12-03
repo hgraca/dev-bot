@@ -830,7 +830,7 @@ YAML
 
   assert_success
   [ -d "${missing}" ] || fail "writable bind source was not created"
-  assert_equal "$(ls -ld "${missing}" | awk '{print $1}')" "drwx------"
+  assert_equal "$(stat -c '%a' "${missing}" 2>/dev/null || stat -f '%Lp' "${missing}")" "700"
 }
 
 @test "a writable source declaring create_host_path: false is never fabricated" {
@@ -857,7 +857,7 @@ YAML
   run _run_ensure_sources
 
   assert_success
-  assert_equal "$(ls -ld "${existing}" | awk '{print $1}')" "drwxr-xr-x"
+  assert_equal "$(stat -c '%a' "${existing}" 2>/dev/null || stat -f '%Lp' "${existing}")" "755"
   [ -f "${existing}/keep" ] || fail "existing content was disturbed"
 }
 
