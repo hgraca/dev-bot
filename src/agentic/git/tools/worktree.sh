@@ -64,10 +64,10 @@ source "${SCRIPT_DIR}/../functions.sh"
 
 DEFAULT_REMOTE="origin"
 KNOWN_WORKFLOWS="worktrees, branch-fallback-worktrees, trunk"
-# 0 only for a main checkout verified free: a crash (exit 1) never reads as free.
+# Exit 0 only for a verified-free checkout.
 BUSY_STATUS=3
 
-# Set while `create` holds the repository's exclude lock; the EXIT trap releases it.
+# Held by create or start; the EXIT trap frees it.
 _LOCK_FILE=""
 _LOCK_TOKEN=""
 
@@ -250,11 +250,12 @@ _exclude_file_for() {
 # One writer at a time on the repository's exclude file: every write rewrites
 # the whole file and the merge reads it first, so two `create` runs interleaved
 # would drop each other's entries. `mkdir` is the portable atomic lock; `create`
-# takes it once for its whole write phase and never writes unlocked. Waits while
-# the owner is alive, takes over one whose owner stamp is over a minute old, and
-# gives up after two minutes — before anything has been created.
+# takes it once for its whole write phase and never writes unlocked; `start`
+# takes its own lock the same way. Waits while the owner is alive, takes over
+# one whose owner is gone after a minute or whose stamp is over 15 minutes old,
+# and gives up after two minutes — before anything has been created.
 _create_lock_acquire() {
-  local file="$1" lock="$1.devbot-lock" tries=0 token stale
+  local file="$1" cmd="${2:-create}" lock="$1.devbot-lock" tries=0 token stale
   while :; do
     token="$$.$(date +%s)"
     # noclobber makes creation and stamping one atomic step, so there is no
@@ -272,24 +273,25 @@ _create_lock_acquire() {
     fi
     tries=$((tries + 1))
     [[ "${tries}" -lt 2400 ]] \
-      || _fatal "create: another run holds ${file}.devbot-lock — retry when it finishes"
+      || _fatal "${cmd}: another run holds ${file}.devbot-lock — retry when it finishes"
     sleep 0.05
   done
 }
 
-# Stale when the owner stamped itself longer ago than the takeover window. An
-# unreadable stamp is not trusted to be abandoned on the spot: a live owner
-# writes it microseconds after taking the lock, so it is only reclaimed after
-# the same window has passed with nothing written.
+# Stale: owner dead past a minute, or 15 min old.
+# An unstamped lock waits out the same minute.
 _create_lock_stale() {
-  local lock="$1" tries="${2:-0}" stamp now
+  local lock="$1" tries="${2:-0}" stamp owner age
   stamp="$(sed -n 's/^[^.]*\.\([0-9][0-9]*\)$/\1/p' "${lock}" 2>/dev/null | head -1)"
   if [[ -z "${stamp}" ]]; then
     [[ "${tries}" -ge 1200 ]]
     return
   fi
-  now="$(date +%s)"
-  [[ $((now - stamp)) -gt 60 ]]
+  age=$(($(date +%s) - stamp))
+  [[ "${age}" -gt 900 ]] && return 0
+  [[ "${age}" -gt 60 ]] || return 1
+  owner="$(sed -n 's/^\([0-9][0-9]*\)\..*$/\1/p' "${lock}" 2>/dev/null | head -1)"
+  ! { [[ -n "${owner}" ]] && kill -0 "${owner}" 2>/dev/null; }
 }
 
 # Removes the lock only while this process still owns it.
@@ -635,11 +637,12 @@ _prime_codebase_index() {
 
 # ── checkout-state / start ───────────────────────────────────────────────────
 
-# Unfinished work in the main checkout at <root>, one reason per line; nothing
-# when it is free. A check that cannot run is a reason too.
+# One busy reason per line; none when free.
 _busy_reasons() {
-  local root="$1" default="$2" branch upstream ahead count stranded
-  if [[ -n "$(git -C "${root}" status --porcelain 2>/dev/null)" ]]; then
+  local root="$1" default="$2" branch upstream ahead count stranded status
+  if ! status="$(git -C "${root}" status --porcelain --untracked-files=all 2>/dev/null)"; then
+    echo "could not read the checkout's status"
+  elif [[ -n "${status}" ]]; then
     echo "uncommitted changes"
   fi
   branch="$(git -C "${root}" branch --show-current 2>/dev/null || true)"
@@ -657,8 +660,10 @@ _busy_reasons() {
     fi
   fi
   if [[ "$(git -C "${root}" for-each-ref --format='%(upstream:track)' "refs/heads/${branch}")" == "[gone]" ]]; then
-    _merged_at_head "${root}" "${branch}" \
-      || echo "upstream gone for ${branch} and no merged pull request at its HEAD"
+    _merged_at_head "${root}" "${branch}" || case $? in
+      2) echo "could not check for a merged pull request on ${branch} (gh failed)" ;;
+      *) echo "upstream gone for ${branch} and no merged pull request at its HEAD" ;;
+    esac
     return 0
   fi
   upstream="$(git -C "${root}" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
@@ -685,20 +690,19 @@ _busy_reasons() {
   fi
 }
 
-# Succeed when a merged pull request for <branch> has HEAD as its head commit:
-# the branch landed and its remote ref was deleted, so nothing is left to push.
+# 0: a merged PR's head is HEAD; 1: none; 2: gh failed.
 _merged_at_head() {
   local root="$1" branch="$2" head oids
   head="$(git -C "${root}" rev-parse HEAD)"
   oids="$(cd "${root}" && gh pr list --head "${branch}" --state merged --json headRefOid --jq '.[].headRefOid' 2>/dev/null)" \
-    || return 1
+    || return 2
   grep -qxF "${head}" <<<"${oids}"
 }
 
-# Print the state of the main checkout at <root>; return 0 when free.
+# Print the state; return 0 only when free.
 _checkout_state() {
   local root="$1" default="$2" reasons="" reason branch
-  if ! git -C "${root}" fetch --quiet "${DEFAULT_REMOTE}" 2>/dev/null; then
+  if ! git -C "${root}" fetch --quiet --prune "${DEFAULT_REMOTE}" 2>/dev/null; then
     reasons="could not fetch ${DEFAULT_REMOTE}"$'\n'
   fi
   reasons="${reasons}$(_busy_reasons "${root}" "${default}")"
@@ -715,7 +719,7 @@ _checkout_state() {
   return "${BUSY_STATUS}"
 }
 
-# The main checkout for --project <dir> (default: cwd), refusing a polyrepo root.
+# Main checkout for --project; refuses a polyrepo.
 _checkout_root() {
   local sub="$1" project="$2" root
   root="$(_git_root "${project}")"
@@ -781,6 +785,12 @@ cmd_start() {
   fi
   default="$(_remote_default "${root}")"
 
+  # Serialise starts: a second one rechecks
+  # after the first has cut its branch.
+  _LOCK_FILE="$(git -C "${root}" rev-parse --absolute-git-dir)/devbot-start"
+  _LOCK_TOKEN="$(_create_lock_acquire "${_LOCK_FILE}" start)"
+  trap '_create_lock_release "${_LOCK_FILE}" "${_LOCK_TOKEN}"' EXIT
+
   state="$(_checkout_state "${root}" "${default}")" || rc=$?
   if [[ "${rc}" -ne 0 ]]; then
     printf '%s\n' "${state}"
@@ -790,7 +800,7 @@ cmd_start() {
   git -C "${root}" switch --quiet "${default}" || _fatal "start: could not switch to ${default}"
   if ! git -C "${root}" pull --quiet --ff-only "${DEFAULT_REMOTE}" "${default}"; then
     git -C "${root}" switch --quiet "${from}" 2>/dev/null || true
-    _fatal "start: ${default} cannot fast-forward to ${DEFAULT_REMOTE}/${default} — it has diverged; left the checkout on ${from}; stop and ask the user"
+    _fatal "start: could not fast-forward ${default} to ${DEFAULT_REMOTE}/${default} (diverged, or the pull failed); left the checkout on ${from}; stop and ask the user"
   fi
   git -C "${root}" switch --quiet --no-track -c "${branch}" "${DEFAULT_REMOTE}/${default}" \
     || _fatal "start: could not create ${branch}"
@@ -799,10 +809,8 @@ cmd_start() {
 
 # ── enabled ──────────────────────────────────────────────────────────────────
 
-# Source of truth for the opt-out: prints `true`/`false`, exits 0 when enabled
-# (the default) and 1 when the project disabled worktrees. Under
-# branch-fallback-worktrees it prints `fallback` and exits 0: a worktree is
-# allowed, but only when `checkout-state` finds the main checkout busy.
+# true/fallback (exit 0), false (1), unknown (2).
+# fallback: a worktree only when the checkout is busy.
 cmd_enabled() {
   local project=""
   while [[ $# -gt 0 ]]; do
@@ -1213,8 +1221,10 @@ Subcommands:
                     print `free` (exit 0) when the main checkout holds no
                     unfinished work, else `busy`, `branch: <name>` and one
                     `reason:` line each (exit 3). Busy means uncommitted or
-                    untracked files, unpushed commits or no upstream, a feature
-                    branch with no pull request, or a check that could not run
+                    untracked files, unpushed commits (here or on the local
+                    default branch), no upstream or a gone one without a merged
+                    pull request at HEAD, a feature branch with no pull request,
+                    a detached HEAD, or a check that could not run
   start  <branch> [--project <dir>]
                     branch-fallback-worktrees only: refuse a busy main checkout,
                     else switch it to the default branch, pull --ff-only and

@@ -93,7 +93,7 @@ bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" start <branch> "${project
 - **Any other exit** — the tool refused or crashed (the branch exists, the default branch cannot
   fast-forward). Report the message and ask; never redo it with plain git.
 
-`worktree.sh checkout-state` runs the same check and switches nothing (it does fetch `origin`): exit
+`worktree.sh checkout-state` runs the same check and switches nothing (it fetches `origin` with `--prune`): exit
 `0` is free, `3` busy, and any other exit is a failure to report, never a free checkout.
 
 **Stay on your branch.** Once your branch is pushed and has a pull request, another session may

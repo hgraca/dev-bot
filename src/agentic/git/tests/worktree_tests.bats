@@ -1391,10 +1391,8 @@ PY
 
 # ── branch-fallback-worktrees: checkout-state / start ────────────────────────
 
-# A fake `gh` on PATH. GH_STUB_PR_COUNT is what `gh pr list ... --jq length`
-# prints; GH_STUB_MERGED_OID is the head commit of a merged pull request;
-# GH_STUB_FAIL=1 makes it fail like an expired token or no network.
-# Every call is logged to $GH_STUB_LOG.
+# Fake gh: prints GH_STUB_PR_COUNT, or for --state
+# merged GH_STUB_MERGED_OID; GH_STUB_FAIL=1 fails.
 fallback_setup() {
   printf '{ "devbot_dir": ".agents", "workspace": { "workflow": "branch-fallback-worktrees" } }\n' \
     > "$WORK/.devbot.project.jsonc"
@@ -1461,6 +1459,102 @@ remote_commit() {
 
   assert_failure 3
   assert_output --partial "uncommitted changes"
+}
+
+@test "checkout-state: an untracked file is busy even when status hides untracked files" {
+  fallback_setup
+  git -C "$WORK" config status.showUntrackedFiles no
+  printf 'new\n' > "$WORK/hidden.txt"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "uncommitted changes"
+}
+
+@test "checkout-state: a deleted remote branch is pruned, so an unmerged one is busy" {
+  fallback_setup
+  pushed_feature feat/closed
+  git -C "$ORIGIN" branch -q -D feat/closed
+  export GH_STUB_PR_COUNT=1
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "upstream gone for feat/closed"
+}
+
+@test "start: releases its lock, and takes over a stale one" {
+  fallback_setup
+  local lock
+  lock="$(git -C "$WORK" rev-parse --absolute-git-dir)/devbot-start.devbot-lock"
+  printf '999999.1\n' > "$lock"
+
+  worktree start feat/task
+
+  assert_success
+  assert [ ! -e "$lock" ]
+}
+
+@test "start: waits on a live owner's lock even past a minute" {
+  fallback_setup
+  local lock owner began
+  lock="$(git -C "$WORK" rev-parse --absolute-git-dir)/devbot-start.devbot-lock"
+  sleep 30 &
+  owner=$!
+  printf '%s.%s\n' "$owner" "$(($(date +%s) - 61))" > "$lock"
+  ( sleep 2; rm -f "$lock" ) &
+  began="$(date +%s)"
+
+  worktree start feat/task
+
+  kill "$owner" 2>/dev/null || true
+  assert_success
+  [ $(($(date +%s) - began)) -ge 2 ]
+}
+
+@test "start: a busy refusal releases its lock" {
+  fallback_setup
+  printf 'wip\n' >> "$WORK/file.txt"
+
+  worktree start feat/task
+
+  assert_failure 3
+  assert [ ! -e "$(git -C "$WORK" rev-parse --absolute-git-dir)/devbot-start.devbot-lock" ]
+}
+
+@test "checkout-state: a status that cannot be read is busy" {
+  fallback_setup
+  printf 'junk' > "$(git -C "$WORK" rev-parse --absolute-git-dir)/index"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "could not read the checkout's status"
+}
+
+@test "checkout-state: a gh failure on a gone upstream says so" {
+  fallback_setup
+  pushed_feature feat/gone-gh
+  git -C "$ORIGIN" branch -q -D feat/gone-gh
+  export GH_STUB_FAIL=1
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "could not check for a merged pull request on feat/gone-gh"
+}
+
+@test "start: a second start finds the first one's new branch busy" {
+  fallback_setup
+  worktree start feat/first
+  assert_success
+
+  worktree start feat/second
+
+  assert_failure 3
+  assert_output --partial "no upstream for feat/first"
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/first"
 }
 
 @test "checkout-state: unpushed commits make it busy" {
@@ -1741,8 +1835,8 @@ remote_commit() {
 
   worktree enabled
 
-  # Exit 0 (worktrees allowed), but not `true`: a caller reading the output
-  # must start in the main checkout and create a worktree only when busy.
+  # Exit 0 but not `true`: start in the main
+  # checkout; a worktree only when busy.
   assert_success
   assert_output "fallback"
 }
