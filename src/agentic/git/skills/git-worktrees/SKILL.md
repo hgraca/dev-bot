@@ -51,7 +51,7 @@ project=()
 
 Every subcommand that needs a repository takes that array — `checkout-state`, `start`, `create`,
 `enabled`, `list`, `path`, `push` and `remove` — so a polyrepo session acts on a child while running from its own root.
-`create` and `enabled` refuse the polyrepo root itself; the rest would silently resolve the
+`create`, `enabled`, `checkout-state` and `start` refuse the polyrepo root itself; the rest would silently resolve the
 polyrepo's repository, so always carry `--project`. `<branch>` is the branch name, never the
 worktree directory name. Running the tool with the child's main checkout as the working directory
 works too, but `--project` does not depend on the shell's location.
@@ -79,17 +79,22 @@ bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" start <branch> "${project
 ```
 
 - **Exit `0`** — the main checkout was free. The tool switched it to the default branch, pulled it
-  with `--ff-only` and created `<branch>`. Work and commit in the main checkout; the pull request
-  and review loop are those of the Worktrees workflow.
-- **Exit `3`** — busy: uncommitted or untracked files, unpushed commits or no upstream, a feature
-  branch without a pull request, or a check that could not run. The output names the branch and
+  with `--ff-only` and created `<branch>` from `origin/<default>`. Work and commit in the main
+  checkout; the pull request and review loop are those of the Worktrees workflow. `worktree.sh push
+<branch>` publishes it from the main checkout; at finish there is no worktree to `remove`.
+- **Exit `3`** — busy: uncommitted or untracked files; unpushed commits on the current branch or on
+  the local default branch; a feature branch with no upstream, or whose upstream is gone without a
+  merged pull request at its `HEAD`; a feature branch without a pull request; a detached `HEAD`; a
+  failed fetch or any check that could not run. The default branch with no upstream counts as
+  tracking `origin/<default>`. The output names the branch and
   each reason. Ask: _"The main checkout has unfinished work on `<branch>`. Should I open a new
   worktree for this task?"_ Yes → `create` as below and work there. No → stop and wait. Never
   commit, stash, discard or switch away the work that made it busy.
-- **Any other exit** — the tool refused (the branch exists, the default branch cannot
+- **Any other exit** — the tool refused or crashed (the branch exists, the default branch cannot
   fast-forward). Report the message and ask; never redo it with plain git.
 
-`worktree.sh checkout-state` runs the same check without changing anything.
+`worktree.sh checkout-state` runs the same check and switches nothing (it does fetch `origin`): exit
+`0` is free, `3` busy, and any other exit is a failure to report, never a free checkout.
 
 **Stay on your branch.** Once your branch is pushed and has a pull request, another session may
 switch the main checkout. Before every edit and every commit, check that `git branch --show-current`
@@ -305,7 +310,8 @@ bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" push <branch> "${project[
 
 Then open the PR against `<default>` with `devbot:gh-create-pr`, and report its URL. `push` only
 pushes the worktree branch to `origin` and sets its upstream; it does not touch the main checkout, so
-the whole flow is independent of the local situation.
+the whole flow is independent of the local situation. Under `branch-fallback-worktrees`, with the task
+branch in the main checkout, `push` publishes it from there — and refuses the default branch.
 
 ### Squash fixups before merge
 

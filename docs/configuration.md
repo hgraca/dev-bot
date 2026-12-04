@@ -199,17 +199,23 @@ costs too much — disk, a compose stack and a hosts entry per worktree, and fil
 all of them.
 
 The `worktree` tool decides whether the main checkout is busy (`worktree.sh checkout-state`), not
-the agent. It is busy when any of these holds on its current branch:
+the agent. It is busy when any of these holds:
 
 1. there are uncommitted changes or untracked files;
-2. there are commits that are not pushed, or the branch has no upstream;
-3. it is a feature branch without a pull request in any state;
-4. the check itself fails — `git fetch` or `gh` cannot run (no network, an expired token).
+2. there are commits that are not pushed — on the current branch, or on the local default branch
+   while a feature branch is checked out;
+3. the current branch has no upstream (the default branch counts as tracking `origin/<default>`),
+   or its upstream is gone and no merged pull request has its `HEAD` — a merged branch whose remote
+   ref was deleted is free;
+4. it is a feature branch without a pull request in any state;
+5. `HEAD` is detached, or the check itself fails — `git fetch` or `gh` cannot run (no network, an
+   expired token).
 
 Busy — the agent asks: _"The main checkout has unfinished work on `<branch>`. Should I open a new
 worktree for this task?"_ Yes creates a worktree; no stops and waits. Free — `worktree.sh start
-<branch>` switches the main checkout to the default branch, pulls it with `--ff-only` (a diverged
-default branch stops and asks instead of merging) and creates the task branch there. A task that
+<branch>` switches the main checkout to the default branch, pulls it with `--ff-only` (when it cannot
+fast-forward it stops and asks instead of merging) and creates the task branch there from
+`origin/<default>`. `worktree.sh push <branch>` publishes it from the main checkout. A task that
 spans several repositories checks each one, and asks if any is busy. Because a pushed branch with a
 pull request counts as free, a session checks that `HEAD` is still its task branch before every edit
 and commit, and stops and asks when it is not. `worktree.sh enabled` prints `fallback` (exit `0`)

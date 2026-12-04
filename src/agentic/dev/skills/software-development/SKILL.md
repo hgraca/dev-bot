@@ -89,8 +89,9 @@ busy and the user agrees. Only step 3 differs:
 3. **Start the task branch** — when the assessment found the task already on its branch, in the
    main checkout or in a linked worktree, continue there. Otherwise run `worktree.sh start <branch>`
    per `devbot:git-worktrees` before the first edit. The tool decides, not you, whether the main
-   checkout is busy: uncommitted or untracked files, unpushed commits or no upstream, a feature
-   branch without a pull request, or a check that could not run. Free — it pulls the default
+   checkout is busy: uncommitted or untracked files, unpushed commits (on the branch or on the
+   local default branch), no upstream or a gone one with no merged pull request at `HEAD`, a
+   feature branch without a pull request, a detached `HEAD`, or a check that could not run. Free — it pulls the default
    branch with `--ff-only` and creates the branch in the main checkout. Busy — ask _"The main
    checkout has unfinished work on `<branch>`. Should I open a new worktree for this task?"_; yes
    creates one (`worktree.sh create <branch>`), no stops. A task spanning several repositories
