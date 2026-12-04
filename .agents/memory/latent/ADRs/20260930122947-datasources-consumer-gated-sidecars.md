@@ -1,10 +1,17 @@
 ---
 date: 2026-09-30
 keywords: ["datasources", "sidecar", "opensearch", "s3", "session", "lifecycle"]
-see: ["ADRs/20260926120100-datasources-sidecar-source-class.md", "ADRs/20260914222815-share-machine-wide-mcp-servers-via-compose-gate-per-project.md"]
+see:
+  [
+    "ADRs/20260926120100-datasources-sidecar-source-class.md",
+    "ADRs/20260914222815-share-machine-wide-mcp-servers-via-compose-gate-per-project.md",
+  ]
+superseded_by: ["ADRs/20261204184500-datasources-sidecars-run-when-rendered.md"]
 ---
 
 ## `datasources` sidecars are gated by demand, not only by module enablement
+
+> **Superseded.** The run gate is gone: a sidecar runs whenever the render produces it. Sessions launched outside `bin/devbot` never register, so the demand set read empty and a boot stopped sidecars an open project was using. See ADR `20261204184500-datasources-sidecars-run-when-rendered.md`. What this ADR records about the render gate, the session-independent port allocation and the shared `uv` cache still stands.
 
 A sidecar was rendered from the **full** global catalogue and started **machine-wide** by `datasources/up-shared.sh`, whatever any project opted into. The only gate was module enablement (ADR `20260914222815`), but `datasources` is ONE module covering many datasources: disabling it to shed an unused sidecar would also drop the toolbox engines a project does use. Measured on the maintainer's machine: `opensearch-prod` and `s3-prod` were resident at ~360 MiB idle while the toolbox gateway itself was not even running, because the only project that opts into them is `observability` and no sidecar was tied to whether that project was open.
 
