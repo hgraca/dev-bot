@@ -329,6 +329,24 @@ When a change adds a retry, refresh or fallback driven by a failure response —
 - Require the property in words the code can be held to: excluded by construction, one refresh in flight, bounded replay.
 - WARNING; BLOCKER when the recovery can await its own in-flight operation, or is unbounded.
 
+### 36. A New Rule Reaches Every Site That Participates in It
+
+When the change introduces a rule — which values count, which cases may fail, which input is authoritative — the diff usually lands it at one site and leaves the siblings carrying the old, looser behaviour:
+
+- List every site that participates before calling the change complete: each branch that sets the same outcome flag, each caller of the helper, each entry point the rule must hold at. Grep for the flag or the helper; never read only the hunk.
+- Check each site's predicate against the shape the value actually arrives in. A membership test for one whole item against a space-joined list never matches two items, and matches by accident when the list holds exactly one — so require a test with two or more.
+- Reject a scope rule that one path honours and a sibling ignores: the command then reports the outcome of whichever path happened to run.
+- WARNING; BLOCKER when a remaining site silently keeps the behaviour the rule exists to remove.
+
+### 37. A Destructive Step Frees Before It Takes, and Trusts Only What It Verified
+
+When a change starts, stops, replaces or prunes something that holds shared capacity — a port, a lock, a mount, a slot:
+
+- Order it free-then-take. A process still holding the port a replacement is about to bind makes the replacement fail, and a failed start is usually not retried. Verify the stop precedes the start in every path, including an early return that skips the loop.
+- Ask what the authority is when generation failed. A render, build or migration that reports failure while leaving the previous artefact on disk is not a source of truth for destroying state, and must not be replayed as a fresh generation — the previous set is still the correct one.
+- Require both branches in tests: the fresh case prunes, and the failed case leaves the running set untouched — neither stopped nor recreated.
+- WARNING; BLOCKER when the failed-generation path can stop, restart or delete state the last good artefact still describes.
+
 ## Recurring issue types
 
 Check the changeset against these issue types distilled from past reviews. Report a finding when one applies, even if the code "works" in the happy path. Each type names the check and the expected property.
