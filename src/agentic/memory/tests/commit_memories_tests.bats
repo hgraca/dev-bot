@@ -326,8 +326,60 @@ setup() {
   printf '%s\n' "$cleanup" | grep -qF 'rm --cached --quiet'
   printf '%s\n' "$cleanup" | grep -qF 'Only now remove the temporary worktree'
 
-  # A path the capture did not write is never touched.
-  printf '%s\n' "$cleanup" | grep -qF 'path this capture did not write is never touched'
+  # A path neither the capture nor the residue sweep published is never touched.
+  printf '%s\n' "$cleanup" | grep -qF 'neither the capture nor the residue sweep published is never touched'
+  printf '%s\n' "$cleanup" | grep -qF 'A swept orphan is the exception'
 
   printf '%s\n' "$must" | grep -qF 'Remove only the new notes this capture published'
+}
+
+@test "the wrap-up drains the notes an earlier session left unpublished" {
+  local collect find
+  collect="$(subsection_flat "$SKILL" "1. Collect the capture's files and group them by repository and stream")"
+  find="$(subsection_flat "$SKILL" '3. Find the standing pull request for each group')"
+
+  # Step 1 hands collection on to the sweep; step 3 runs it after the base is fetched.
+  printf '%s\n' "$collect" | grep -qF 'The residue sweep in step 3 adds every note an earlier session left unpublished'
+  printf '%s\n' "$find" | grep -qF 'memory-residue --cwd "$root" --json'
+  printf '%s\n' "$find" | grep -qF 'With the base fetched above'
+
+  # The three buckets, and what each one means for the publish.
+  printf '%s\n' "$find" | grep -qF '**orphan** is a path every ref was read for and none holds'
+  printf '%s\n' "$find" | grep -qF '**pending** path is already on an open memories pull request'
+  printf '%s\n' "$find" | grep -qF '**landed** one is on the default branch'
+  printf '%s\n' "$find" | grep -qF 'never republish them'
+
+  # The degraded paths are named, so a gap is reported rather than hidden.
+  printf '%s\n' "$find" | grep -qF 'gh` listing that failed or came back full'
+  printf '%s\n' "$find" | grep -qF 'In a polyrepo session this is each owner'
+
+  # A path no ref could be read for is reported, never published.
+  printf '%s\n' "$find" | grep -qF '**unknown** path is the one case that is neither'
+  printf '%s\n' "$find" | grep -qF 'this run publishes none of it'
+
+  # The sweep runs for an owner with no captured file, and an entry's stream picks its group.
+  printf '%s\n' "$find" | grep -qF 'every owner repository the wrap-up touches, even one the capture wrote nothing for'
+  printf '%s\n' "$find" | grep -qF 'an entry tagged `global`'
+
+  # An orphan passes the same tracking gate as a captured note.
+  printf '%s\n' "$find" | grep -qF 'gates apply to it unchanged'
+  printf '%s\n' "$find" | grep -qF 'never force-added'
+}
+
+@test "a swept orphan is published with the capture, never a pending one" {
+  local must
+  must="$(section_flat "$SKILL" MUST)"
+
+  printf '%s\n' "$must" | grep -qF 'Drain the residue on every run'
+  printf '%s\n' "$must" | grep -qF 'a `memory-residue` orphan is published with the capture'
+  printf '%s\n' "$must" | grep -qF 'a `pending`, `landed` or `unknown` path is reported and never republished'
+}
+
+@test "a removal is staged in the worktree, not copied" {
+  local commit
+  commit="$(subsection_flat "$SKILL" '5. Commit the notes')"
+
+  printf '%s\n' "$commit" | grep -qF 'absent** from the checkout is a removal, not'
+  printf '%s\n' "$commit" | grep -qF 'git -C "$wt" rm -- <path>'
+  printf '%s\n' "$commit" | grep -qF 'skip it when the branch does not carry the path either'
 }

@@ -45,6 +45,8 @@ that owns it and the stream it belongs to:
 | `latent/global/<tech>/...` (a symlink into the global store) | global | the dev-bot repository    | `chore(global-memories): commit global memories and lessons learned` |
 | `$DEV_BOT_ROOT/storage/global-memories/<tech>/...`           | global | the dev-bot repository    | `chore(global-memories): commit global memories and lessons learned` |
 
+The residue sweep in step 3 adds every note an earlier session left unpublished.
+
 Group by **repository and stream**: one repository can carry both a vault pull request and a
 global-memories pull request — never mix the two in one branch or pull request.
 
@@ -75,7 +77,8 @@ A directory that is not a git repository is skipped with a **notice** line in th
   local: there is nothing to fix and nothing to ask.
 - **Global-store notes** are always published: the dev-bot repository tracks
   `storage/global-memories/` by design, whatever a project's `commit_memory` says.
-- Drop any group left with no file to publish.
+- Drop a group only once step 3's sweep has run: a group the capture wrote nothing for can still
+  receive an orphan, and one that is empty after both is dropped then.
 
 ### 3. Find the standing pull request for each group
 
@@ -113,6 +116,38 @@ is 30, and a standing pull request beyond it would read as "none".
   and skip that group. The finish flow does not wait for an answer.
 - **Neither `origin/<default>` nor `origin/<headRefName>` resolves after the explicit fetch** — report
   the group and skip it; never revive or guess a base.
+
+**Drain the residue.** A session that died before publishing leaves its notes dirty in the checkout,
+and this capture's file list does not include them — nothing else would ever carry them. Sweep **every
+owner repository the wrap-up touches, even one the capture wrote nothing for**: a session that only
+noticed an earlier session's dirty note would otherwise leave it stranded. With the base fetched above:
+
+```bash
+devbot tool memory-residue --cwd "$root" --json
+```
+
+The payload is `{"orphans": [{"path", "state", "stream"}], "pending": [{"path", "pr", "stream"}],
+"landed": [{"path", "state", "stream"}], "unknown": [{"path", "state", "stream"}], "degraded": [str]}`.
+An **orphan** is a path every ref was read for and none holds — neither the default branch nor an open
+memories pull request — so it is unpublished work, and this run carries it exactly like a captured note;
+a `renamed` one is carried as its new path, a `copied` one as the new path only, and a `deleted` one as
+the removal step 5 stages. A **pending** path is already on an open memories pull request, and a
+**landed** one is on the default branch: report those in the wrap-up and never republish them. An
+**unknown** path is the one case that is neither: a base ref that could not be fetched, a default branch
+that could not be read, a `gh` listing that failed or came back full, or a memories branch that could not
+be fetched leaves the question open, so the tool proves nothing and this run publishes none of it.
+Report an `unknown` set and the `degraded` reasons, and publish only the capture's own files — the next
+sweep, on a checkout whose refs resolve, will settle them.
+
+Two rules keep an orphan in its own place. **Its stream decides its group** — an entry tagged `global`
+joins the global-memories group, one tagged `vault` the owning project's vault group, never the other
+way round. **Step 2's gates apply to it unchanged** — a swept path whose owner has
+`commit_memory: false`, or that `git check-ignore` skips, stays local like a captured file and is
+reported, never force-added.
+
+In a polyrepo session this is each owner (`--cwd <owner>`): a note is published in the repository that
+owns it, never in the polyrepo root, and discovery reads one page of 200 open pull requests — a listing
+that comes back full is `unknown` rather than a reason to publish.
 
 Lookup and create are not atomic: two wrap-ups can both see "none". Step 6's `gh-pr-open --type` re-lists
 the group's title after creating one and reports a twin in its `twins` field; report both URLs and
@@ -159,7 +194,9 @@ path that is ignored is skipped. A **global-store** path that is ignored is a de
 tracked by design, so report it as an error and leave the file out — never drop it silently and never
 force-add it. Copy the accepted paths from their main-checkout location to the group's
 repository-relative path — a global note uses its `storage/global-memories/...` target resolved in
-step 1 — creating directories as needed. A copy is never blind: when the standing branch already
+step 1 — creating directories as needed. A path that is **absent** from the checkout is a removal, not
+a copy: `git -C "$wt" rm -- <path>`, and skip it when the branch does not carry the path either. A copy
+is never blind: when the standing branch already
 carries the path, compare before writing — identical content is a no-op, and different content is an
 earlier capture's published but unmerged edit, which is reported as a conflict for the human to
 resolve on the pull request and **never overwritten**. Step 7 leaves the checkout on `HEAD`, so a
@@ -283,9 +320,10 @@ left alone: its edit is the capture's own, and it stops appearing in `git status
 pull request merges. Reverting it to `HEAD` here would instead discard any edit another session made to
 the same note — before the capture or after it — and this checkout is shared, so that is a real loss
 rather than a theoretical one. Step 5's conflict rule is what keeps an earlier capture's published edit
-from being overwritten in the first place. A
-path this capture did not write is never touched, however dirty the checkout looks: another session's
-files are its own to publish, and a capture that deletes them destroys work it cannot see.
+from being overwritten in the first place. A path neither the capture nor the residue sweep published is never touched, however dirty the checkout
+looks: another session's files are its own to publish, and a capture that deletes them destroys work it
+cannot see. A swept orphan is the exception, and only because this run published it: its copy is
+cleared exactly like a captured note's.
 
 Report one line per group: the pull request URL, or why the group was skipped. Say when nothing was
 published: an unchanged vault is a valid outcome.
@@ -306,6 +344,8 @@ request: it is overdue for review, and another append only grows it.
 - Publish with `devbot-tools gh-pr-open --type proj-memories|global-memories` — the tool owns the push,
   the creation and the append; never compose the title or open the pull request by hand.
 - Commit only the capture's memory files, staged explicitly, on a branch — never the default branch.
+- **Drain the residue on every run** — a `memory-residue` orphan is published with the capture's files;
+  a `pending`, `landed` or `unknown` path is reported and never republished.
 - **Remove only the new notes this capture published** — a published path is deleted when `HEAD` does
   not carry it and the checkout copy is still the published content, once the remote holds the commits;
   a tracked note is left alone, and a path the capture did not write is never touched.
@@ -319,7 +359,8 @@ request: it is overdue for review, and another append only grows it.
 - Merge a pull request, force-push, push the default branch, or open a second standing pull request.
   The memory branch is only ever appended to, so the `git-force-push` tool has no place in this flow.
 - Commit through a symlink, or treat a global note as project-vault content.
-- Stage the whole vault, work folders, `thinking/`, or any file the capture did not write.
+- Stage the whole vault, work folders, `thinking/`, or any file neither the capture nor the residue
+  sweep named.
 - Write memory notes: the capture is the only writer, and this skill runs after it.
 - Ask a question during the finish flow when the state is ambiguous — report it and stop that
   repository.

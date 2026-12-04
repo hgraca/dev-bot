@@ -4,7 +4,7 @@ description: "The knowledge vault — recall, session capture, vault structure, 
 commands: ["audit-memory", "prune-memories", "remember-session"]
 skills: ["commit-memories", "create-todo", "memory-management", "prune-memories", "reconcile-work", "remember-session", "search-memory", "thinking"]
 hooks: ["reindex-memories"]
-tools: ["generate-mcp-guide", "reindex-memories", "reindex-passive-memories", "search-memories"]
+tools: ["generate-mcp-guide", "memory-residue", "reindex-memories", "reindex-passive-memories", "search-memories"]
 ---
 
 The knowledge vault: what agents learned in earlier sessions, kept where the next session can find it.
@@ -12,7 +12,7 @@ The knowledge vault: what agents learned in earlier sessions, kept where the nex
 ## What it does
 
 - **Recall** — `search-memory` looks up past decisions, learnings and gotchas before a problem is solved again.
-- **Capture** — `remember-session` promotes what a session learned into the vault and routes each entry by kind; `commit-memories` publishes the captured notes as a standing pull request in the project that owns them.
+- **Capture** — `remember-session` promotes what a session learned into the vault and routes each entry by kind; `commit-memories` publishes the captured notes as a standing pull request in the project that owns them, and drains the notes an earlier session left unpublished (`memory-residue` names them).
 - **Structure** — `memory-management` defines the vault layout and routing rules; `create-todo` captures an ad-hoc TODO as a work item under `work/todo/`; `prune-memories` (skill and command) keeps it from going stale; `reconcile-work` aligns the work-folder states (`todo` → `active` → `archive`), takes down landed worktrees and their local branches, and deletes the session's `thinking/` scratch files at wrap-up; `thinking` provides those scratch files for work in progress.
 - **Staying current** — a `file.edited` hook reindexes the vault as it changes, so a search never misses a note written moments ago.
 

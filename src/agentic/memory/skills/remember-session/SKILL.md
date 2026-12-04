@@ -92,10 +92,11 @@ Deletion is not yours: `devbot:reconcile-work` removes every `thinking/` file th
 
 Memory files are published through a pull request, never committed to the local default branch: load
 `devbot:commit-memories` and follow it once, after the capture has written its notes. It groups the
-files this capture created or modified by the repository that owns them — the owning project for vault
-notes, the dev-bot repository for the global store — applies the `commit_memory` and `git check-ignore`
-gates, commits them on a branch, pushes the branch, and opens or appends each group's standing pull
-request — `chore(agents): commit memories and lessons learned` for vault notes and
+files this capture created or modified — plus every orphan note an earlier session left unpublished,
+which the residue sweep in its first step finds — by the repository that owns them — the owning project
+for vault notes, the dev-bot repository for the global store — applies the `commit_memory` and
+`git check-ignore` gates, commits them on a branch, pushes the branch, and opens or appends each
+group's standing pull request — `chore(agents): commit memories and lessons learned` for vault notes and
 `chore(global-memories): commit global memories and lessons learned` for the global store. It is
 unattended in the finish flow: no permission prompt, no confirmation round. `devbot:commit-memories`
 carries every publishing rule; this step only hands it the files. The URLs it returns are the wrap-up
