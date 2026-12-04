@@ -792,7 +792,7 @@ _devbot_resolve_codebase_memory_root() {
 }
 
 # ── Resolve the Playwright gateway's mount root ──────────────────────────────
-# The compose file interpolates PLAYWRIGHT_ROOT as mandatory, and three entry
+# The compose file interpolates PLAYWRIGHT_ROOT as mandatory, and four entry
 # points hand it to docker: `main()` here, `--is-up` and `--stack-up`, and
 # `bin/down.sh`. Each resolves it through the shared helper, so none of them
 # can forget.
