@@ -11,9 +11,13 @@ Commit where the project's workflow puts the work. Resolve it with
 `bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" enabled` — never read the config keys
 yourself, because the resolver also honours a not-yet-migrated `worktrees` key:
 
-- **exit `0`** — the `worktrees` workflow: if you are not already inside a linked git worktree, isolate
+- **exit `0`, `true`** — the `worktrees` workflow: if you are not already inside a linked git worktree, isolate
   the work first by following `devbot:git-worktrees` (`tools/worktree.sh create <branch>`), then commit
   there.
+- **exit `0`, `fallback`** — the `branch-fallback-worktrees` workflow: commit on the task's branch,
+  in the main checkout or in the worktree the user chose. Not on a task branch yet: start it as
+  `devbot:git-worktrees` directs (`tools/worktree.sh start <branch>`). Never commit on the default
+  branch.
 - **exit `1`** — the `trunk` workflow: confirm the current checkout is on the default branch, then
   commit there; create no worktree and no branch. Not on the default branch: stop and ask — never
   record trunk work on a feature branch.

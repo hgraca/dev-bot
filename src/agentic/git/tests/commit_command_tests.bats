@@ -27,10 +27,21 @@ setup() {
 }
 
 @test "commit command isolates first under the worktrees workflow" {
-  run grep -qF '**exit `0`** — the `worktrees` workflow' "$FLAT"
+  run grep -qF '**exit `0`, `true`** — the `worktrees` workflow' "$FLAT"
   assert_success
 
   run grep -qF 'isolate the work first' "$FLAT"
+  assert_success
+}
+
+@test "commit command starts the task branch in the main checkout under branch-fallback-worktrees" {
+  run grep -qF '**exit `0`, `fallback`** — the `branch-fallback-worktrees` workflow' "$FLAT"
+  assert_success
+
+  run grep -qF 'tools/worktree.sh start <branch>' "$FLAT"
+  assert_success
+
+  run grep -qF 'Never commit on the default branch' "$FLAT"
   assert_success
 }
 
