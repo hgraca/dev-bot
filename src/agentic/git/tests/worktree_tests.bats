@@ -1033,11 +1033,11 @@ worktree() {
   assert_output --partial "git -C $WORK worktree prune"
 }
 
-@test "push: refuses the main checkout's own branch" {
+@test "push: refuses the default branch before looking for a worktree" {
   worktree push main
 
   assert_failure
-  assert_output --partial "no worktree is registered"
+  assert_output --partial "never push the default branch 'main'"
 }
 
 @test "push: fails when there is no worktree for the branch" {
@@ -1421,6 +1421,16 @@ pushed_feature() {
   git -C "$WORK" push -q -u origin "$1"
 }
 
+# A reviewer pushes a commit to origin/<branch>.
+peer_commit() {
+  [ -d "$SANDBOX/peer" ] || git clone -q "$ORIGIN" "$SANDBOX/peer"
+  git -C "$SANDBOX/peer" fetch -q origin
+  git -C "$SANDBOX/peer" checkout -q -B "$1" "origin/$1"
+  git -C "$SANDBOX/peer" -c user.email=p@p -c user.name=P -c commit.gpgsign=false \
+    commit -q --allow-empty -m "review fix on $1"
+  git -C "$SANDBOX/peer" push -q origin "$1"
+}
+
 # Someone else lands a commit on origin/main.
 remote_commit() {
   git clone -q "$ORIGIN" "$SANDBOX/other"
@@ -1511,6 +1521,22 @@ remote_commit() {
   kill "$owner" 2>/dev/null || true
   assert_success
   [ $(($(date +%s) - began)) -ge 2 ]
+}
+
+@test "start: takes over a dead owner's lock after a minute" {
+  fallback_setup
+  local lock dead began
+  lock="$(git -C "$WORK" rev-parse --absolute-git-dir)/devbot-start.devbot-lock"
+  sleep 0 &
+  dead=$!
+  wait "$dead"
+  printf '%s.%s\n' "$dead" "$(($(date +%s) - 61))" > "$lock"
+  began="$(date +%s)"
+
+  worktree start feat/task
+
+  assert_success
+  [ $(($(date +%s) - began)) -lt 30 ]
 }
 
 @test "start: a busy refusal releases its lock" {
@@ -1830,6 +1856,294 @@ remote_commit() {
   assert_output --partial "no worktree is registered"
 }
 
+@test "resume: on a free checkout, switches to the task branch and fast-forwards it" {
+  fallback_setup
+  pushed_feature feat/a
+  peer_commit feat/a
+  git -C "$WORK" checkout -q main
+  export GH_STUB_PR_COUNT=1
+
+  worktree resume feat/a
+
+  assert_success
+  assert_output "$(git -C "$WORK" rev-parse --show-toplevel)"
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/a"
+  assert_equal "$(git -C "$WORK" rev-parse HEAD)" "$(git -C "$WORK" rev-parse origin/feat/a)"
+}
+
+@test "resume: from another task's pushed branch with a pull request" {
+  fallback_setup
+  pushed_feature feat/a
+  git -C "$WORK" checkout -q main
+  pushed_feature feat/b
+  export GH_STUB_PR_COUNT=1
+
+  worktree resume feat/a
+
+  assert_success
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/a"
+}
+
+@test "resume: refuses a busy checkout and leaves it untouched" {
+  fallback_setup
+  pushed_feature feat/a
+  git -C "$WORK" checkout -q -b feat/b main
+  export GH_STUB_PR_COUNT=1
+
+  worktree resume feat/a
+
+  assert_failure 3
+  assert_output --partial "no upstream for feat/b"
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/b"
+  assert [ ! -e "$(git -C "$WORK" rev-parse --absolute-git-dir)/devbot-start.devbot-lock" ]
+}
+
+@test "resume: prints where the branch is already checked out" {
+  fallback_setup
+  pushed_feature feat/here
+
+  worktree resume feat/here
+
+  assert_success
+  assert_output "$(git -C "$WORK" rev-parse --show-toplevel)"
+}
+
+@test "resume: creates a tracking branch when only origin has it" {
+  fallback_setup
+  pushed_feature feat/remote-only
+  git -C "$WORK" checkout -q main
+  git -C "$WORK" branch -q -D feat/remote-only
+  export GH_STUB_PR_COUNT=1
+
+  worktree resume feat/remote-only
+
+  assert_success
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/remote-only"
+  assert_equal "$(git -C "$WORK" rev-parse --abbrev-ref 'feat/remote-only@{u}')" "origin/feat/remote-only"
+}
+
+@test "resume: refuses a missing branch, the default branch and other workflows" {
+  fallback_setup
+
+  worktree resume feat/nowhere
+  assert_failure 1
+  assert_output --partial "otherwise start it"
+
+  worktree resume main
+  assert_failure 1
+  assert_output --partial "default branch"
+
+  printf '{ "devbot_dir": ".agents", "workspace": { "workflow": "worktrees" } }\n' > "$WORK/.devbot.project.jsonc"
+  worktree resume feat/nowhere
+  assert_failure 1
+  assert_output --partial "branch-fallback-worktrees"
+}
+
+@test "resume: a busy checkout still fast-forwards the branch for create --existing" {
+  fallback_setup
+  pushed_feature feat/a
+  peer_commit feat/a
+  git -C "$WORK" checkout -q -b feat/b main
+  export GH_STUB_PR_COUNT=1
+
+  worktree resume feat/a
+
+  assert_failure 3
+  assert_equal "$(git -C "$WORK" rev-parse feat/a)" "$(git -C "$WORK" rev-parse origin/feat/a)"
+
+  worktree create feat/a --existing --no-link
+  assert_success
+  assert_equal "$(git -C "$WORKTREES/feat-a" rev-parse HEAD)" "$(git -C "$WORK" rev-parse origin/feat/a)"
+}
+
+@test "resume: never moves a branch a rebase holds in another worktree" {
+  fallback_setup
+  pushed_feature feat/a
+  git -C "$WORK" checkout -q main
+  worktree create feat/a --existing --no-link
+  assert_success
+  GIT_SEQUENCE_EDITOR=: git -C "$WORKTREES/feat-a" -c user.email=t@t -c user.name=T \
+    rebase -q -x false HEAD~1 >/dev/null 2>&1 || true
+  peer_commit feat/a
+  local before
+  before="$(git -C "$WORK" rev-parse refs/heads/feat/a)"
+  export GH_STUB_PR_COUNT=1
+
+  worktree resume feat/a
+
+  assert_failure 1
+  assert_output --partial "could not fast-forward"
+  assert_output --partial "checked out at"
+  assert_equal "$(git -C "$WORK" rev-parse refs/heads/feat/a)" "$before"
+}
+
+@test "resume: names a branch pushed without an upstream" {
+  fallback_setup
+  git -C "$WORK" checkout -q -b feat/no-u
+  git -C "$WORK" push -q origin feat/no-u
+  git -C "$WORK" checkout -q main
+
+  worktree resume feat/no-u
+
+  assert_failure 1
+  assert_output --partial "pushed without an upstream"
+  assert_output --partial "git branch -u origin/feat/no-u feat/no-u"
+}
+
+@test "resume: refuses a diverged branch, leaves the checkout and frees the lock" {
+  fallback_setup
+  pushed_feature feat/a
+  git -C "$WORK" commit -q --allow-empty -m "local only on feat/a"
+  peer_commit feat/a
+  git -C "$WORK" checkout -q main
+  export GH_STUB_PR_COUNT=1
+
+  worktree resume feat/a
+
+  assert_failure 1
+  assert_output --partial "diverged"
+  assert_equal "$(git -C "$WORK" branch --show-current)" "main"
+  assert [ ! -e "$(git -C "$WORK" rev-parse --absolute-git-dir)/devbot-start.devbot-lock" ]
+}
+
+@test "resume: refuses a branch whose upstream is gone or missing" {
+  fallback_setup
+  pushed_feature feat/merged
+  git -C "$WORK" checkout -q main
+  git -C "$ORIGIN" branch -q -D feat/merged
+  git -C "$WORK" branch -q feat/never-pushed
+
+  worktree resume feat/merged
+  assert_failure 1
+  assert_output --partial "upstream is gone"
+
+  worktree resume feat/never-pushed
+  assert_failure 1
+  assert_output --partial "no upstream"
+}
+
+@test "resume: prints a linked worktree that already has the branch" {
+  fallback_setup
+  worktree create feat/wt --no-link
+  assert_success
+
+  worktree resume feat/wt
+
+  assert_success
+  assert_output --partial "/feat-wt"
+}
+
+@test "resume: refuses a polyrepo root" {
+  fallback_setup
+  printf '{ "devbot_dir": ".agents", "workspace": { "type": "polyrepo", "workflow": "branch-fallback-worktrees" } }\n' \
+    > "$WORK/.devbot.project.jsonc"
+
+  worktree resume feat/a
+
+  assert_failure 1
+  assert_output --partial "polyrepo"
+}
+
+@test "create --existing: refuses the branch the main checkout has out" {
+  fallback_setup
+  git -C "$WORK" checkout -q -b feat/here
+
+  worktree create feat/here --existing --no-link
+
+  assert_failure 1
+  assert_output --partial "continue there"
+}
+
+@test "resume: refuses a git older than 2.35" {
+  fallback_setup
+  local real
+  real="$(command -v git)"
+  cat > "$SANDBOX/bin/git" <<SH
+#!/usr/bin/env bash
+[[ "\$1" == "--version" ]] && { echo "git version 2.30.1"; exit 0; }
+exec "$real" "\$@"
+SH
+  chmod +x "$SANDBOX/bin/git"
+
+  worktree resume feat/a
+
+  assert_failure 1
+  assert_output --partial "needs git >= 2.35"
+}
+
+@test "create --existing: opens a worktree on an existing task branch" {
+  fallback_setup
+  pushed_feature feat/a
+  git -C "$WORK" checkout -q -b feat/b main
+
+  worktree create feat/a --existing --no-link
+
+  assert_success
+  assert [ -d "$WORKTREES/feat-a" ]
+  assert_equal "$(git -C "$WORKTREES/feat-a" branch --show-current)" "feat/a"
+  assert_equal "$(git -C "$WORKTREES/feat-a" rev-parse HEAD)" "$(git -C "$WORK" rev-parse origin/feat/a)"
+}
+
+@test "create --existing: refuses a missing branch and --base" {
+  fallback_setup
+
+  worktree create feat/none --existing --no-link
+  assert_failure 1
+  assert_output --partial "run resume first"
+
+  git -C "$WORK" branch -q feat/x
+  worktree create feat/x --existing --base origin/main --no-link
+  assert_failure 1
+  assert_output --partial "drop --base"
+}
+
+@test "create --existing: refuses the default branch" {
+  fallback_setup
+  git -C "$WORK" checkout -q -b feat/b
+
+  worktree create main --existing --no-link
+
+  assert_failure 1
+  assert_output --partial "default branch"
+}
+
+@test "push: refuses the default branch from a linked worktree too" {
+  fallback_setup
+  git -C "$WORK" checkout -q -b feat/b
+  git -C "$WORK" worktree add -q "$SANDBOX/main-wt" main
+
+  worktree push main
+
+  assert_failure 1
+  assert_output --partial "never push the default branch"
+}
+
+@test "checkout-state: the default branch is judged against origin, not its own upstream" {
+  fallback_setup
+  git -C "$WORK" remote add upstream "$ORIGIN"
+  git -C "$WORK" commit -q --allow-empty -m "only on upstream"
+  git -C "$WORK" push -q upstream HEAD:refs/heads/side
+  git -C "$WORK" fetch -q upstream
+  git -C "$WORK" branch -q --set-upstream-to=upstream/side main
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "unpushed commits on main (1)"
+}
+
+@test "resume: reports a stale registration instead of a missing path" {
+  fallback_setup
+  worktree create feat/stale --no-link
+  assert_success
+  mv "$WORKTREES/feat-stale" "$SANDBOX/moved-away"
+
+  worktree resume feat/stale
+
+  assert_failure 1
+  assert_output --partial "registered but gone"
+}
+
 @test "enabled: reports fallback under the branch-fallback-worktrees workflow" {
   fallback_setup
 
@@ -1864,7 +2178,9 @@ remote_commit() {
     'still names your task branch; if it does not, stop and ask' \
     'Run `checkout-state` in every repository the task touches' \
     'publishes it from the main checkout' \
-    'any other exit is a failure to report, never a free checkout'; do
+    'any other exit is a failure to report, never a free checkout' \
+    'run `worktree.sh resume <branch> "${project[@]}"` instead of' \
+    'yes runs `worktree.sh create <branch> --existing "${project[@]}"`'; do
     run grep -qF -- "$phrase" "$flat"
     assert_success
   done
