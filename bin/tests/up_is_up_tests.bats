@@ -160,6 +160,16 @@ if [[ "$1" == "ps" ]]; then
   exit 0
 fi
 if [[ "$1" == "compose" ]]; then
+  # compose interpolates the mandatory root for every subcommand, so a caller
+  # that forgets the export gets no model at all — not just on `config`.
+  case " $* " in
+    *playwright/docker-compose.yml*)
+      if [[ -z "${PLAYWRIGHT_ROOT:-}" ]]; then
+        echo "required variable PLAYWRIGHT_ROOT is missing a value" >&2
+        exit 1
+      fi
+      ;;
+  esac
   case " $* " in
     *" config --services "*)
       [[ -n "${MOCK_CONFIG_RC:-}" ]] && exit "${MOCK_CONFIG_RC}"
@@ -710,10 +720,10 @@ _run_is_up_dispatch() {
   [ -z "${output}" ]
 }
 
-@test "is-up: a disabled playwright module neither blocks the stamp nor the probe" {
-  # Nothing interpolates the compose file when the module is off, so an unusable
-  # PLAYWRIGHT_ROOT is not part of the recorded state. It must still let a stamp
-  # through, or every start would look needed again (the round-2 symptom).
+@test "is-up: a playwright module every project disables neither blocks the stamp nor the probe" {
+  # Nothing interpolates the compose file when the whole stack excludes it, so an
+  # unusable PLAYWRIGHT_ROOT is not part of the recorded state. It must still let
+  # a stamp through, or every start would look needed again (the round-2 symptom).
   printf 'mdctx-mcp\n' > "${MOCK_DECLARED}"
   printf 'mdctx-mcp\n' > "${MOCK_RUNNING}"
   python3 -c "
@@ -752,7 +762,7 @@ with open(sys.argv[1], 'w') as fh:
   run bash -c '
     source "'"${SANDBOX}"'/bin/up.sh"
     PROJECT_DIR="'"${PROBE_PROJECT}"'"
-    _devbot_playwright_enabled
+    _devbot_playwright_selected
   '
 
   unset MOCK_SHARED_DISABLED
@@ -772,10 +782,66 @@ with open(sys.argv[1], 'w') as fh:
   run bash -c '
     source "'"${SANDBOX}"'/bin/up.sh"
     PROJECT_DIR="'"${PROBE_PROJECT}"'"
-    _devbot_playwright_enabled
+    _devbot_playwright_selected
   '
 
   assert_failure
+}
+
+@test "the gateway root follows the stack selection, not this project's modules" {
+  # The stack keeps another project's file, so the root is required here even
+  # though this project disables the module.
+  python3 -c "
+import json, sys
+path = sys.argv[1]
+cfg = {'modules': {'playwright': False}}
+with open(path, 'w') as fh:
+    json.dump(cfg, fh)
+" "${SANDBOX}/.devbot.global.jsonc"
+  export MOCK_SHARED_DISABLED='[]'   # another registered project enables it
+
+  run env -u PLAYWRIGHT_ROOT bash -c '
+    source "'"${SANDBOX}"'/bin/up.sh"
+    PROJECT_DIR="'"${PROBE_PROJECT}"'"
+    _devbot_resolve_playwright_root
+    printf "EXPORTED:%s\n" "${PLAYWRIGHT_ROOT:-}"
+    printf "STAMP:%s\n" "$(_devbot_stamp_playwright_root)"
+  '
+
+  assert_success
+  assert_output --partial 'EXPORTED:/home/probe'
+  # The stamp must record the same root the start exported, or it never matches.
+  assert_output --partial 'STAMP:/home/probe'
+}
+
+@test "is-up: the probe resolves the root a shared-selected stack needs" {
+  # Without the export the probe's `compose config` aborts on the mandatory
+  # variable, so a warm start reads as down and every launch re-runs the up.
+  printf 'mdctx-mcp\nplaywright-mcp\n' > "${MOCK_DECLARED}"
+  printf 'mdctx-mcp\nplaywright-mcp\n' > "${MOCK_RUNNING}"
+  mkdir -p "${SANDBOX}/src/agentic/playwright"
+  : > "${SANDBOX}/src/agentic/playwright/docker-compose.yml"
+  python3 -c "
+import json, sys
+path = sys.argv[1]
+cfg = {'modules': {'playwright': False}}
+with open(path, 'w') as fh:
+    json.dump(cfg, fh)
+" "${SANDBOX}/.devbot.global.jsonc"
+  export MOCK_SHARED_DISABLED='[]'   # another registered project enables it
+  _seed_stamp
+
+  run env -u PLAYWRIGHT_ROOT bash -c '
+    source "'"${SANDBOX}"'/bin/up.sh"
+    PROJECT_DIR="'"${PROBE_PROJECT}"'"
+    _up_is_up
+  '
+
+  assert_success
+  # The file must actually reach compose: with it unselected the mock's abort
+  # never fires and this test would pass without proving anything.
+  run cat "${DOCKER_ARGS_FILE}"
+  assert_output --partial "playwright/docker-compose.yml"
 }
 
 @test "is-up: the probe never persists configuration" {

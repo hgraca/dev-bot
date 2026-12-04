@@ -802,13 +802,13 @@ _devbot_resolve_codebase_memory_root() {
 # from interpolating it, and compose then fails before answering anything. Only
 # when no registered project enables it is there nothing to interpolate, and
 # the stamp records "-" so it cannot mismatch.
-_devbot_playwright_enabled() {
+_devbot_playwright_selected() {
   ! _devbot_get_shared_disabled_modules "${PROJECT_DIR}" 2>/dev/null \
     | tr -d '[]" ' | tr ',' '\n' | grep -Fxq playwright
 }
 
 _devbot_resolve_playwright_root() {
-  _devbot_playwright_enabled || return 0
+  _devbot_playwright_selected || return 0
   local explicit="${PLAYWRIGHT_ROOT:-}" baseline_clean=0
   _devbot_export_playwright_root || return 1
   # Persist an explicit root: the gateway is one shared container, so a value
@@ -828,15 +828,15 @@ _devbot_resolve_playwright_root() {
 # configuration. A probe that persisted a value would mutate the state it exists
 # to inspect (the global config, and the wiring sha that hashes it).
 _devbot_probe_playwright_root() {
-  _devbot_playwright_enabled || return 0
+  _devbot_playwright_selected || return 0
   _devbot_export_playwright_root
 }
 
-# The root the up stamp records. "-" for a disabled module: nothing interpolates
-# the file, so the knob is not part of the recorded state — but the line must
-# still exist, keeping the container names at index 4.
+# The root the up stamp records. "-" when the shared stack excludes the module:
+# nothing interpolates the file, so the knob is not part of the recorded state —
+# but the line must still exist, keeping the container names at index 4.
 _devbot_stamp_playwright_root() {
-  _devbot_playwright_enabled || {
+  _devbot_playwright_selected || {
     printf '%s\n' '-'
     return 0
   }
