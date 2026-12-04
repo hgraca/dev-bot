@@ -9,7 +9,7 @@ The `datasources` module renders `tools.yaml` from only the **usable** datasourc
 
 ## Reproducing it
 
-The **datasource** must be gone, not the gateway: every bare `devbot` start runs `bin/up.sh`, which resurrects the gateway container, so stopping `dev-bot-datasources-mcp` proves nothing. Either stop the database itself (the shared `shared-db-1` works), or point the datasource at a dead port by adding `"MYSQL_PORT"` to its `env` in `.devbot.global.jsonc` (gitignored runtime config — revert it afterwards). Note `datasources` never starts the database: the datasource is the developer's own service.
+The **datasource** must be gone, not the gateway: every bare `devbot` start runs `bin/up.sh`, which resurrects the gateway container (the module's `up-shared.sh` re-renders and starts it on a full boot), so stopping `dev-bot-datasources-mcp` proves nothing. Either stop the database itself (the shared `shared-db-1` works), or point the datasource at a dead port by adding `"MYSQL_PORT"` to its `env` in `.devbot.global.jsonc` (gitignored runtime config — revert it afterwards). Note `datasources` never starts the database: the datasource is the developer's own service.
 
 ## Misleading empty-state message
 
