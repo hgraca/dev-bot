@@ -139,7 +139,9 @@ setup() {
     'worktree.sh start <branch>' \
     'The tool decides, not you, whether the main checkout is busy' \
     'Should I open a new worktree for this task?' \
-    'confirm `HEAD` is still the task'"'"'s branch'; do
+    'confirm `HEAD` is still the task'"'"'s branch' \
+    'run `worktree.sh resume <branch>`' \
+    'or `create <branch> --existing` after a busy `resume`'; do
     run grep -qF -- "$needle" "$FLAT"
     assert_success
   done

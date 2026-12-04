@@ -49,9 +49,9 @@ In a normal project the variable stays empty and the commands run as written:
 project=()
 ```
 
-Every subcommand that needs a repository takes that array — `checkout-state`, `start`, `create`,
+Every subcommand that needs a repository takes that array — `checkout-state`, `start`, `resume`, `create`,
 `enabled`, `list`, `path`, `push` and `remove` — so a polyrepo session acts on a child while running from its own root.
-`create`, `enabled`, `checkout-state` and `start` refuse the polyrepo root itself; the rest would silently resolve the
+`create`, `enabled`, `checkout-state`, `start` and `resume` refuse the polyrepo root itself; the rest would silently resolve the
 polyrepo's repository, so always carry `--project`. `<branch>` is the branch name, never the
 worktree directory name. Running the tool with the child's main checkout as the working directory
 works too, but `--project` does not depend on the shell's location.
@@ -92,6 +92,17 @@ bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" start <branch> "${project
   commit, stash, discard or switch away the work that made it busy.
 - **Any other exit** — the tool refused or crashed (the branch exists, the default branch cannot
   fast-forward). Report the message and ask; never redo it with plain git.
+
+**Resume a task.** When the task's branch already exists — a pull request whose review continues after
+another task took the main checkout — run `worktree.sh resume <branch> "${project[@]}"` instead of
+`start`. It prints where the branch is already checked out (continue there); otherwise it runs the
+same check, and on a free checkout switches it to the branch (exit `0`). It first fast-forwards the
+branch to its upstream, and refuses (exit `1`) one whose upstream is gone (probably merged), never
+pushed, pushed without an upstream (the message gives the `git branch -u` fix) or diverged — and
+one a rebase or bisect holds in another worktree, which git names: finish or abort it there first.
+It needs git >= 2.35. Busy is exit `3` and the same question; yes runs
+`worktree.sh create <branch> --existing "${project[@]}"`,
+which opens a worktree on the existing branch.
 
 `worktree.sh checkout-state` runs the same check and switches nothing (it fetches `origin` with `--prune`): exit
 `0` is free, `3` busy, and any other exit is a failure to report, never a free checkout.

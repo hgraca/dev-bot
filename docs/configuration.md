@@ -215,7 +215,10 @@ Busy — the agent asks: _"The main checkout has unfinished work on `<branch>`. 
 worktree for this task?"_ Yes creates a worktree; no stops and waits. Free — `worktree.sh start
 <branch>` switches the main checkout to the default branch, pulls it with `--ff-only` (when it cannot
 fast-forward it stops and asks instead of merging) and creates the task branch there from
-`origin/<default>`. `worktree.sh push <branch>` publishes it from the main checkout. A task that
+`origin/<default>`. `worktree.sh push <branch>` publishes it from the main checkout. To pick up an
+existing task branch — review feedback after another task took the main checkout — `worktree.sh
+resume <branch>` runs the same check and switches to it, and `create <branch> --existing` opens a
+worktree on it when the checkout is busy. A task that
 spans several repositories checks each one, and asks if any is busy. Because a pushed branch with a
 pull request counts as free, a session checks that `HEAD` is still its task branch before every edit
 and commit, and stops and asks when it is not. `worktree.sh enabled` prints `fallback` (exit `0`)
