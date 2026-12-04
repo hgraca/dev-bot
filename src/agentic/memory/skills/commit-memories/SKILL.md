@@ -273,29 +273,76 @@ leaves the checkout's copy untouched, and the commit never reached the remote. `
 group's accepted paths, repository-relative — step 5's targets, so a global note is its
 `storage/global-memories/...` path, never the `latent/global/` symlink spelling:
 
+The clearing is the destructive act, so it runs under the install-level wrap-up lock and clears nothing
+without it — a lock it cannot take keeps every copy, still removes the worktree below, and reports the
+group as not cleaned. It re-checks both stores before touching a path, because the capture's own writes
+are editor operations no lock can cover:
+
 ```bash
-for path in "${published[@]}"; do            # the capture's own paths, repository-relative
-  if git -C "$root" cat-file -e "HEAD:$path" 2>/dev/null; then
-    echo "kept $path — a tracked note keeps its edit until the pull request merges"
-    continue
+# shellcheck source=/dev/null
+source "${DEV_BOT_ROOT}/src/_shared/functions.sh"
+restore_failed=0                             # per group: one group's failure is not another's
+if _devbot_lock_wait "${DEV_BOT_ROOT}/storage/run/vault-cleanup.lock" 30 \
+  "another wrap-up is clearing the vault — serialising"; then
+  for path in "${published[@]}"; do          # the capture's own paths, repository-relative
+    # both working copies: absent twice is a published deletion, not a mismatch
+    if [ -L "$root/$path" ]; then
+      echo "kept $path — the checkout holds a symlink, not the note"; continue
+    fi
+    if [ -e "$root/$path" ]; then
+      cmp -s "$root/$path" "$wt/$path" || { echo "kept $path — changed since it was published"; continue; }
+      # the executable bit is a change too: checkout would reset it silently
+      [ "$([ -x "$root/$path" ] && echo x || echo -)" = "$([ -x "$wt/$path" ] && echo x || echo -)" ] \
+        || { echo "kept $path — the executable bit changed since it was published"; continue; }
+    elif [ -e "$wt/$path" ] || [ -L "$wt/$path" ]; then
+      echo "kept $path — the checkout lost a note the publish still carries"; continue
+    fi
+    # only a staged change is compared: an unstaged index entry is just HEAD. The
+    # mode is part of the entry, so a staged chmod is not read as "same content".
+    if ! git -C "$root" diff --cached --quiet -- "$path" 2>/dev/null; then
+      staged=$(git -C "$root" ls-files -s -- "$path" 2>/dev/null | awk '{print $1, $2}')
+      published_entry=$(git -C "$wt" ls-files -s -- "$path" 2>/dev/null | awk '{print $1, $2}')
+      [ "$staged" = "$published_entry" ] || { echo "kept $path — a staged entry differs from the published one"; continue; }
+    fi
+    # end exactly where HEAD is: a tracked note returns to its committed copy, a new one goes
+    if git -C "$root" cat-file -e "HEAD:$path" 2>/dev/null; then
+      git -C "$root" checkout HEAD -- "$path" \
+        || { echo "WARN: could not restore $path"; restore_failed=1; }
+    else
+      # --ignore-unmatch: an untracked note has no index entry, and that is not a failure
+      git -C "$root" rm --cached --quiet --ignore-unmatch -- "$path" 2>/dev/null \
+        || { echo "WARN: could not unstage $path"; restore_failed=1; }
+      rm -f -- "$root/$path" || { echo "WARN: could not remove $path"; restore_failed=1; }
+    fi
+  done
+  if [ "${restore_failed:-0}" -ne 0 ]; then
+    echo "WARN: a restore failed — keeping the worktree and its branch"
+  else
+    exec 200>&-                               # release before the worktree removal below
   fi
-  # still exactly what was published? a later edit by another session is reported, never removed
-  cmp -s "$root/$path" "$wt/$path" || { echo "kept $path — changed since it was published"; continue; }
-  git -C "$root" rm --cached --quiet -- "$path" 2>/dev/null || true   # drop a staged entry too
-  rm -f -- "$root/$path"                     # new note: the branch is its only home
-done
+else
+  echo "WARN: copies kept — the wrap-up lock is unavailable"
+fi
 ```
 
 Deleting the file is not enough when the note was staged — the index keeps the entry and `git status`
-reports a deletion waiting to be committed, which is the same residue in a new shape. Drop the index
-entry as well; the `|| true` covers a path that was never staged.
+reports a deletion waiting to be committed, which is the same residue in a new shape. That is why the
+unstage carries `--ignore-unmatch`: an untracked note has no index entry, and its absence is the normal
+case rather than a failure. A genuine unstage error is reported and sets the same flag the worktree
+removal reads.
 
-**Only now remove the temporary worktree**, and only once the cleanup above has used it: the
-comparison reads the published copy out of `$wt`, so removing the worktree first turns every note
-into "changed since it was published" and none is ever removed.
+**Only now remove the temporary worktree**, and only when every restore succeeded. The order matters
+in both directions: the comparison reads the published copy out of `$wt`, so removing the worktree
+first turns every note into "changed since it was published" and none is ever removed; and a failed
+restore leaves its note dirty, so `$wt` is the last copy of what was published and stays until the
+human looks.
 
 ```bash
-git -C "$root" worktree remove "$wt"
+if [ "${restore_failed:-0}" -eq 0 ]; then
+  git -C "$root" worktree remove "$wt"
+else
+  echo "kept $wt — a restore failed, so the published copy stays recoverable here"
+fi
 ```
 
 A worktree that was already there belongs to its session — leave it.
@@ -315,12 +362,24 @@ that edited the note after this capture wrote it has a real edit there, and dele
 would destroy work the capture cannot see. That guard covers edits made between the capture and this
 step, which is the realistic window — it cannot cover a write landing in the instant between the
 comparison and the removal, a race no shell guard wins and no lock here arbitrates. Anything caught in
-it is recoverable, because the published copy is on the branch: `git show <remote>/<branch>:<path>`. A **tracked** note is
-left alone: its edit is the capture's own, and it stops appearing in `git status` by itself once the
-pull request merges. Reverting it to `HEAD` here would instead discard any edit another session made to
-the same note — before the capture or after it — and this checkout is shared, so that is a real loss
-rather than a theoretical one. Step 5's conflict rule is what keeps an earlier capture's published edit
-from being overwritten in the first place. A path neither the capture nor the residue sweep published is never touched, however dirty the checkout
+it is recoverable, because the published copy is on the branch: `git show <remote>/<branch>:<path>`. A
+**tracked** note that still holds exactly what was published is restored to `HEAD` for the same reason a
+new note is deleted: its edit is on the branch, and a checkout left dirty is the residue this step
+exists to remove — it reads as work still pending, and an absent-minded `git add -A` publishes it a
+second time. The comparison above is what keeps that safe: a tracked note another session edited after
+this capture keeps its edit and is reported, and step 5's conflict rule keeps an earlier capture's
+published edit from being overwritten in the first place. The lock serialises two wrap-ups clearing the same checkout — a shell call's lock dies with that
+process, so it covers this step and not the capture that wrote the notes. Those writes are editor
+operations no lock can reach, and the checks above are what protect them: the working copy must equal
+what was published — its content and its executable bit — and a staged entry, mode included, must match
+the published one. A path that fails either check is kept and
+reported, never reasoned about.
+
+The checkout ends **exactly where `HEAD` is** — a tracked note returns to its committed copy, a new note
+disappears. A published _deletion_ is the same rule: the note comes back locally until the pull request
+merges, which is the state a clean checkout of `main` should be in. No worktree file offers an atomic compare-and-swap, so an edit landing
+inside the instant between a comparison and the write is not caught; when it was the published content,
+`git show <remote>/<branch>:<path>` recovers it. A path neither the capture nor the residue sweep published is never touched, however dirty the checkout
 looks: another session's files are its own to publish, and a capture that deletes them destroys work it
 cannot see. A swept orphan is the exception, and only because this run published it: its copy is
 cleared exactly like a captured note's.
@@ -346,9 +405,10 @@ request: it is overdue for review, and another append only grows it.
 - Commit only the capture's memory files, staged explicitly, on a branch — never the default branch.
 - **Drain the residue on every run** — a `memory-residue` orphan is published with the capture's files;
   a `pending`, `landed` or `unknown` path is reported and never republished.
-- **Remove only the new notes this capture published** — a published path is deleted when `HEAD` does
-  not carry it and the checkout copy is still the published content, once the remote holds the commits;
-  a tracked note is left alone, and a path the capture did not write is never touched.
+- **Clear only the copies this capture published, once the remote holds them** — a new note is deleted
+  and a tracked note is restored to `HEAD`, each only while the checkout copy is still exactly the
+  published content; a copy another session has since edited keeps its edit and is reported, and a path
+  neither the capture nor the residue sweep published is never touched.
 - Respect `commit_memory` and `git check-ignore` for project-vault notes; the global store needs no
   such gate.
 - Report every pull request URL, and every group skipped or left with an unpushed branch.

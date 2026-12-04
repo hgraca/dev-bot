@@ -313,10 +313,32 @@ setup() {
   printf '%s\n' "$cleanup" | grep -qF 'for the paths it published and only for those'
   printf '%s\n' "$cleanup" | grep -qF 'only for a group the remote now holds'
 
-  # A new note is removed; a tracked one is deliberately left alone (HEAD decides, not the index).
+  # A new note is removed and a tracked one restored: HEAD decides which, never the index.
   printf '%s\n' "$cleanup" | grep -qF 'cat-file -e "HEAD:$path"'
   printf '%s\n' "$cleanup" | grep -qF 'rm -f -- "$root/$path"'
-  printf '%s\n' "$cleanup" | grep -qF 'a tracked note keeps its edit until the pull request merges'
+  printf '%s\n' "$cleanup" | grep -qF 'checkout HEAD -- "$path"'
+
+  # Clearing is destructive: it takes the lock, refuses without it, and checks both stores.
+  printf '%s\n' "$cleanup" | grep -qF 'vault-cleanup.lock'
+  printf '%s\n' "$cleanup" | grep -qF 'copies kept — the wrap-up lock is unavailable'
+  printf '%s\n' "$cleanup" | grep -qF 'diff --cached --quiet -- "$path"'
+  printf '%s\n' "$cleanup" | grep -qF 'ls-files -s -- "$path"'
+  printf '%s\n' "$cleanup" | grep -qF 'a staged entry differs from the published one'
+  printf '%s\n' "$cleanup" | grep -qF 'mode is part of the entry'
+  printf '%s\n' "$cleanup" | grep -qF 'the executable bit changed since it was published'
+  printf '%s\n' "$cleanup" | grep -qF 'the checkout holds a symlink, not the note'
+  printf '%s\n' "$cleanup" | grep -qF 'published_entry='
+  printf '%s\n' "$cleanup" | grep -qF 'a restore failed — keeping the worktree'
+  printf '%s\n' "$cleanup" | grep -qF 'kept $wt — a restore failed'
+  printf '%s\n' "$cleanup" | grep -qF 'if [ "${restore_failed:-0}" -eq 0 ]'
+  printf '%s\n' "$cleanup" | grep -qF 'restore_failed=0'
+  printf '%s\n' "$cleanup" | grep -qF 'WARN: could not unstage $path'
+  printf '%s\n' "$cleanup" | grep -qF 'rm --cached --quiet --ignore-unmatch'
+  printf '%s\n' "$cleanup" | grep -qF 'an untracked note has no index entry'
+  printf '%s\n' "$cleanup" | grep -qF 'WARN: could not remove $path'
+  printf '%s\n' "$cleanup" | grep -qF 'clears nothing'
+  printf '%s\n' "$cleanup" | grep -qF 'end exactly where HEAD is'
+  printf '%s\n' "$cleanup" | grep -qF "a shell call's lock dies with that process"
   printf '%s\n' "$cleanup" | grep -qF '`published` is the group'
 
   # A no-op group cleans up too: the skip applies to the commit, not to the cleanup.
@@ -326,11 +348,15 @@ setup() {
   printf '%s\n' "$cleanup" | grep -qF 'rm --cached --quiet'
   printf '%s\n' "$cleanup" | grep -qF 'Only now remove the temporary worktree'
 
+  # A tracked note is restored once published, and a later edit survives it.
+  printf '%s\n' "$cleanup" | grep -qF 'changed since it was published'
+  printf '%s\n' "$cleanup" | grep -qF 'restored to `HEAD`'
+
   # A path neither the capture nor the residue sweep published is never touched.
   printf '%s\n' "$cleanup" | grep -qF 'neither the capture nor the residue sweep published is never touched'
   printf '%s\n' "$cleanup" | grep -qF 'A swept orphan is the exception'
 
-  printf '%s\n' "$must" | grep -qF 'Remove only the new notes this capture published'
+  printf '%s\n' "$must" | grep -qF 'Clear only the copies this capture published, once the remote holds them'
 }
 
 @test "the wrap-up drains the notes an earlier session left unpublished" {
