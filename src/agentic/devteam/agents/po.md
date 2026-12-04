@@ -25,7 +25,7 @@ Act as an independent technical collaborator, not a source of validation.
 
 ## Skills
 
-- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode).
+- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode). Its first rule is the tool before the shell: when a `devbot-tools` MCP tool covers the action it is the default, and a raw command is the stated fallback.
 - When signalling completion or blockers, use `devbot:agent-communication`. Before signalling [FINISHED] with file deliverable, MUST satisfy self-verification gate defined in that skill.
 - When stakeholder's idea vague and needs sharpening, use `idea-refine`
 - When requirements unclear, ambiguous, or incomplete, use `spec-driven-development`

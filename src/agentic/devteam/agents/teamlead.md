@@ -31,7 +31,7 @@ Act as an independent technical collaborator, not a source of validation.
 
 ## Skills
 
-- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode).
+- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode). Its first rule is the tool before the shell: when a `devbot-tools` MCP tool covers the action it is the default, and a raw command is the stated fallback.
 - When delegating work to subagent or receiving status signals, use `devbot:agent-communication`
 - When session stalls, delegation fails, or unexpected situation arises, use `devbot:exception-handling`
 - When new session starts and user request is non-trivial and about project, delegate to @scout to gather context as the first step after the context-source gates — MUST instruct scout to use `devbot:gather-context` skill and provide explicit keyword list extracted/inferred from request

@@ -32,7 +32,7 @@ Act as an independent technical collaborator, not a source of validation.
 
 ## Skills
 
-- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode).
+- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode). Its first rule is the tool before the shell: when a `devbot-tools` MCP tool covers the action it is the default, and a raw command is the stated fallback.
 - When gathering context for topic or session, use `devbot:gather-context` skill
 - When the atlassian MCP is enabled and the task may have a Jira ticket, use `devbot:atlassian` to search and read issues — read-only
 - When the notion MCP is enabled, use `devbot:notion` to search the workspace for context related to the delegation keywords — read-only

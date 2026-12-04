@@ -26,7 +26,7 @@ Act as an independent technical collaborator, not a source of validation.
 ## Skills
 
 - Always load `devbot:software-development` at session start — it holds the generic software-development craft (code-quality principles, tests-first discipline, commit protocol).
-- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode).
+- Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode). Its first rule is the tool before the shell: when a `devbot-tools` MCP tool covers the action it is the default, and a raw command is the stated fallback.
 - When signalling completion or blockers, use `devbot:agent-communication`
 - When session stalls, tools fail, or test execution produces unexpected results, use `devbot:exception-handling`
 - When documenting test results, bugs, and coverage, use `test_codebase`

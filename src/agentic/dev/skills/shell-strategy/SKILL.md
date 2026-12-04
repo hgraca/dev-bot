@@ -1,11 +1,12 @@
 ---
 name: devbot:shell-strategy
-description: "Use when running any shell command — choosing the channel and keeping its output visible."
+description: "Use when running any shell command — checking that no devbot tool covers the action, then choosing the channel and keeping the output visible."
 ---
 
 # Shell Strategy
 
-Pick the channel before running a command, not after it times out. Which channels exist depends on the harness:
+Check first whether a devbot tool already covers the action, then pick the channel — before running
+the command, not after it times out. Which channels exist depends on the harness:
 
 | Harness     | Channels                                                                                     |
 | ----------- | -------------------------------------------------------------------------------------------- |
@@ -21,6 +22,51 @@ In a polyrepo project, resolve the owning project of the command
 (`devbot tool project-for-path <path>`) and run it from that project's directory,
 against that project's container. The polyrepo root's containers are not the
 project's.
+
+## Prefer the tool over the shell
+
+Before writing a command, check whether a `devbot-tools` MCP tool already answers the question — the
+name is `devbot-tools_<tool>` in opencode and `mcp__devbot-tools__<tool>` in Claude Code. A tool
+returns a digest or an exit code, needs no `jq`, and keeps the work visible; a hand-rolled `gh` /
+`git` / `rg` / `docker` / `bats` invocation is the fallback, not the default.
+
+- **MUST — the tool before the shell.** When a row below covers the action, call the tool while it is
+  available. Never hand-roll the command it wraps, and never assemble the poll loop it already
+  implements: a `gh pr checks` or `gh run watch` loop cannot name the failing check and reports a
+  timeout the same way as a result.
+- **Fallback ladder** — MCP tool → `devbot tool <tool>` on the shell → the raw command, only when
+  neither exists or the server is unavailable. Say which fallback you took: an unreachable MCP server
+  must never pass as a design choice.
+- **The tool's answer is the report** — its digest names the check, its exit code carries the
+  outcome. A hand-rolled answer carries neither.
+
+| Action                                             | Hand-rolled (avoid)                               | Tool                                                                                                                               |
+| -------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| PR state, review arrival, required checks          | `gh pr checks`, `gh run watch`, `sleep` loops     | `gh-pr-watch` (`--until green` for the gate), `gh-deploy-watch`                                                                    |
+| Open a pull request                                | `gh pr create`                                    | `gh-pr-open`                                                                                                                       |
+| Branch protection and rulesets                     | `gh api repos/...`                                | `gh-configure-repo`                                                                                                                |
+| Git state before a commit or a review              | `git status`, `git log`, `git diff`, `git show`   | `git-report`                                                                                                                       |
+| Commit named paths                                 | `git add` + `git commit`                          | `git-commit`                                                                                                                       |
+| Force-push a task branch                           | `git push --force` (the guard blocks it)          | `git-force-push` — only where the project allows it, else hand the user the command                                                |
+| Find code by meaning or by text                    | `rg`, `grep`, `find`                              | `search`, `search-codebase`                                                                                                        |
+| Read a symbol, its callers and its callees         | `rg` for the definition, then each call site      | `read-codebase-symbol`, `trace-codebase-calls`                                                                                     |
+| Architecture, index status, the impact of a diff   | history archaeology, reading the index by hand    | `summarize-codebase-architecture`, `report-codebase-status`, `query-codebase-graph`, `detect-codebase-changes`, `reindex-codebase` |
+| Directory structure                                | `tree`, `ls -R`, `find .`                         | `tree`                                                                                                                             |
+| Run one or more `.bats` files                      | `bats <file>` piped into `tail`                   | `bats-run` — `make test` stays the full-suite runner                                                                               |
+| A command in the project's container               | `docker exec`, `docker compose exec`              | `docker-exec` — no TTY, so an interactive `-it` stays raw                                                                          |
+| Format a markdown, JSON or YAML file               | `npx prettier`                                    | `format-md`, `format-json`, `format-yml`                                                                                           |
+| Validate Kubernetes manifests                      | `kubeconform`, `helm template` then `kubectl`     | `lint-k8s`                                                                                                                         |
+| Project, workflow, memory lookup                   | reading configs by hand, `git rev-parse` guesses  | `where`, `project-for-path`, `project-memory`, `list-projects`                                                                     |
+| Recall a past decision or gotcha                   | `rg` over the memory vault                        | `search-memories`                                                                                                                  |
+| Rebuild the memory index                           | the search engine's own CLI                       | `reindex-memories`                                                                                                                 |
+| Reload the data-source gateway after a config edit | editing the config and restarting the container   | `reload-datasources`                                                                                                               |
+| Wait a fixed duration                              | `sleep 30`                                        | `wait`                                                                                                                             |
+| Session budget                                     | estimating from the transcript                    | `session-usage`                                                                                                                    |
+| Map a PHP codebase's use-case flows                | tracing entry points by hand                      | `use-case-map`                                                                                                                     |
+| Install or verify the `argocd` CLI                 | downloading the release by hand                   | `argocd-install`                                                                                                                   |
+| Connect to Argo CD, or restart its server          | `kubectl port-forward`, `kubectl rollout restart` | `argocd-start`, `argocd-restart`                                                                                                   |
+| Check a completion marker                          | reading the marker table by eye                   | `agent-communication`                                                                                                              |
+| Diagnose the server's own memory                   | `kill -USR2`, `--inspect`                         | `heap-snapshot`                                                                                                                    |
 
 ## Keep the output visible
 
@@ -42,13 +88,13 @@ shell(command: "make test", workdir: "/repo", timeout: 600000)
 
 ## Choosing the channel
 
-| Situation                                                                   | opencode v1                                               | opencode v2 / claudecode                                  |
-| --------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
-| Quick, deterministic, non-interactive (`git status`, `ls`, `rg`, `git add`) | `bash` tool                                               | `shell` tool                                              |
-| May outlive the tool's timeout — test suites, builds, migrations, installs  | PTY                                                       | `shell` with an explicit `timeout`                        |
-| Prompts for input — REPL, interactive auth, a script that calls `read`      | PTY                                                       | not supported; use a terminal the user drives             |
-| Output must be watched while it runs — dev server, watch mode               | PTY                                                       | `shell` with `background: true`                           |
-| Waiting on a GitHub run or a pull request                                   | `gh-deploy-watch` / `gh-pr-watch` on a `notifyOnExit` PTY | `gh-deploy-watch` / `gh-pr-watch` with `background: true` |
+| Situation                                                                  | opencode v1                                               | opencode v2 / claudecode                                  |
+| -------------------------------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
+| Quick, deterministic, no tool covers it (`ls`, `mv`, `chmod`, `mkdir`)     | `bash` tool                                               | `shell` tool                                              |
+| May outlive the tool's timeout — test suites, builds, migrations, installs | PTY                                                       | `shell` with an explicit `timeout`                        |
+| Prompts for input — REPL, interactive auth, a script that calls `read`     | PTY                                                       | not supported; use a terminal the user drives             |
+| Output must be watched while it runs — dev server, watch mode              | PTY                                                       | `shell` with `background: true`                           |
+| Waiting on a GitHub run or a pull request                                  | `gh-deploy-watch` / `gh-pr-watch` on a `notifyOnExit` PTY | `gh-deploy-watch` / `gh-pr-watch` with `background: true` |
 
 The distinction is **time, not command length**. A one-liner that runs for ten minutes is a long-running command; a long command line that returns instantly is not.
 
