@@ -1392,7 +1392,8 @@ PY
 # ── branch-fallback-worktrees: checkout-state / start ────────────────────────
 
 # A fake `gh` on PATH. GH_STUB_PR_COUNT is what `gh pr list ... --jq length`
-# prints; GH_STUB_FAIL=1 makes it fail like an expired token or no network.
+# prints; GH_STUB_MERGED_OID is the head commit of a merged pull request;
+# GH_STUB_FAIL=1 makes it fail like an expired token or no network.
 # Every call is logged to $GH_STUB_LOG.
 fallback_setup() {
   printf '{ "devbot_dir": ".agents", "workspace": { "workflow": "branch-fallback-worktrees" } }\n' \
@@ -1403,7 +1404,10 @@ fallback_setup() {
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$GH_STUB_LOG"
 [[ "${GH_STUB_FAIL:-0}" == "1" ]] && { echo "gh: token expired" >&2; exit 1; }
-printf '%s\n' "${GH_STUB_PR_COUNT:-0}"
+case "$*" in
+  *"--state merged"*) printf '%s\n' "${GH_STUB_MERGED_OID:-}" ;;
+  *) printf '%s\n' "${GH_STUB_PR_COUNT:-0}" ;;
+esac
 SH
   chmod +x "$SANDBOX/bin/gh"
   export PATH="$SANDBOX/bin:$PATH"
@@ -1552,19 +1556,141 @@ remote_commit() {
   assert_failure
 }
 
-@test "start: a diverged local default branch stops without creating the task branch" {
+@test "start: unpushed commits on the local default branch stop it before switching" {
   fallback_setup
-  git -C "$WORK" commit -q --allow-empty -m "local only on main"
+  git -C "$WORK" commit -q --allow-empty -m "stranded on local main"
   pushed_feature feat/elsewhere
   export GH_STUB_PR_COUNT=1
   remote_commit
 
   worktree start feat/task
 
-  assert_failure
-  assert_output --partial "fast-forward"
+  assert_failure 3
+  assert_output --partial "unpushed commits on main (1)"
+  assert_equal "$(git -C "$WORK" branch --show-current)" "feat/elsewhere"
   run git -C "$WORK" rev-parse --verify --quiet refs/heads/feat/task
   assert_failure
+}
+
+@test "checkout-state: unpushed commits on the local default branch make a feature branch busy" {
+  fallback_setup
+  git -C "$WORK" commit -q --allow-empty -m "stranded on local main"
+  pushed_feature feat/has-pr
+  export GH_STUB_PR_COUNT=1
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "unpushed commits on main (1)"
+}
+
+@test "checkout-state: a merged branch whose remote ref is gone is free" {
+  fallback_setup
+  pushed_feature feat/landed
+  git -C "$ORIGIN" branch -q -D feat/landed
+  git -C "$WORK" fetch -q --prune origin
+  export GH_STUB_MERGED_OID="$(git -C "$WORK" rev-parse HEAD)"
+
+  worktree checkout-state
+
+  assert_success
+  assert_output "free"
+}
+
+@test "checkout-state: a gone upstream without a merged pull request at HEAD is busy" {
+  fallback_setup
+  pushed_feature feat/vanished
+  git -C "$ORIGIN" branch -q -D feat/vanished
+  git -C "$WORK" fetch -q --prune origin
+  export GH_STUB_MERGED_OID="0000000000000000000000000000000000000000"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "upstream gone for feat/vanished"
+}
+
+@test "checkout-state: a feature branch with no upstream does not ask gh" {
+  fallback_setup
+  git -C "$WORK" checkout -q -b feat/local
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_equal "$(cat "$GH_STUB_LOG")" ""
+}
+
+@test "checkout-state: a detached HEAD is busy and named as such" {
+  fallback_setup
+  git -C "$WORK" checkout -q --detach
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_line "branch: (detached HEAD)"
+  assert_output --partial "reason: detached HEAD"
+}
+
+@test "checkout-state: a failed fetch is busy" {
+  fallback_setup
+  git -C "$WORK" remote set-url origin "$SANDBOX/no-such-remote"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "could not fetch origin"
+}
+
+@test "checkout-state: the default branch without an upstream is free while origin has it" {
+  fallback_setup
+  git -C "$WORK" branch -q --unset-upstream main
+
+  worktree checkout-state
+
+  assert_success
+  assert_output "free"
+}
+
+@test "checkout-state: a non-numeric pull request lookup counts as busy" {
+  fallback_setup
+  pushed_feature feat/garbled
+  export GH_STUB_PR_COUNT="not json"
+
+  worktree checkout-state
+
+  assert_failure 3
+  assert_output --partial "could not check for a pull request"
+}
+
+@test "checkout-state and start: refuse a polyrepo root" {
+  fallback_setup
+  printf '{ "devbot_dir": ".agents", "workspace": { "type": "polyrepo", "workflow": "branch-fallback-worktrees" } }\n' \
+    > "$WORK/.devbot.project.jsonc"
+
+  worktree checkout-state
+  assert_failure 1
+  assert_output --partial "polyrepo"
+
+  worktree start feat/task
+  assert_failure 1
+  assert_output --partial "polyrepo"
+}
+
+@test "start: refuses an invalid, an existing and the default branch name" {
+  fallback_setup
+  git -C "$WORK" branch -q feat/exists
+
+  worktree start "bad..name"
+  assert_failure 1
+  assert_output --partial "not a valid branch name"
+
+  worktree start feat/exists
+  assert_failure 1
+  assert_output --partial "already exists"
+
+  worktree start main
+  assert_failure 1
+  assert_output --partial "already exists"
 }
 
 @test "start: refuses outside the branch-fallback-worktrees workflow" {
@@ -1576,6 +1702,38 @@ remote_commit() {
   assert_failure
   assert_output --partial "branch-fallback-worktrees"
   assert_equal "$(git -C "$WORK" branch --show-current)" "main"
+}
+
+@test "push: under branch-fallback-worktrees, publishes the task branch from the main checkout" {
+  fallback_setup
+  worktree start feat/task
+  git -C "$WORK" commit -q --allow-empty -m "task work"
+
+  worktree push feat/task
+
+  assert_success
+  assert_equal "$(git -C "$ORIGIN" rev-parse feat/task)" "$(git -C "$WORK" rev-parse feat/task)"
+  assert_equal "$(git -C "$WORK" rev-parse --abbrev-ref 'feat/task@{u}')" "origin/feat/task"
+}
+
+@test "push: under branch-fallback-worktrees, refuses the default branch" {
+  fallback_setup
+
+  worktree push main
+
+  assert_failure 1
+  assert_output --partial "never push the default branch"
+}
+
+@test "push: outside branch-fallback-worktrees, still requires a registered worktree" {
+  fallback_setup
+  printf '{ "devbot_dir": ".agents", "workspace": { "workflow": "worktrees" } }\n' > "$WORK/.devbot.project.jsonc"
+  git -C "$WORK" checkout -q -b feat/in-main
+
+  worktree push feat/in-main
+
+  assert_failure 1
+  assert_output --partial "no worktree is registered"
 }
 
 @test "enabled: reports fallback under the branch-fallback-worktrees workflow" {
@@ -1610,7 +1768,9 @@ remote_commit() {
     'Should I open a new worktree for this task?' \
     'Never commit, stash, discard or switch away the work that made it busy' \
     'still names your task branch; if it does not, stop and ask' \
-    'Run `checkout-state` in every repository the task touches'; do
+    'Run `checkout-state` in every repository the task touches' \
+    'publishes it from the main checkout' \
+    'any other exit is a failure to report, never a free checkout'; do
     run grep -qF -- "$phrase" "$flat"
     assert_success
   done

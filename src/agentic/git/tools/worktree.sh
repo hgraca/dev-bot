@@ -35,6 +35,8 @@
 #                      from the registration. The one way to ask.
 #   push   <branch>  — push <branch> to origin and set its upstream, so it can
 #                      be opened as a pull request. Nothing local is merged.
+#                      Under branch-fallback-worktrees it also pushes <branch>
+#                      from the main checkout when that checkout has it out.
 #   remove <branch> [--keep-env]
 #                    — remove the worktree for <branch>. The branch ref stays.
 #                      The compose environment booted for it (`make up-worktree`)
@@ -62,7 +64,7 @@ source "${SCRIPT_DIR}/../functions.sh"
 
 DEFAULT_REMOTE="origin"
 KNOWN_WORKFLOWS="worktrees, branch-fallback-worktrees, trunk"
-# 0 is reserved for a main checkout verified free, so a crash reads as busy.
+# 0 only for a main checkout verified free: a crash (exit 1) never reads as free.
 BUSY_STATUS=3
 
 # Set while `create` holds the repository's exclude lock; the EXIT trap releases it.
@@ -178,8 +180,8 @@ _ensure_ignored() {
     "${devbot_dir}/worktrees/"
 }
 
-# The effective workflow — `worktrees` (the default) or `trunk` — including the
-# retired-key compatibility and the project-first precedence:
+# The effective workflow — `worktrees` (the default), `branch-fallback-worktrees`
+# or `trunk` — with the retired-key compatibility and project-first precedence:
 # see `_devbot_get_workflow` in src/_shared/functions.sh.
 _workflow() {
   _devbot_get_workflow "$1"
@@ -636,13 +638,27 @@ _prime_codebase_index() {
 # Unfinished work in the main checkout at <root>, one reason per line; nothing
 # when it is free. A check that cannot run is a reason too.
 _busy_reasons() {
-  local root="$1" default="$2" branch upstream ahead count
+  local root="$1" default="$2" branch upstream ahead count stranded
   if [[ -n "$(git -C "${root}" status --porcelain 2>/dev/null)" ]]; then
     echo "uncommitted changes"
   fi
   branch="$(git -C "${root}" branch --show-current 2>/dev/null || true)"
   if [[ -z "${branch}" ]]; then
     echo "detached HEAD"
+    return 0
+  fi
+  if [[ "${branch}" != "${default}" ]] \
+    && git -C "${root}" rev-parse --verify --quiet "refs/heads/${default}" >/dev/null; then
+    stranded="$(git -C "${root}" rev-list --count "${DEFAULT_REMOTE}/${default}..refs/heads/${default}" 2>/dev/null || echo "?")"
+    if [[ "${stranded}" == "?" ]]; then
+      echo "could not check for unpushed commits on ${default}"
+    elif [[ "${stranded}" != "0" ]]; then
+      echo "unpushed commits on ${default} (${stranded})"
+    fi
+  fi
+  if [[ "$(git -C "${root}" for-each-ref --format='%(upstream:track)' "refs/heads/${branch}")" == "[gone]" ]]; then
+    _merged_at_head "${root}" "${branch}" \
+      || echo "upstream gone for ${branch} and no merged pull request at its HEAD"
     return 0
   fi
   upstream="$(git -C "${root}" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
@@ -652,13 +668,13 @@ _busy_reasons() {
   fi
   if [[ -z "${upstream}" ]]; then
     echo "no upstream for ${branch}"
-  else
-    ahead="$(git -C "${root}" rev-list --count "${upstream}..HEAD" 2>/dev/null || echo "?")"
-    if [[ "${ahead}" == "?" ]]; then
-      echo "could not check for unpushed commits on ${branch}"
-    elif [[ "${ahead}" != "0" ]]; then
-      echo "unpushed commits on ${branch} (${ahead})"
-    fi
+    return 0
+  fi
+  ahead="$(git -C "${root}" rev-list --count "${upstream}..HEAD" 2>/dev/null || echo "?")"
+  if [[ "${ahead}" == "?" ]]; then
+    echo "could not check for unpushed commits on ${branch}"
+  elif [[ "${ahead}" != "0" ]]; then
+    echo "unpushed commits on ${branch} (${ahead})"
   fi
   [[ "${branch}" != "${default}" ]] || return 0
   count="$(cd "${root}" && gh pr list --head "${branch}" --state all --json number --jq length 2>/dev/null)" || count=""
@@ -669,9 +685,19 @@ _busy_reasons() {
   fi
 }
 
+# Succeed when a merged pull request for <branch> has HEAD as its head commit:
+# the branch landed and its remote ref was deleted, so nothing is left to push.
+_merged_at_head() {
+  local root="$1" branch="$2" head oids
+  head="$(git -C "${root}" rev-parse HEAD)"
+  oids="$(cd "${root}" && gh pr list --head "${branch}" --state merged --json headRefOid --jq '.[].headRefOid' 2>/dev/null)" \
+    || return 1
+  grep -qxF "${head}" <<<"${oids}"
+}
+
 # Print the state of the main checkout at <root>; return 0 when free.
 _checkout_state() {
-  local root="$1" default="$2" reasons="" reason
+  local root="$1" default="$2" reasons="" reason branch
   if ! git -C "${root}" fetch --quiet "${DEFAULT_REMOTE}" 2>/dev/null; then
     reasons="could not fetch ${DEFAULT_REMOTE}"$'\n'
   fi
@@ -681,7 +707,8 @@ _checkout_state() {
     return 0
   fi
   printf 'busy\n'
-  printf 'branch: %s\n' "$(git -C "${root}" branch --show-current 2>/dev/null || true)"
+  branch="$(git -C "${root}" branch --show-current 2>/dev/null || true)"
+  printf 'branch: %s\n' "${branch:-(detached HEAD)}"
   while IFS= read -r reason; do
     [[ -n "${reason}" ]] && printf 'reason: %s\n' "${reason}"
   done <<<"${reasons}"
@@ -743,7 +770,7 @@ cmd_start() {
   done
   [[ -n "${branch}" ]] || _fatal "start: missing <branch>"
 
-  local root workflow default state rc=0
+  local root workflow default state from rc=0
   root="$(_checkout_root start "${project}")"
   workflow="$(_workflow "${root}")"
   [[ "${workflow}" == "branch-fallback-worktrees" ]] \
@@ -759,10 +786,14 @@ cmd_start() {
     printf '%s\n' "${state}"
     return "${rc}"
   fi
+  from="$(git -C "${root}" branch --show-current)"
   git -C "${root}" switch --quiet "${default}" || _fatal "start: could not switch to ${default}"
-  git -C "${root}" pull --quiet --ff-only "${DEFAULT_REMOTE}" "${default}" \
-    || _fatal "start: ${default} cannot fast-forward to ${DEFAULT_REMOTE}/${default} — it has diverged; stop and ask the user"
-  git -C "${root}" switch --quiet -c "${branch}" || _fatal "start: could not create ${branch}"
+  if ! git -C "${root}" pull --quiet --ff-only "${DEFAULT_REMOTE}" "${default}"; then
+    git -C "${root}" switch --quiet "${from}" 2>/dev/null || true
+    _fatal "start: ${default} cannot fast-forward to ${DEFAULT_REMOTE}/${default} — it has diverged; left the checkout on ${from}; stop and ask the user"
+  fi
+  git -C "${root}" switch --quiet --no-track -c "${branch}" "${DEFAULT_REMOTE}/${default}" \
+    || _fatal "start: could not create ${branch}"
   printf '%s\n' "${root}"
 }
 
@@ -930,9 +961,16 @@ cmd_push() {
   root="$(_git_root "${project}")"
   [[ -n "${root}" ]] || _fatal "push: not inside a git repository"
 
-  path="$(_worktree_for push "${root}" "${branch}")"
-
+  branch="${branch#refs/heads/}"
   default="$(_remote_default "${root}")"
+  if [[ -z "$(_registered_worktree "${root}" "${branch}")" ]] \
+    && [[ "$(_workflow "${root}")" == "branch-fallback-worktrees" ]] \
+    && [[ "$(git -C "${root}" branch --show-current)" == "${branch}" ]]; then
+    [[ "${branch}" != "${default}" ]] || _fatal "push: never push the default branch '${default}'"
+    path="${root}"
+  else
+    path="$(_worktree_for push "${root}" "${branch}")"
+  fi
 
   git -C "${path}" push --quiet --set-upstream "${DEFAULT_REMOTE}" "${branch}" \
     || _fatal "push: could not push '${branch}' to ${DEFAULT_REMOTE}"
