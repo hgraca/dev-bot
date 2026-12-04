@@ -20,8 +20,8 @@ The exit code separates "a result" from "no run": `0` complete, `1` the render a
 - `another live project selects what is still unpublishable:` — another session's source was dropped by this render. Report which project is affected; it is not this project's failure.
 - `harness manifests are stale: <project>:<source>` — the render moved an endpoint (a re-allocated sidecar port, a different `DATASOURCES_PORT`) and the manifest the harness cached still points at the old one. This is the one case that does need `devbot reinit` and a harness restart; see below.
 
-Do not restart the harness or the session to recover an ordinary datasource: `devbot up` evaluates the catalogue once, at boot, and this command is the explicit re-evaluation — nothing runs in the background. It starts what became reachable (the gateway, and the sidecars live sessions demand) and stops nothing.
+Do not restart the harness or the session to recover an ordinary datasource: `devbot up` evaluates the catalogue once, at boot, and this command is the explicit re-evaluation — nothing runs in the background. It starts what became reachable (the gateway, and every rendered sidecar) and stops a sidecar its own re-render no longer lists.
 
 The stale-manifest failure is the exception, because the harness has already read the old URL. Run `devbot reinit`, then restart the harness so it reads the rewritten manifest; re-enabling the datasource without that would connect to the endpoint the render has moved away from.
 
-Run it from the owning project — a sidecar is started only for a project a live session is serving.
+Run it from the owning project — that project's own selection is what the exit code judges; another project's sidecar is started and probed, and reported, but it cannot fail this run.

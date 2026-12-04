@@ -44,10 +44,10 @@ main() {
   # design — a session exit must never hang — so a lock that cannot be had
   # within the cap warns and proceeds.
   #
-  # The last-session teardown calls this with the REGISTRY lock held, while up-shared.sh
-  # takes the lifecycle lock and then waits for the registry lock: waiting here
-  # would deadlock the two. Under the registry lock the acquisition is therefore
-  # non-blocking, and a miss proceeds straight to the stop.
+  # The last-session teardown calls this with the REGISTRY lock held, and waiting
+  # under another lock risks a deadlock with whatever holds this one. Under the
+  # registry lock the acquisition is therefore non-blocking, and a miss proceeds
+  # straight to the stop.
   if [[ -n "${_DEVBOT_REGISTRY_LOCK_HELD:-}" ]]; then
     DATASOURCES_LOCK_WAIT=0 _datasources_lock ||
       _warn "datasources — another lifecycle run is in progress; stopping anyway"

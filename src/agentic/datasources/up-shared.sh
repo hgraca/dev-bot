@@ -31,9 +31,9 @@ if [[ "${1:-}" == "--project-only" ]]; then
 fi
 
 # The project this boot serves, passed by bin/up.sh as a hint: a project
-# registered after the last render still contributes its sidecar opt-ins, at
-# render time (render.sh) and at start time (the demand reconcile below). Empty
-# on a boot that serves no project — the registered list is then the universe.
+# registered after the last render still contributes its sidecar opt-ins at
+# render time (render.sh). Empty on a boot that serves no project — the
+# registered list is then the universe.
 PROJECT_DIR="${1:-}"
 
 # shellcheck source=./functions.sh
@@ -54,55 +54,20 @@ _stop_gateway() {
   ) >/dev/null 2>&1 || true
 }
 
-# Bring up every demanded sidecar that is not already running, and stop the ones
-# no live session wants. <apply_new_definition> is 1 on the machine phase (the
-# render is fresh, so a changed service must be reconciled) and 0 on the project
-# phase (the machine phase did that; a pane only starts what is missing).
-#
-# Which sidecars the live sessions demand: rendered from the static project set
-# but STARTED only for a project someone has open. The project being booted
-# counts too, in case it is not yet in the registry.
-#
-# The snapshot and the STOP run under the registry lock, which a session release
-# also holds for its reconcile — so a stop it applies cannot land between this
-# snapshot and its apply. A catalogue read that FAILS leaves the running set
-# untouched (never "stop everything"), and an unavailable lock only skips the
-# stop — starting is the benign direction.
+# Start rendered sidecars that are not running.
+# <fresh_render> 1 = the compose was just rendered (authority on what runs);
+# 0 = a failed render kept the last good one, so start only what is missing.
 _converge_sidecars() {
-  local apply_new_definition="$1" wanted="" registry_dir service
-  registry_dir="$(_devbot_sessions_dir)"
-  if mkdir -p "${registry_dir}" 2>/dev/null &&
-    _devbot_lock_wait "${registry_dir}" 30 \
-      "session registry lock held — sidecars left as they are"; then
-    # shellcheck disable=SC2046  # project paths are space-free; split on purpose
-    if wanted="$(_wanted_sidecars $(_devbot_live_session_projects) "${PROJECT_DIR}")"; then
-      _reconcile_sidecars "${wanted}"
-    else
-      wanted=""
-      _warn "datasources — could not read the catalogue; leaving the running sidecars untouched"
-    fi
-    { exec 200>&-; } 2>/dev/null || true
+  local fresh_render="$1" running="" service
+  # Prune first: a dropped container can hold a port a replacement needs.
+  if [[ "${fresh_render}" -eq 1 ]]; then
+    _stop_unrendered_sidecars
   else
-    _warn "datasources — session registry lock unavailable; not reconciling sidecars"
-    # shellcheck disable=SC2046  # project paths are space-free; split on purpose
-    wanted="$(_wanted_sidecars $(_devbot_live_session_projects) "${PROJECT_DIR}")" || wanted=""
-  fi
-
-  local running=""
-  if [[ "${apply_new_definition}" -eq 0 ]]; then
     running="$(_running_sidecars)"
   fi
-  # Only a RENDERED service that is also demanded runs: the render gate works
-  # from the machine's configured projects (session-independent), this loop from
-  # the live sessions — so the compose can list a sidecar no running project
-  # wants. Say so instead of leaving the compose and `docker ps` disagreeing with
-  # no explanation (audit-03 N6).
+  # Every rendered sidecar runs: no session decides.
   for service in $(_sidecar_services); do
-    if ! _list_has_word "${service}" "${wanted}"; then
-      _skip "datasources — sidecar '${service}' rendered but no live project demands it; not started"
-      continue
-    fi
-    if [[ "${apply_new_definition}" -eq 0 ]] && _list_has "${service}" "${running}"; then
+    if [[ "${fresh_render}" -eq 0 ]] && _list_has "${service}" "${running}"; then
       continue
     fi
     if _start_sidecar "${service}"; then
@@ -160,10 +125,9 @@ _machine_phase() {
   # reload` verifying what it just rendered.
   #
   # A boot WAITS rather than skipping. It is the authoritative convergence for
-  # the shared stack: a session registers before it invokes this script, so once
-  # the lock is had the sidecar-demand snapshot below sees it. The cap is
-  # generous because a reload is bounded (canary + gateway wait + probes); only
-  # a genuinely stuck run hits it, and then the boot says so instead of hiding it.
+  # the shared stack. The cap is generous because a reload is bounded (canary +
+  # gateway wait + probes); only a genuinely stuck run hits it, and then the
+  # boot says so instead of hiding it.
   if ! DATASOURCES_LOCK_WAIT="${DATASOURCES_BOOT_LOCK_WAIT:-180}" _datasources_lock; then
     _warn "datasources — another lifecycle run is still in progress; your datasources may not answer until the next start"
     return 0
@@ -178,7 +142,9 @@ _machine_phase() {
   # (an unreadable catalogue, docker down, or an inconclusive run). Keep going
   # with the config already on disk: a gateway up on the last good config beats
   # no gateway at all, and the next `devbot up` re-renders.
+  local rendered=1
   if ! DATASOURCES_LIFECYCLE_HELD=1 bash "${MODULE_DIR}/render.sh" "${PROJECT_DIR}"; then
+    rendered=0
     _warn "datasources — render failed; starting the gateway with the previous config."
   fi
 
@@ -192,10 +158,10 @@ _machine_phase() {
   # exactly when it matters. A failed render over a stale EMPTY catalogue would
   # otherwise start the zero-tool gateway this guard exists to prevent.
   #
-  # The sidecar convergence runs BEFORE that guard: a leftover sidecar must be
-  # stopped even when there is nothing left to serve.
+  # The sidecar convergence runs BEFORE that guard: a sidecar is started even
+  # when there is nothing left for the gateway to serve.
   _devbot_load_env
-  _converge_sidecars 1
+  _converge_sidecars "${rendered}"
 
   local sidecars="" has_sources="false"
   sidecars="$(_sidecar_services)"

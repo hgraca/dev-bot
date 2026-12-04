@@ -3,7 +3,7 @@
 # src/agentic/datasources/tests/datasources_up_tests.bats
 # up-shared.sh and down.sh: the compose lifecycle.
 #
-# Which sidecars a catalogue demands, the shared gateway, and what down
+# Which sidecars are rendered and started, the shared gateway, and what down
 # leaves behind.
 #
 # Split from datasources_tests.bats: bats parallelises across files only, so the
@@ -63,9 +63,8 @@ load 'datasources_test_helper'
 # ── up-shared.sh ────────────────────────────────────────────────────────────────────
 
 @test "up: waits for a lifecycle run in flight, then converges" {
-  # The boot is the authoritative convergence for its own project — a session
-  # registers before invoking this script, so once the lock is had its sidecar
-  # demand is visible. Skipping would let the session start unserved.
+  # The boot is the authoritative convergence for its own project, so it waits
+  # for a lifecycle run in flight rather than starting beside it.
   _sqlite_catalogue
   _record_docker
   mkdir -p "${RUNTIME_DIR}"
@@ -248,8 +247,7 @@ SH
 
 @test "up: a sidecar-only catalogue starts the sidecar, not the gateway" {
   # A sidecar has no toolbox source, so the gateway has nothing to serve — but
-  # the sidecar's own service must still be started. The project dir is what
-  # demands it, so the script must be told which project it is serving.
+  # the sidecar's own service must still be started.
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
   _project_config '["search"]'
   _record_docker
@@ -262,16 +260,14 @@ SH
   refute grep -qE 'up -d.*datasources-mcp' "${DOCKER_LOG}"
 }
 
-@test "up: starts a sidecar when a live session demands it" {
-  # `other` is a known project that opts into the sidecar, and a live session is
-  # serving it — so the sidecar runs even though the project being booted wants
-  # nothing.
+@test "up: starts a rendered sidecar with no live session at all" {
+  # Session demand no longer decides what runs: a sidecar some configured
+  # project opts into is rendered, and therefore started.
   local other
   other="$(mktemp -d)"
   printf '{"datasources": ["search"]}\n' >"${other}/.devbot.project.jsonc"
   _catalogue_projects '{ "search": { "type": "opensearch", "env": {} } }' "[\"${other}\"]"
   _project_config '[]'
-  _live_session "${other}"
   _record_docker
 
   run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
@@ -281,38 +277,67 @@ SH
   rm -rf "${other}"
 }
 
-@test "up: does not start a sidecar no live session demands" {
-  # The sidecar is rendered (a known project opts into it) but no session is
-  # serving that project, so starting it would be pure cost.
-  local other
-  other="$(mktemp -d)"
-  printf '{"datasources": ["search"]}\n' >"${other}/.devbot.project.jsonc"
-  _catalogue_projects '{ "search": { "type": "opensearch", "env": {} } }' "[\"${other}\"]"
-  _project_config '[]'
-  _record_docker
-
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
-  assert_success
-  refute grep -q "up -d --build search" "${DOCKER_LOG}"
-
-  rm -rf "${other}"
-}
-
-@test "up: stops a running sidecar no live session demands" {
-  # A leftover from an earlier session must not idle for a project nobody has
-  # open: the reconcile stops it.
+@test "up: leaves a running sidecar running" {
+  # No session gates it, so nothing stops it either — only a render that drops
+  # it removes it from the running set.
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
-  _project_config '[]'
+  _project_config '["search"]'
   _docker_reporting_running_sidecars search
 
   run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
   assert_success
-  grep -q "stop dev-bot-datasources-search" "${DOCKER_LOG}"
+  refute grep -q "stop dev-bot-datasources-search" "${DOCKER_LOG}"
 }
 
-@test "up: two demanded sidecars are both started and neither is stopped" {
-  # The real shape (observability wants opensearch AND s3). A separator mismatch
-  # between the demand producer and the membership test would stop both.
+@test "up: stops a sidecar the render dropped" {
+  # An orphan from an earlier render survives `compose down` (it is not in the
+  # file any more); a fresh render is the authority, so it is stopped.
+  _sqlite_catalogue
+  _project_config '[]'
+  _docker_reporting_running_sidecars stale
+
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
+  assert_success
+  grep -q "stop dev-bot-datasources-stale" "${DOCKER_LOG}"
+}
+
+@test "up: a failed render does not stop or restart running sidecars" {
+  # A failed render keeps the last good config, so the compose on disk is not
+  # an authority — and an empty one would otherwise stop every sidecar.
+  _sqlite_catalogue
+  _project_config '[]'
+  _seed_rendered_compose search
+  _docker_reporting_running_sidecars search
+  local boom="${SANDBOX_DIR}/validator-boom.py"
+  cat > "${boom}" <<'PY'
+import sys
+sys.exit(2)
+PY
+  export DATASOURCES_VALIDATOR="${boom}"
+
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
+  assert_success
+  refute grep -q "stop dev-bot-datasources-search" "${DOCKER_LOG}"
+  refute grep -q "up -d --build search" "${DOCKER_LOG}"
+}
+
+@test "up: prunes before starting replacements" {
+  # Sidecar ports are allocated densely: a dropped container can hold the port
+  # a newly rendered replacement needs, so the stop must come first.
+  _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
+  _project_config '["search"]'
+  _docker_reporting_running_sidecars search stale
+
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
+  assert_success
+  local stop_line start_line
+  stop_line="$(grep -n "stop dev-bot-datasources-stale" "${DOCKER_LOG}" | cut -d: -f1)"
+  start_line="$(grep -n "up -d --build search" "${DOCKER_LOG}" | cut -d: -f1)"
+  [ -n "${stop_line}" ] && [ -n "${start_line}" ] && [ "${stop_line}" -lt "${start_line}" ]
+}
+
+@test "up: two rendered sidecars are both started and neither is stopped" {
+  # The real shape (observability wants opensearch AND s3).
   local other
   other="$(mktemp -d)"
   printf '{"datasources": ["alpha", "beta"]}\n' >"${other}/.devbot.project.jsonc"
@@ -320,7 +345,6 @@ SH
     '{ "alpha": { "type": "opensearch", "env": {} }, "beta": { "type": "s3", "env": {} } }' \
     "[\"${other}\"]"
   _project_config '[]'
-  _live_session "${other}"
   _docker_reporting_running_sidecars alpha beta
 
   run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
@@ -333,28 +357,14 @@ SH
   rm -rf "${other}"
 }
 
-@test "up: an unreadable catalogue stops no sidecar" {
-  # A failed read must NOT read as "no demand": that would stop every sidecar a
-  # live session is using.
-  printf '{ this is not json\n' >"${SANDBOX_DIR}/.devbot.global.jsonc"
-  _project_config '[]'
-  _docker_reporting_running_sidecars search
-
-  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
-  assert_success
-  refute grep -q "stop dev-bot-datasources-search" "${DOCKER_LOG}"
-  assert_output --partial "leaving the running sidecars untouched"
-}
-
 @test "up: a sidecar the render gate refused is not started" {
-  # A live project absent from the configured project list demands a sidecar
-  # that was never rendered, and `up --build` on it would fail on every boot.
+  # A project absent from the configured project list does not render the
+  # sidecar, and `up --build` on it would fail on every boot.
   local other
   other="$(mktemp -d)"
   printf '{"datasources": ["search"]}\n' >"${other}/.devbot.project.jsonc"
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
   _project_config '[]'
-  _live_session "${other}"
   _record_docker
 
   run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 bash "${MODULE_DIR}/up-shared.sh" "${PROJECT_DIR}"
@@ -396,7 +406,7 @@ SH
 # ── project phase: a herdr pane's start ─────────────────────────────────────
 # The launcher boot ran the machine phase, so a pane converges without
 # rendering and without touching a healthy gateway — but it must still bring
-# back a gateway that died, and start the sidecars its own live session demands.
+# back a gateway that died, and start the rendered sidecars that are not running.
 # The module's up.sh is the runner's entry point for this; it hands off here.
 
 # The rendered artifacts a launcher boot leaves behind, as compose sees them.
@@ -482,9 +492,8 @@ _seed_rendered_compose() {
   refute grep -q "up -d --no-deps datasources-mcp" "${DOCKER_LOG}"
 }
 
-@test "project: starts a sidecar its own boot demands" {
-  # The project being booted is the pane's, so its opt-ins are the demand even
-  # though no session file lists it yet.
+@test "project: starts a rendered sidecar that is not running" {
+  # A pane only starts what is missing — the machine phase rendered it.
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
   _project_config '["search"]'
   _seed_rendered_compose search
@@ -512,7 +521,7 @@ _seed_rendered_compose() {
   assert_output --partial "gateway restarted from the rendered config"
 }
 
-@test "project: leaves a demanded sidecar that is already running alone" {
+@test "project: leaves a running sidecar alone" {
   # The launcher boot started it; re-running `--build` on every pane start would
   # pay a rebuild for a container that is already correct.
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'

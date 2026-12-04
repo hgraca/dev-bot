@@ -4,7 +4,7 @@
 # pane start: the launcher boot ran the machine phase, so this converges only
 # what that phase cannot have covered since. It hands off to up-shared.sh's
 # project mode, so the module keeps ONE implementation of the catalogue, the
-# render and the sidecar demand.
+# render and the sidecar convergence.
 #
 # Why the module needs this file at all: bin/up.sh dispatches the project phase
 # by filename (`up.sh`), and the gateway is machine-level (`up-shared.sh`). The

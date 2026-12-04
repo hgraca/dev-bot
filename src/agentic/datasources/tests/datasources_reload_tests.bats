@@ -112,7 +112,7 @@ PY
   refute grep -q 'up -d' "${DOCKER_LOG}"
 }
 
-@test "reload: starts a demanded sidecar that is not running" {
+@test "reload: starts a rendered sidecar that is not running" {
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
   _project_config '["search"]'
   _record_docker
@@ -171,6 +171,7 @@ PY
   # Claiming success while the toolset endpoint is dead would recreate the
   # exact confusion this command exists to end.
   _sqlite_catalogue
+  _project_config '["scratch"]'
   _record_docker   # gateway absent; the probe then hits a dead port for real
 
   run env DATASOURCES_PORT=1 DEV_BOT_MCP_WAIT_TRIES=1 DATASOURCES_RELOAD_PROBE_TRIES=1 \
@@ -179,11 +180,54 @@ PY
   assert_output --partial "is published but does not answer"
 }
 
+@test "reload: a published source this project does not select only warns" {
+  # The gateway serves the whole machine; another project's dead source is not
+  # this project's failure.
+  _sqlite_catalogue
+  _project_config '[]'
+  _docker_with_running_gateway
+  _record_dead_sidecar_curl
+
+  run env DATASOURCES_PORT=1 DATASOURCES_RELOAD_WAIT=0 DATASOURCES_RELOAD_PROBE_TRIES=1 \
+    bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
+  assert_success
+  assert_output --partial "is published but does not answer"
+}
+
+@test "reload: stops a dropped sidecar even when nothing is left to serve" {
+  # The no-usable-datasources return must not leave the dropped container
+  # behind: the render is still the authority on what runs.
+  _catalogue '{}'
+  _project_config '[]'
+  _docker_reporting_running_sidecars stale
+  _record_curl
+
+  run env DATASOURCES_PORT=18510 DATASOURCES_RELOAD_WAIT=0 DATASOURCES_RELOAD_PROBE_TRIES=1 \
+    bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
+  assert_success
+  assert_output --partial "nothing to serve"
+  grep -q "stop dev-bot-datasources-stale" "${DOCKER_LOG}"
+}
+
+@test "reload: stops a sidecar the render dropped" {
+  # The reload re-renders, so its compose is the authority on what runs.
+  _sqlite_catalogue
+  _project_config '[]'
+  _docker_reporting_running_sidecars stale
+  _record_curl
+
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 DATASOURCES_RELOAD_PROBE_TRIES=1 \
+    bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
+  assert_success
+  grep -q "stop dev-bot-datasources-stale" "${DOCKER_LOG}"
+}
+
 @test "reload: a toolset the gateway never loaded is not mistaken for success" {
   # toolbox answers `initialize` — and the HTTP status — for ANY /mcp/<name>,
   # including one it never loaded. Only the tools/list BODY distinguishes them,
   # and this is the exact failure the command exists to report.
   _sqlite_catalogue
+  _project_config '["scratch"]'
   _docker_with_running_gateway
   _record_missing_toolset_curl
 
@@ -301,8 +345,8 @@ PY
   refute_output --partial "selected but still unpublishable"
 }
 
-@test "reload: two demanded sidecars are both served, not reported unpublishable" {
-  # Same trap on the compose side, in the shape observability actually demands:
+@test "reload: two rendered sidecars are both served, not reported unpublishable" {
+  # Same trap on the compose side, in the shape observability actually selects:
   # opensearch AND s3.
   _catalogue '{ "alpha": { "type": "opensearch", "env": {} }, "beta": { "type": "s3", "env": {} } }'
   _project_config '["alpha", "beta"]'
@@ -406,6 +450,43 @@ PY
   refute_output --partial "manifests are stale"
 }
 
+@test "reload: two selected sidecars that do not answer fail the command" {
+  # The selection is one space-joined line; a whole-line membership test would
+  # match neither name, leaving `failed` at 0 and reporting success.
+  _catalogue '{ "alpha": { "type": "opensearch", "env": {} }, "beta": { "type": "s3", "env": {} } }'
+  _project_config '["alpha", "beta"]'
+  _record_docker
+  _record_dead_sidecar_curl
+
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 DATASOURCES_RELOAD_PROBE_TRIES=1 \
+    bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
+  assert_failure
+  assert_output --partial "not every selected source is served"
+}
+
+@test "reload: another project's stale manifest is a warning, not a failure" {
+  # Only this project's own harness manifests can make the command fail.
+  local other
+  other="$(mktemp -d)"
+  printf '{"datasources": ["scratch"]}\n' >"${other}/.devbot.project.jsonc"
+  mkdir -p "${other}/.agents/mcp-runtime"
+  printf '{"mcp": {"ds-scratch": {"type": "http", "url": "http://127.0.0.1:9999/mcp/scratch", "wire_disabled": true}}}\n' \
+    > "${other}/.agents/mcp-runtime/datasources-scratch.json"
+  _live_session "${other}"
+  _sqlite_catalogue
+  _project_config '[]'
+  _docker_with_running_gateway
+  _record_curl
+
+  run env DATASOURCES_PORT=1 DATASOURCES_RELOAD_WAIT=0 DATASOURCES_RELOAD_PROBE_TRIES=1 \
+    bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
+  assert_success
+  assert_output --partial "another project's harness manifests are stale"
+  refute_output --partial "devbot reinit"
+
+  rm -rf "${other}"
+}
+
 @test "reload: a selected datasource the catalogue never declares is not a success" {
   # A typo: init writes the manifest and warns, but no render can ever publish
   # it. "Nothing to serve" must therefore not read as a successful reload.
@@ -426,63 +507,52 @@ PY
   _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
   _project_config '["search"]'
   _record_docker
-  CURL_LOG="${SANDBOX_DIR}/curl-calls.log"
-  mkdir -p "${SANDBOX_DIR}/sidecarbin"
-  cat > "${SANDBOX_DIR}/sidecarbin/curl" <<SH
-#!/usr/bin/env bash
-printf '%s\\n' "\$*" >> "${CURL_LOG}"
-printf '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"opensearch_search"}]}}\\n'
-SH
-  chmod +x "${SANDBOX_DIR}/sidecarbin/curl"
-  export PATH="${SANDBOX_DIR}/sidecarbin:${PATH}"
+  _record_sidecar_curl
 
   run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 DATASOURCES_RELOAD_PROBE_TRIES=1 \
     bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
   assert_success
   assert_output --partial "search answers"
+  grep -q '18510' "${CURL_LOG}" || grep -qE '127\.0\.0\.1:[0-9]+/mcp' "${CURL_LOG}"
 }
 
-@test "reload: does not verify a sidecar no live session demands" {
-  # The compose carries a sidecar for every project that ever selects it, but
-  # only a demanded one runs. Verifying the rest would fail every reload on a
-  # multi-project machine.
+@test "reload: another project's unanswering sidecar does not fail the command" {
+  # Every rendered sidecar runs, but only this project's own selection can make
+  # the reload fail: project A's wedged server is not project B's error.
   local other
   other="$(mktemp -d)"
   printf '{"datasources": ["search"]}\n' >"${other}/.devbot.project.jsonc"
   _catalogue_projects '{ "search": { "type": "opensearch", "env": {} } }' "[\"${other}\"]"
   _project_config '[]'
   _docker_with_running_gateway
-  _record_curl
+  _record_dead_sidecar_curl
 
-  run env DATASOURCES_PORT=18510 DATASOURCES_RELOAD_WAIT=0 DATASOURCES_RELOAD_PROBE_TRIES=1 \
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 DATASOURCES_RELOAD_PROBE_TRIES=1 \
     bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
   assert_success
-  refute_output --partial "does not answer"
-  refute grep -q '/mcp$' "${CURL_LOG}"
+  assert_output --partial "does not answer"
+  refute_output --partial "not every selected source is served"
 
   rm -rf "${other}"
 }
 
-@test "reconcile: leaves sidecars alone while another lifecycle run holds the lock" {
-  # A stop landing between a reload's sidecar reconciliation and its probe would
-  # read as a healthy sidecar being unavailable. Leaving it running is benign —
-  # the next boot reconciles — and a session exit must not block.
-  _catalogue '{ "search": { "type": "opensearch", "env": {} } }'
+@test "reload: starts and verifies a rendered sidecar no session is open in" {
+  # Session demand is gone: a rendered sidecar runs, and therefore answers.
+  local other
+  other="$(mktemp -d)"
+  printf '{"datasources": ["search"]}\n' >"${other}/.devbot.project.jsonc"
+  _catalogue_projects '{ "search": { "type": "opensearch", "env": {} } }' "[\"${other}\"]"
   _project_config '[]'
-  _docker_reporting_running_sidecars search
-  mkdir -p "${RUNTIME_DIR}"
-  ( exec 205>"${RUNTIME_DIR}/lifecycle.lock"; flock -x 205; sleep 5 ) &
-  sleep 0.3
+  _docker_with_running_gateway
+  _record_sidecar_curl
 
-  # Even with a generous cap in the environment it must not wait: the caller
-  # holds the registry lock, and up-shared.sh (lifecycle → registry) would deadlock.
-  local started=${SECONDS}
-  run env DATASOURCES_LOCK_WAIT=60 bash "${MODULE_DIR}/reconcile.sh"
-  local elapsed=$(( SECONDS - started ))
+  run env DATASOURCES_PORT=18510 DEV_BOT_MCP_WAIT_TRIES=1 DATASOURCES_RELOAD_PROBE_TRIES=1 \
+    bash "${MODULE_DIR}/reload.sh" "${PROJECT_DIR}"
   assert_success
-  assert_output --partial "leaving the running sidecars untouched"
-  refute grep -q 'stop dev-bot-datasources-search' "${DOCKER_LOG}"
-  [ "${elapsed}" -lt 5 ]
+  grep -q "up -d --build search" "${DOCKER_LOG}"
+  assert_output --partial "search answers"
+
+  rm -rf "${other}"
 }
 
 # ── container e2e (real docker) ───────────────────────────────────────────────

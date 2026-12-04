@@ -16,7 +16,7 @@
 #
 # Usage:
 #   reload.sh              # reload for the current directory's project
-#   reload.sh <project>    # ...for that project (which sidecars it demands)
+#   reload.sh <project>    # ...for that project (its own selection must answer)
 #
 # Exit: 0 complete · 1 applied, but a selected source is unserved · 2 nothing applied
 # (a missing dependency, another lifecycle run holding the lock, or a render abort)
@@ -321,7 +321,7 @@ main() {
   local sidecar_ports
   sidecar_ports="$(_datasources_sidecar_ports "${PROJECT_DIR}")"
 
-  local project name strict stale="" unpublished="" other_projects=""
+  local project name strict stale="" other_stale="" unpublished="" other_projects=""
   while IFS= read -r project; do
     [[ -n "${project}" ]] || continue
     strict=0
@@ -338,15 +338,27 @@ main() {
     done < <(_unpublished_selected "${project}" "${strict}")
     while IFS= read -r name; do
       [[ -n "${name}" ]] || continue
-      stale+=" ${name}"
+      if [[ "${strict}" == "1" ]]; then
+        stale+=" ${name}"
+      else
+        other_stale+=" ${name}"
+      fi
     done < <(_stale_manifests "${project}" "${gateway_url}" "${sidecar_ports}")
   done < <(_served_projects)
   unpublished="${unpublished# }"
   other_projects="${other_projects# }"
+  other_stale="${other_stale# }"
 
   if [[ -n "${other_projects}" ]]; then
     _warn "datasources — another live project selects what is still unpublishable: ${other_projects}"
   fi
+  if [[ -n "${other_stale}" ]]; then
+    _warn "datasources — another project's harness manifests are stale: ${other_stale}"
+  fi
+
+  # A fresh render is the authority on what runs: prune before anything
+  # starts, so a dropped container cannot hold a port a replacement needs.
+  _stop_unrendered_sidecars
 
   if [[ "${has_sources}" != "true" && -z "${sidecars}" ]]; then
     _skip "datasources — no usable datasources; nothing to serve"
@@ -386,19 +398,12 @@ main() {
     fi
   fi
 
-  # Sidecars the live sessions demand, started if they are not already up.
-  # Nothing is stopped: a reload only ever adds what is now reachable. Only a
-  # DEMANDED sidecar is verified — the compose carries one for every project
-  # that ever selects it, and an undemanded one is deliberately not running.
-  local wanted="" service failed=0
+  # Only this project's selection can fail the run;
+  # another project's wedged sidecar is a warning.
+  local service failed=0 selected
   local verify_sidecars="" fresh_sidecars=""
-  # shellcheck disable=SC2046  # project paths are space-free; split on purpose
-  if ! wanted="$(_wanted_sidecars $(_devbot_live_session_projects) "${PROJECT_DIR}")"; then
-    wanted=""
-    _warn "datasources — could not read the catalogue; sidecars left as they are"
-  fi
+  selected="$(_datasources_selected "${PROJECT_DIR}")"
   for service in ${sidecars}; do
-    _list_has_word "${service}" "${wanted}" || continue
     verify_sidecars+=" ${service}"
     if _list_has "${service}" "$(_running_sidecars)"; then
       # Running is not the same as matching: this render may have re-allocated
@@ -413,7 +418,7 @@ main() {
         fresh_sidecars+=" ${service}"
       else
         _warn "datasources — sidecar '${service}' could not be reconciled with the rendered config"
-        failed=1
+        if _list_has_word "${service}" "${selected}"; then failed=1; fi
       fi
       continue
     fi
@@ -422,7 +427,7 @@ main() {
       fresh_sidecars+=" ${service}"
     else
       _warn "datasources — sidecar '${service}' failed to start; its manifest will not answer"
-      failed=1
+      if _list_has_word "${service}" "${selected}"; then failed=1; fi
     fi
   done
 
@@ -435,7 +440,7 @@ main() {
       _ok "datasources — ${name} answers"
     else
       _warn "datasources — ${name} is published but does not answer"
-      failed=1
+      if _list_has_word "${name}" "${selected}"; then failed=1; fi
     fi
   done
 
@@ -447,7 +452,7 @@ main() {
     port="$(_sidecar_port "${name}" "${sidecar_ports}")"
     if [[ -z "${port}" ]]; then
       _warn "datasources — sidecar '${name}' has no allocated port to verify"
-      failed=1
+      if _list_has_word "${name}" "${selected}"; then failed=1; fi
       continue
     fi
     tries="${DATASOURCES_RELOAD_PROBE_TRIES:-3}"
@@ -458,7 +463,7 @@ main() {
       _ok "datasources — ${name} answers"
     else
       _warn "datasources — sidecar '${name}' is running but does not answer"
-      failed=1
+      if _list_has_word "${name}" "${selected}"; then failed=1; fi
     fi
   done
 

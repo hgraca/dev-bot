@@ -4,23 +4,18 @@
 # Which sidecars a set of project opt-in lists actually wants.
 #
 # A sidecar datasource (opensearch, s3) is a heavyweight container served by its
-# own MCP server, so it is rendered and started only when some project opts into
-# it. Two callers need the same answer from different universes — render.sh from
-# the machine's configured projects, datasources/up-shared.sh from the live sessions —
-# so the rule lives here once and the two cannot drift.
+# own MCP server, so it is rendered — and therefore run — only when some project
+# opts into it. render.sh asks from the machine's configured projects;
+# functions.sh asks the same question to allocate the sidecar ports for init.
 #
 # `demanded_sidecars` / `filter_demanded_sidecars` are the pure rule. The static
 # gatherer below is the I/O edge that reads which projects exist and what they
-# opt into; it is what makes the render-side universe session-independent.
+# opt into.
 #
 # Internal helper — never a primary entry point.
 #
 # Usage:
-#     demand.py --names  [name...]        < catalogue.json  # wanted sidecars
-#     demand.py --filter [name...]        < catalogue.json  # catalogue, minus
-#                                                           # the unwanted sidecars
 #     demand.py --static-filter <global-config> [project-dir] < catalogue.json
-#     demand.py --projects-names <project-dir>... < catalogue.json
 # =============================================================================
 
 import json
@@ -119,26 +114,12 @@ def static_optin_names(global_config: str, project_dir=None) -> list:
     return names
 
 
-def _emit(mode: str, catalogue: dict, names: list) -> None:
-    # Space-joined, one line: the bash callers membership-test a name with
-    # `grep -F " ${name} "`, so a per-line list would never match more than the
-    # first name.
-    if mode.endswith("names"):
-        print(" ".join(sorted(demanded_sidecars(catalogue, [names]))))
-    else:
-        print(json.dumps(filter_demanded_sidecars(catalogue, [names])))
-
-
 def main():
     args = sys.argv[1:]
     if not args:
-        _fail("usage: demand.py --names|--filter|--static-names|--static-filter ...")
+        _fail("usage: demand.py --static-filter <global-config> [project-dir]")
 
     mode = args[0]
-
-    if mode in ("--names", "--filter"):
-        _emit(mode, load_catalogue(sys.stdin.read()), args[1:])
-        return
 
     if mode == "--static-filter":
         if len(args) < 2:
@@ -146,14 +127,6 @@ def main():
         catalogue = load_catalogue(sys.stdin.read())
         names = static_optin_names(args[1], args[2] if len(args) > 2 else None)
         print(json.dumps(filter_demanded_sidecars(catalogue, [names])))
-        return
-
-    if mode == "--projects-names":
-        catalogue = load_catalogue(sys.stdin.read())
-        names = []
-        for project_dir in args[1:]:
-            names.extend(project_optins(project_dir))
-        _emit(mode, catalogue, names)
         return
 
     _fail(f"unknown mode '{mode}'")

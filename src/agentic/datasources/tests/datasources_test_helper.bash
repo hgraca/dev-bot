@@ -293,3 +293,31 @@ SH
   export PATH="${SANDBOX_DIR}/compliantbin:${PATH}"
 }
 
+
+# A curl stub for a sidecar's own endpoint: one tools/list answer, recorded so a
+# test can assert the port the reload actually probed.
+_record_sidecar_curl() {
+  CURL_LOG="${SANDBOX_DIR}/curl-calls.log"
+  mkdir -p "${SANDBOX_DIR}/sidecarbin"
+  cat > "${SANDBOX_DIR}/sidecarbin/curl" <<SH
+#!/usr/bin/env bash
+printf '%s\\n' "\$*" >> "${CURL_LOG}"
+printf '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"opensearch_search"}]}}\\n'
+SH
+  chmod +x "${SANDBOX_DIR}/sidecarbin/curl"
+  export PATH="${SANDBOX_DIR}/sidecarbin:${PATH}"
+}
+
+# The same stub for a sidecar that answers nothing: a wedged server, or one
+# still resolving its dependencies.
+_record_dead_sidecar_curl() {
+  CURL_LOG="${SANDBOX_DIR}/curl-calls.log"
+  mkdir -p "${SANDBOX_DIR}/deadbin"
+  cat > "${SANDBOX_DIR}/deadbin/curl" <<SH
+#!/usr/bin/env bash
+printf '%s\\n' "\$*" >> "${CURL_LOG}"
+exit 7
+SH
+  chmod +x "${SANDBOX_DIR}/deadbin/curl"
+  export PATH="${SANDBOX_DIR}/deadbin:${PATH}"
+}

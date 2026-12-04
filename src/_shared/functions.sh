@@ -679,9 +679,9 @@ _devbot_lock_memory_index() {
 #   up.sh. Publishes the session file while holding the registry lock, so it can
 #   never land inside a teardown's probe+removal window: either the teardown sees
 #   it and aborts, or the teardown finished and this session's containers start
-#   after it. Records the project this session serves (default: the cwd) so a
-#   datasource sidecar's demand can be derived from the live set. Holds fd 210
-#   until release (or process exit).
+#   after it. Records the project this session serves (default: the cwd), which
+#   the datasources teardown and reload read as the live project set. Holds
+#   fd 210 until release (or process exit).
 #
 # _devbot_session_release — release this session; if it was the last, tear the
 #   containers down. The probe AND the teardown both run INSIDE the registry
@@ -749,10 +749,10 @@ _devbot_live_session_projects() {
 }
 
 _devbot_session_register() {
-  # The project this session serves, recorded so a sidecar's demand can be
-  # derived from the live set (_devbot_live_session_projects). Resolved in a
-  # subshell so the caller's cwd is untouched; an unreadable path is recorded
-  # verbatim, and no argument records the cwd.
+  # The project this session serves, recorded for the live project set
+  # (_devbot_live_session_projects). Resolved in a subshell so the caller's cwd
+  # is untouched; an unreadable path is recorded verbatim, and no argument
+  # records the cwd.
   local project_dir
   if [[ -n "${1:-}" ]]; then
     project_dir="$(cd "$1" 2>/dev/null && pwd || printf '%s' "$1")"
@@ -824,8 +824,8 @@ _devbot_session_release() {
   live="$(_devbot_live_session_count --prune)"
 
   if [[ ${live} -gt 0 ]]; then
-    # Sessions remain: converge module services to what THEY want, so a sidecar
-    # whose last consumer just left is stopped now rather than at the next boot.
+    # Sessions remain: run any module's reconcile.sh hook.
+    # None ships today.
     # The registry lock is already held (hence _DEVBOT_REGISTRY_LOCK_HELD) — a
     # module that took it again would deadlock. Quiet on purpose: a release must
     # not spray headers over the harness's exit.

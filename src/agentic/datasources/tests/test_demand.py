@@ -94,27 +94,6 @@ class TestFilterDemandedSidecars(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
-    def test_names_prints_the_demanded_sidecars(self):
-        code, out, _ = run_cli(["--names", "opensearch-prod"])
-        self.assertEqual(code, 0)
-        self.assertEqual(out.split(), ["opensearch-prod"])
-
-    def test_names_prints_nothing_when_nothing_is_demanded(self):
-        code, out, _ = run_cli(["--names"])
-        self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "")
-
-    def test_names_are_space_joined_so_a_bash_membership_test_matches(self):
-        code, out, _ = run_cli(["--names", "alpha", "beta"], TWO_SIDECARS)
-
-        self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "alpha beta")
-
-    def test_filter_prints_the_reduced_catalogue(self):
-        code, out, _ = run_cli(["--filter", "opensearch-prod"])
-        self.assertEqual(code, 0)
-        self.assertEqual(set(json.loads(out)), {"hotels", "opensearch-prod"})
-
     def test_an_unknown_mode_fails_loudly(self):
         code, _, err = run_cli(["--bogus"])
         self.assertEqual(code, 1)
@@ -204,28 +183,6 @@ class TestStaticCli(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertEqual(set(json.loads(out)), {"hotels", "s3-prod"})
-
-
-class TestProjectsNamesCli(unittest.TestCase):
-    def test_names_the_sidecars_the_given_projects_demand(self):
-        with tempfile.TemporaryDirectory() as d:
-            project = os.path.join(d, "p")
-            os.makedirs(project)
-            _write(
-                os.path.join(project, ".devbot.project.jsonc"),
-                '{"datasources": ["s3-prod"]}\n',
-            )
-
-            code, out, _ = run_cli(["--projects-names", project])
-
-        self.assertEqual(code, 0)
-        self.assertEqual(out.split(), ["s3-prod"])
-
-    def test_no_projects_demand_nothing(self):
-        code, out, _ = run_cli(["--projects-names"])
-
-        self.assertEqual(code, 0)
-        self.assertEqual(out.strip(), "")
 
 
 if __name__ == "__main__":
