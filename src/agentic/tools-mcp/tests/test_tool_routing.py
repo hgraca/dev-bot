@@ -4,6 +4,10 @@
 A name check is a smoke detector: it fails a tool named nowhere, never a weakly
 routed one. A tool named nowhere ships green and unused.
 
+The second half is stronger: every tool must appear in the one table an agent
+always carries, so the preference is complete rather than merely mentioned.
+Which agents load that skill is `src/_shared/tests/shell-strategy_tests.bats`.
+
 Usage: python3 -m unittest test_tool_routing.py -v
 """
 
@@ -34,6 +38,48 @@ NO_META = {
 # A skill's own `name: devbot:<tool>` frontmatter
 # is not a routing.
 FRONTMATTER = re.compile(r"\A---\r?\n.*?\r?\n---\r?\n", re.S)
+
+# The always-loaded skill that carries the "tool before the shell" rule.
+PREFERENCE_SKILL = ROOT / "src/agentic/dev/skills/shell-strategy/SKILL.md"
+PREFERENCE_HEADING = "## Prefer the tool over the shell"
+
+
+def preference_section(text: str) -> str:
+    """The skill's preference section, or "" when the heading is gone.
+
+    Sliced to the next `##` heading so the check reads the table, not the skill.
+    """
+    body = FRONTMATTER.sub("", text)
+    heading = re.search(rf"^{re.escape(PREFERENCE_HEADING)}\s*$", body, re.M)
+    if heading is None:
+        return ""
+    rest = body[heading.end() :]
+    following = re.search(r"^## ", rest, re.M)
+    return rest[: following.start()] if following else rest
+
+
+# The third column of the section's table: what the agent is told to call.
+TOOL_COLUMN = 3
+
+
+def tool_column(section: str) -> str:
+    """The table's Tool column, joined, and nothing else.
+
+    The hand-rolled column names the same tools as the commands they replace, so a
+    presence check over the whole section passes a tool it never recommends.
+    """
+    cells = []
+    for line in section.splitlines():
+        if not line.startswith("|"):
+            continue
+        parts = line.split("|")
+        if len(parts) <= TOOL_COLUMN:
+            continue
+        cell = parts[TOOL_COLUMN].strip()
+        if cell == "Tool" or set(cell) <= {"-", ":", " "}:
+            continue
+        cells.append(cell)
+    return "\n".join(cells)
 
 
 def instruction_files() -> list[pathlib.Path]:
@@ -129,6 +175,43 @@ class ToolRoutingTest(unittest.TestCase):
             if not any(routed_forms(name).search(text) for text in self.texts)
         ]
         self.assertEqual(offenders, [], "these tools are named in no instruction an agent reads")
+
+    def test_the_preference_section_exists(self):
+        self.assertTrue(PREFERENCE_SKILL.is_file(), f"{PREFERENCE_SKILL} is gone")
+        section = preference_section(PREFERENCE_SKILL.read_text(errors="ignore"))
+        self.assertGreater(
+            len(section.strip().splitlines()), 10, "the preference section is empty"
+        )
+
+    def test_every_tool_is_named_in_the_preference_section(self):
+        """The one table every agent carries must cover every tool on offer."""
+        section = preference_section(PREFERENCE_SKILL.read_text(errors="ignore"))
+        tools = tool_column(section)
+        offenders = [
+            str(script.relative_to(ROOT))
+            for name, script in self.tools
+            if not routed_forms(name).search(tools)
+        ]
+        self.assertEqual(
+            offenders, [], "these tools are missing from the preference table"
+        )
+
+
+    def test_the_preference_section_ends_at_the_next_heading(self):
+        text = "# t\n\n## Prefer the tool over the shell\n\nbody\n\n## Next\n\nx\n"
+        self.assertEqual(preference_section(text).strip(), "body")
+
+    def test_a_missing_preference_section_is_not_a_pass(self):
+        self.assertEqual(preference_section("# t\n\n## Other\n\nx\n"), "")
+
+    def test_the_tool_column_is_the_third_cell(self):
+        section = "| Action | Hand-rolled | Tool |\n| --- | --- | --- |\n| x | `a` | `b` |\n"
+        self.assertEqual(tool_column(section).strip(), "`b`")
+
+    def test_a_tool_in_the_hand_rolled_column_is_not_covered(self):
+        """The regression the check exists for: named as a command, not as a tool."""
+        section = "| Action | Hand-rolled | Tool |\n| --- | --- | --- |\n| x | `bats-run` | `git-report` |\n"
+        self.assertIsNone(routed_forms("bats-run").search(tool_column(section)))
 
     def test_every_script_describes_itself(self):
         self.assertEqual(self.failed, set(), "these scripts produced no usable mcp-meta")
