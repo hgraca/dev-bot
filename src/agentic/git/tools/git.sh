@@ -95,10 +95,82 @@ _bump_minor() {
   normalised="$(_normalise_version "$1")" || return 1
   IFS=. read -r major minor third fourth <<<"${normalised}"
   if [[ "${major}" == "0" ]]; then
-    printf '0.%s.%s.0\n' "${minor}" "$((third + 1))"
+    printf '0.%s.%s.0\n' "${minor}" "$((10#${third} + 1))"
   else
-    printf '%s.%s.0\n' "${major}" "$((minor + 1))"
+    printf '%s.%s.0\n' "${major}" "$((10#${minor} + 1))"
   fi
+}
+
+# Next major: X.Y.Z → (X+1).0.0, and for the unstable shape 0.X.Y.Z →
+# 0.(X+1).0.0 — the leading zero only marks the release unstable, so the major
+# is the second component there, not the first.
+_bump_major() {
+  local normalised major minor third fourth
+  normalised="$(_normalise_version "$1")" || return 1
+  IFS=. read -r major minor third fourth <<<"${normalised}"
+  if [[ "${major}" == "0" ]]; then
+    printf '0.%s.0.0\n' "$((10#${minor} + 1))"
+  else
+    printf '%s.0.0\n' "$((10#${major} + 1))"
+  fi
+}
+
+# Next patch: the last component moves — X.Y.Z → X.Y.(Z+1), 0.X.Y.Z →
+# 0.X.Y.(Z+1).
+_bump_patch() {
+  local normalised major minor third fourth
+  normalised="$(_normalise_version "$1")" || return 1
+  IFS=. read -r major minor third fourth <<<"${normalised}"
+  if [[ "${major}" == "0" ]]; then
+    printf '0.%s.%s.%s\n' "${minor}" "${third}" "$((10#${fourth} + 1))"
+  else
+    printf '%s.%s.%s\n' "${major}" "${minor}" "$((10#${third} + 1))"
+  fi
+}
+
+# Conventional Commit headers, in the shape the forensics parser reads
+# (`<type>(<scope>) <TICKET>!: subject`): the ticket token sits between the
+# scope and the colon, so it must not hide the breaking marker or the type.
+_CONV_BREAKING='^[a-z]+(\([^)]*\))?([[:space:]]+[A-Z][A-Z0-9]*-[0-9]+)?!:'
+_CONV_FEAT='^feat(\([^)]*\))?([[:space:]]+[A-Z][A-Z0-9]*-[0-9]+)?:'
+
+# The strongest Conventional Commits signal in a revision range:
+# `<kind>\t<sha>\t<subject>`, newest-first within a kind. A type/scope ending
+# in an exclamation mark, or a `BREAKING CHANGE:`/`BREAKING-CHANGE:` footer, is
+# major; a `feat` is minor; every other commit is patch. Merge commits carry no
+# signal of their own and would only add a subject that never matches.
+_conventional_bump() { # <range>
+  local range="$1" sha subject kind minor_line="" patch_line=""
+  while IFS=$'\t' read -r sha subject; do
+    kind="patch"
+    if [[ "${subject}" =~ ${_CONV_BREAKING} ]]; then
+      kind="major"
+    # The footer needs the whole body, so it is read only when the subject is
+    # quiet. `grep` on a here-string: piping `git log` into `grep -q` would
+    # SIGPIPE the log, and pipefail would then call a match a failure.
+    elif grep -qE '^BREAKING[ -]CHANGE:' <<<"$(git log -1 --format=%b "${sha}")"; then
+      kind="major"
+    elif [[ "${subject}" =~ ${_CONV_FEAT} ]]; then
+      kind="minor"
+    fi
+    case "${kind}" in
+      major)
+        printf 'major\t%s\t%s\n' "${sha}" "${subject}"
+        return 0
+        ;;
+      minor) [[ -n "${minor_line}" ]] || minor_line="minor"$'\t'"${sha}"$'\t'"${subject}" ;;
+      *) [[ -n "${patch_line}" ]] || patch_line="patch"$'\t'"${sha}"$'\t'"${subject}" ;;
+    esac
+  done < <(git log --no-merges --format='%H%x09%s' "${range}")
+  printf '%s\n' "${minor_line:-${patch_line}}"
+}
+
+# The tag's commit is what makes the range readable: `ls-remote` answers with a
+# sha, not with the commits behind it, so a tag the checkout never fetched
+# cannot be classified and guessing would fake a deliberate bump.
+_assert_tag_fetched() { # <tag> <remote>
+  git rev-parse --verify --quiet "refs/tags/$1^{commit}" >/dev/null 2>&1 \
+    || _fatal "tag $1 is not in this checkout — run 'git fetch --tags $2' to read the commits since it"
 }
 
 # Read-only: resolves the default branch without writing

@@ -110,6 +110,12 @@ release() {
   run bash -c "cd '$WORK' && bash '$SCRIPT' $*"
 }
 
+# Same, keeping stderr out of `$output`: `tag.sh version` prints its diagnostics
+# there, so stdout stays machine-readable and is asserted verbatim.
+release_split() {
+  run --separate-stderr bash -c "cd '$WORK' && bash '$SCRIPT' $*"
+}
+
 # A release is publishable only against a tag that exists and is pushed — the
 # order the skill enforces. Tests that expect a release to happen set this up
 # first; the tests that prove the gate omit it.

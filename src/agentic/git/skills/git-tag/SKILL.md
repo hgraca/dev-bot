@@ -23,9 +23,18 @@ approved the plan from step 3 — not even to "check" something first.
 bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" version [--version "$1"]
 ```
 
-Pass `--version` only when the user supplied one. A `FATAL:` here means the
-version is invalid, is already tagged, or the remote has no tags to bump (a
-first release needs an explicit version) — tell the user and stop.
+Pass `--version` only when the user supplied one. Without it the version is derived
+from the commits since the newest tag on the remote: a type or scope followed by an
+exclamation mark, or a `BREAKING CHANGE:` / `BREAKING-CHANGE:` footer, is a major
+bump (the second component while the version is `0.x.y.z`), `feat:` is minor, and
+anything else is patch. The commits counted and the reason for the bump go to
+stderr — read them, and show them when the number is not what the user expected.
+The range is `<newest tag>..HEAD`, so release from the branch that carries what
+will be published: a branch behind the default branch under-counts.
+
+A `FATAL:` here means the version is invalid, is already tagged, the newest tag
+was never fetched locally, nothing has landed since it, or the remote has no tags
+to bump (a first release needs an explicit version) — tell the user and stop.
 
 ## 2. Write the release notes
 

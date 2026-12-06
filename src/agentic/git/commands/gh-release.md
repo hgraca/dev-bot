@@ -6,4 +6,4 @@ description: Make a GitHub release — tag the current branch, push it, and publ
 Load the `devbot:gh-release` skill and follow it.
 
 The optional argument (`$1`) is the version to release, e.g. `1.6.0`. When it is
-absent, the skill resolves the next minor from the remote's newest tag.
+absent, the skill derives it from the commits since the remote's newest tag.

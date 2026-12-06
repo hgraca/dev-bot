@@ -25,9 +25,12 @@ user has approved the combined preview from step 3.
 bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" version [--version "$1"]
 ```
 
-Pass `--version` only when the user supplied one. A `FATAL:` here means the
-version is invalid, already tagged, or the remote has no tags to bump — tell the
-user and stop.
+Pass `--version` only when the user supplied one. Without it the version is derived
+from the commits since the newest tag on the remote — `devbot:git-tag` step 1
+carries the rules — and the range and the reason are printed on stderr; show them
+when the number is not what the user expected. A `FATAL:` here means the version
+is invalid, is already tagged, the newest tag was never fetched locally, nothing
+has landed since it, or the remote has no tags to bump — tell the user and stop.
 
 Then load the `devbot:git-changelog` context skill and produce
 `release.v<VERSION>.no-vcs.md` (dots turned into dashes) at the repo root — the

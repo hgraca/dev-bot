@@ -5,7 +5,8 @@
 # Deterministic half of the `devbot:git-tag` skill. Every subcommand is
 # non-interactive; the approval gate lives in the skill, not here.
 #
-#   version  — resolve the version to tag (remote's newest tag, or validate)
+#   version  — resolve the version to tag (bump the remote's newest tag by the
+#              span's commits, or validate an explicit one)
 #   plan     — print the tag approval preview (read-only, mutates nothing)
 #   merge    — squash the branch's fixups, then merge it into the default branch
 #   tag      — create the annotated tag from the notes file
@@ -65,7 +66,25 @@ cmd_version() {
   local last
   last="$(_last_remote_tag "${remote}")"
   [[ -n "${last}" ]] || _fatal "no version tags on remote '${remote}' — pass an explicit version"
-  _bump_minor "${last}"
+  _assert_tag_fetched "${last}" "${remote}"
+
+  # Bump by what the release carries, not by the tag counter: a mechanical bump
+  # would publish a breaking change as a patch.
+  local range="${last}..HEAD" count kind sha subject
+  count="$(git rev-list --count --no-merges "${range}")"
+  [[ "${count}" -gt 0 ]] \
+    || _fatal "no commits since ${last} in ${range} — nothing to release (fetch or switch to the release branch first)"
+
+  IFS=$'\t' read -r kind sha subject < <(_conventional_bump "${range}")
+  printf 'version: %s commit(s) in %s — %s bump on %s (%s)\n' \
+    "${count}" "${range}" "${kind}" "${sha:0:7}" "${subject}" >&2
+
+  case "${kind}" in
+    major) _bump_major "${last}" ;;
+    minor) _bump_minor "${last}" ;;
+    patch) _bump_patch "${last}" ;;
+    *) _fatal "version: could not classify the commits in ${range}" ;;
+  esac
 }
 
 # ── plan ─────────────────────────────────────────────────────────────────────

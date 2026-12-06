@@ -12,33 +12,140 @@ setup() {
   SCRIPT="$MODULE_DIR/tools/tag.sh"
 }
 
-# ── version: derived from the remote ─────────────────────────────────────────
+# ── version: derived from the remote and the commit range ────────────────────
 
-@test "version: no argument bumps the remote's newest tag to the next minor" {
-  release version
+# One commit on the branch under test, with an arbitrary (possibly multi-line)
+# message: a release's bump is decided by the messages since the last tag.
+commit_as() { # <message>
+  printf '%s\n' "${BATS_TEST_NUMBER}-$RANDOM" > "$WORK/file.txt"
+  git -C "$WORK" add -A
+  git -C "$WORK" commit -q -m "$1"
+}
+
+@test "version: a commit with no conventional signal yields a patch bump" {
+  release_split version
+
+  assert_success
+  assert_output "1.4.1"
+}
+
+@test "version: a feat commit yields a minor bump" {
+  commit_as "feat: offer the port again"
+
+  release_split version
 
   assert_success
   assert_output "1.5.0"
 }
 
-@test "version: a patch release on the remote still yields the next minor" {
-  git -C "$WORK" tag 1.4.1
-  git -C "$WORK" push -q origin 1.4.1
+@test "version: a scoped type with ! yields a major bump" {
+  commit_as "feat(bus)!: drop the public port method"
 
-  release version
+  release_split version
+
+  assert_success
+  assert_output "2.0.0"
+}
+
+@test "version: a ticket token does not hide a breaking marker" {
+  commit_as "feat(api) PROJ-1!: drop the public port method"
+
+  release_split version
+
+  assert_success
+  assert_output "2.0.0"
+}
+
+@test "version: a ticket token does not hide a feat" {
+  commit_as "feat TP-7041: offer the port again"
+
+  release_split version
 
   assert_success
   assert_output "1.5.0"
+}
+
+@test "version: a ticket token after a scope still counts as a feat" {
+  commit_as "feat(bus) TP-12: offer the port again"
+
+  release_split version
+
+  assert_success
+  assert_output "1.5.0"
+}
+
+@test "version: a BREAKING CHANGE footer yields a major bump" {
+  commit_as $'fix: rename the accessor\n\nBREAKING CHANGE: the old accessor is gone'
+
+  release_split version
+
+  assert_success
+  assert_output "2.0.0"
+}
+
+@test "version: a BREAKING-CHANGE footer yields a major bump" {
+  commit_as $'chore: reshuffle the port\n\nBREAKING-CHANGE: the port moved'
+
+  release_split version
+
+  assert_success
+  assert_output "2.0.0"
+}
+
+@test "version: the strongest signal in the range wins" {
+  commit_as "feat: one"
+  commit_as "fix: two"
+  commit_as "feat!: three"
+
+  release_split version
+
+  assert_success
+  assert_output "2.0.0"
+}
+
+@test "version: the range starts at the newest tag on the remote" {
+  commit_as "fix: quiet one"
+  git -C "$WORK" tag 1.4.1
+  git -C "$WORK" push -q origin 1.4.1
+  commit_as "fix: quiet two"
+
+  release_split version
+
+  assert_success
+  assert_output "1.4.2"
+}
+
+@test "version: the range and the reason are reported on stderr" {
+  commit_as "feat: offer the port again"
+
+  release_split version
+
+  assert_success
+  assert_output "1.5.0"
+  assert_stderr --partial "in 1.4.0..HEAD — minor bump"
+  assert_stderr --partial "minor bump"
+  assert_stderr --partial "feat: offer the port again"
+}
+
+@test "version: nothing since the newest tag refuses to guess" {
+  git -C "$WORK" tag 1.5.0
+  git -C "$WORK" push -q origin 1.5.0
+
+  release_split version
+
+  assert_failure
+  assert_stderr --partial "no commits since 1.5.0"
 }
 
 @test "version: an annotated tag is not misread as its peeled ^{} ref" {
   git -C "$WORK" tag -a 1.5.0 -m "annotated"
   git -C "$WORK" push -q origin 1.5.0
+  commit_as "fix: quiet one"
 
-  release version
+  release_split version
 
   assert_success
-  assert_output "1.6.0"
+  assert_output "1.5.1"
 }
 
 @test "version: a remote with no tags refuses to guess" {
@@ -52,10 +159,10 @@ setup() {
   git -C "$WORK" tag nightly
   git -C "$WORK" push -q origin nightly
 
-  release version
+  release_split version
 
   assert_success
-  assert_output "1.5.0"
+  assert_output "1.4.1"
 }
 
 @test "version: a remote carrying only non-version tags refuses to guess" {
@@ -68,24 +175,59 @@ setup() {
   assert_output --partial "FATAL:"
 }
 
-@test "version: a four-part remote tag bumps the third component" {
-  git -C "$WORK" tag 0.7.4.0
-  git -C "$WORK" push -q empty main refs/tags/0.7.4.0
+@test "version: a tag that is missing locally refuses with the fetch remediation" {
+  git -C "$WORK" tag 1.4.9
+  git -C "$WORK" push -q origin 1.4.9
+  git -C "$WORK" tag -d 1.4.9 >/dev/null
 
-  release version --remote empty
+  release_split version
 
-  assert_success
-  assert_output "0.7.5.0"
+  assert_failure
+  assert_stderr --partial "git fetch --tags origin"
 }
 
-@test "version: the unstable major-zero prefix shifts the bump to the third component" {
+@test "version: an unstable release bumps the fourth component for a patch" {
+  git -C "$WORK" tag 0.7.4.0
+  git -C "$WORK" push -q empty main refs/tags/0.7.4.0
+  commit_as "fix: quiet one"
+
+  release_split version --remote empty
+
+  assert_success
+  assert_output "0.7.4.1"
+}
+
+@test "version: the unstable major-zero prefix shifts the minor bump to the third component" {
   git -C "$WORK" tag 0.1.2.3
   git -C "$WORK" push -q empty main refs/tags/0.1.2.3
+  commit_as "feat: loud one"
 
-  release version --remote empty
+  release_split version --remote empty
 
   assert_success
   assert_output "0.1.3.0"
+}
+
+@test "version: the unstable major-zero prefix shifts the major bump to the second component" {
+  git -C "$WORK" tag 0.7.4.0
+  git -C "$WORK" push -q empty main refs/tags/0.7.4.0
+  commit_as "feat!: breaking one"
+
+  release_split version --remote empty
+
+  assert_success
+  assert_output "0.8.0.0"
+}
+
+@test "version: a component with a leading zero is not read as octal" {
+  git -C "$WORK" tag 0.7.4.09
+  git -C "$WORK" push -q empty main refs/tags/0.7.4.09
+  commit_as "fix: quiet one"
+
+  release_split version --remote empty
+
+  assert_success
+  assert_output "0.7.4.10"
 }
 
 @test "version: a three-part major-zero tag is not a version tag" {
