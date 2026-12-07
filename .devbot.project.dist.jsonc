@@ -14,7 +14,10 @@
   // (false) wins and every reinit also writes a blanket `.agents/memory`
   // exclude, so captures stay local and invisible to git.
   "workspace": {
-    "commit_memory": true
+    "type": "repo",
+    "commit_memory": true,
+    "workflow": "worktrees",
+    "allow_force_push": true
   },
   // Opt in BY NAME to datasources declared in .devbot.global.jsonc. Only these
   // are registered with this project's harness — the rest cost nothing, not
