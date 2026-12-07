@@ -166,21 +166,6 @@ MOCK
   echo "${dir}"
 }
 
-# Build a PATH whose only tool is a `curl` stub that prints an HTTP status and
-# succeeds — the shape of `curl -s -o /dev/null -w '%{http_code}'`.
-_curl_status_stub_path() {
-  local code="$1"
-  local dir
-  dir="$(mktemp -d)"
-  cat > "${dir}/curl" <<MOCK
-#!/usr/bin/env bash
-printf '%s' '${code}'
-exit 0
-MOCK
-  chmod +x "${dir}/curl"
-  echo "${dir}"
-}
-
 @test "wait helper returns 0 when the gateway answers" {
   local stub
   stub="$(_curl_stub_path 0)"
