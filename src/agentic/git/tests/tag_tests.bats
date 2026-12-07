@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
 # src/agentic/git/tests/tag_tests.bats
-# Tests for the git tag helper (tools/tag.sh) — the git half of the release
+# Tests for the git tag helper (tools/tag.mcp.sh) — the git half of the release
 # tooling. The sandbox lives in release_test_helper.bash.
 # =============================================================================
 
@@ -9,7 +9,7 @@ load 'release_test_helper'
 
 setup() {
   release_test_setup
-  SCRIPT="$MODULE_DIR/tools/tag.sh"
+  SCRIPT="$MODULE_DIR/tools/tag.mcp.sh"
 }
 
 # ── version: derived from the remote and the commit range ────────────────────

@@ -234,7 +234,7 @@ _new_shallow_sandbox() {
 
 # Publish a newer release in origin: advance main with a commit touching
 # $1=<file> with content $2, tag it $3. When $4 is given the tag is annotated
-# carrying that message — the shape tag.sh produces from a release file;
+# carrying that message — the shape tag.mcp.sh produces from a release file;
 # without it the tag stays lightweight, as the older fixtures are.
 _publish_release() {
   local file="$1" content="$2" version="$3" notes="${4:-}"
@@ -243,7 +243,7 @@ _publish_release() {
   git -C "${ORIGIN}" add "${file}"
   git -C "${ORIGIN}" commit -qm "release ${version}"
   if [[ -n "${notes}" ]]; then
-    # -F + --cleanup=whitespace mirrors tag.sh: -m defaults to `strip`, which
+    # -F + --cleanup=whitespace mirrors tag.mcp.sh: -m defaults to `strip`, which
     # would delete the release file's "# Release vX" heading as a comment.
     printf '%s' "${notes}" > "${ORIGIN}/.release-notes"
     git -C "${ORIGIN}" tag -a "${version}" --cleanup=whitespace -F "${ORIGIN}/.release-notes"

@@ -677,7 +677,7 @@ print_summary() {
 # ── Release notes ─────────────────────────────────────────────────────────────
 # Print the notes of every release between $1 and $2: strictly newer than $1,
 # up to and including $2, oldest first. A release stores its notes as the
-# annotated tag message (tag.sh writes release.v<VERSION>.no-vcs.md with -F),
+# annotated tag message (tag.mcp.sh writes release.v<VERSION>.no-vcs.md with -F),
 # which _fetch_tags has already brought down — the file itself is local-only.
 _print_release_notes() {
   local from="$1" to="$2"

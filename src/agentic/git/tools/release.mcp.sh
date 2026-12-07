@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/git/tools/release.sh
+# src/agentic/git/tools/release.mcp.sh
+# description: Publish a GitHub release for a pushed tag (GitHub half of devbot:gh-release).
 #
 # Deterministic half of the `devbot:gh-release` skill. Every subcommand is
 # non-interactive; the approval gate lives in the skill, not here.
@@ -8,7 +9,7 @@
 #   plan     — print the GitHub release preview (read-only, mutates nothing)
 #   release  — publish a GitHub release for a pushed tag
 #
-# The git half (merge, tag, push) lives in tag.sh; both source the shared
+# The git half (merge, tag, push) lives in `devbot tool tag`; both source the shared
 # plumbing in git.sh. `gh` is optional — a missing or unauthenticated CLI
 # degrades to a warning, never a failure.
 #
@@ -17,6 +18,16 @@
 # =============================================================================
 
 set -euo pipefail
+
+# MCP discovery contract: answer `mcp-meta`, then anything else runs the CLI.
+case "${1:-}" in
+  mcp-meta)
+    cat <<'JSON'
+{"name":"release","description":"Publish a GitHub release for a pushed tag (GitHub half of devbot:gh-release).","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: plan | release, with their options."}},"required":["args"]}}
+JSON
+    exit 0
+    ;;
+esac
 
 _GIT_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Sourced first: the shell-floor gate lives there, and git.sh's
@@ -80,7 +91,7 @@ _release_blocker() { # <version> <notes-file or empty>
       fi
     done
     RELEASE_TAG_ABSENT=1
-    RELEASE_BLOCKER="tag ${version} does not exist — run 'tag.sh tag' first"
+    RELEASE_BLOCKER="tag ${version} does not exist — run 'devbot tool tag tag' first"
     return 0
   fi
   # The notes are the tag's content and the release body, so the comparison
@@ -90,7 +101,7 @@ _release_blocker() { # <version> <notes-file or empty>
     RELEASE_BLOCKER="the tag exists, so --notes-file is required to compare it"
     return 0
   fi
-  # tag.sh stores the notes verbatim (--cleanup=whitespace), so the heading is
+  # devbot tool tag stores the notes verbatim (--cleanup=whitespace), so the heading is
   # part of the message; comparing it keeps `# Release v1.4.0` from matching a
   # release for v1.5.0 whose remaining lines happen to be equal.
   tag_body="$(git tag -l --format='%(contents)' "${version}" 2>/dev/null \
@@ -110,7 +121,7 @@ _release_blocker() { # <version> <notes-file or empty>
     if _assert_release_identity "${remote}"; then return 0; fi
     remote_sha="$(_remote_tag_sha "${remote}" "${version}")"
     if [[ -z "${remote_sha}" ]]; then
-      RELEASE_BLOCKER="tag ${version} is not on '${remote}' — run 'tag.sh push' first"
+      RELEASE_BLOCKER="tag ${version} is not on '${remote}' — run 'devbot tool tag push' first"
       return 0
     fi
     if [[ "${remote_sha}" != "${local_sha}" ]]; then
@@ -242,7 +253,7 @@ cmd_release() {
 
 _usage() {
   cat <<'EOF'
-Usage: release.sh <subcommand> [options]
+Usage: devbot tool release <subcommand> [options]
 
 Subcommands:
   plan     --version V [--remotes a,b]                     print the release preview
@@ -253,7 +264,7 @@ Subcommands:
 Environment:
   RELEASE_GH   path to the GitHub CLI (default: gh)
 
-The git half — merge, tag, push — is tools/tag.sh.
+The git half — merge, tag, push — is `devbot tool tag`.
 EOF
 }
 

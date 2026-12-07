@@ -193,12 +193,21 @@ cmd_datasources() {
   esac
 }
 
+# A dispatchable tool declares a "# description:" line in its first 20 lines —
+# the same contract `devbot list tools` renders. Libraries and helpers that
+# merely live in a tools/ dir (git.sh, functions.sh) do not, and must never be
+# exec'd as commands: running a sourced library just defines functions and exits.
+_tool_has_description() {
+  head -n 20 "$1" 2>/dev/null | grep -qE '^[[:space:]]*# description:'
+}
+
 # List available tool names from both agentic and tools modules.
 _list_tool_names() {
   local -a tool_dirs=("${DEV_BOT_ROOT}/src/agentic/"*/)
   tool_dirs+=("${DEV_BOT_ROOT}/src/tools/"*/)
   for tool_dir in "${tool_dirs[@]}"; do
     while IFS= read -r -d '' sh; do
+      _tool_has_description "${sh}" || continue
       echo "  $(basename "${sh}" .sh)"
     done < <(find "${tool_dir}tools" -name '*.sh' -type f -print0 2>/dev/null)
   done
@@ -215,9 +224,11 @@ cmd_tool() {
     exit 1
   fi
 
-  # Find the tool script by searching all modules
+  # Find the tool script by searching all modules. Only scripts that declare a
+  # description are tools; a sourced library in tools/ (git.sh) is skipped.
   local tool_script=""
   while IFS= read -r -d '' sh; do
+    _tool_has_description "${sh}" || continue
     local base
     base="$(basename "${sh}" .sh)"
     # Accept both "qmd.mcp" and bare "qmd" (the scripts are <name>.mcp.sh)

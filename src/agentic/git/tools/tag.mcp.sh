@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/git/tools/tag.sh
+# src/agentic/git/tools/tag.mcp.sh
+# description: Resolve the version and merge/tag/push a release (git half of devbot:git-tag).
 #
 # Deterministic half of the `devbot:git-tag` skill. Every subcommand is
 # non-interactive; the approval gate lives in the skill, not here.
@@ -20,6 +21,16 @@
 # =============================================================================
 
 set -euo pipefail
+
+# MCP discovery contract: answer `mcp-meta`, then anything else runs the CLI.
+case "${1:-}" in
+  mcp-meta)
+    cat <<'JSON'
+{"name":"tag","description":"Resolve the version and merge/tag/push a release (git half of devbot:git-tag).","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: version | plan | merge | tag | push, with their options."}},"required":["args"]}}
+JSON
+    exit 0
+    ;;
+esac
 
 _GIT_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # The skill documents running this tool with DEV_BOT_ROOT unset; derive it from
@@ -191,7 +202,7 @@ cmd_plan() {
 
     printf '\n### What happens on approval\n\n'
     printf '1. Create the annotated tag `%s` at `%s`:\n' "${version}" "${ref_commit}"
-    printf '   `tag.sh tag --tag-only --version %s --ref %s --notes-file <notes>`\n' \
+    printf '   `devbot tool tag tag --tag-only --version %s --ref %s --notes-file <notes>`\n' \
       "${version}" "${ref_commit}"
     printf '2. Push only `%s` to %s.\n' "${version}" "$(_format_remotes "${remotes}")"
     printf '\n_No VCS change has been made yet._\n'
@@ -641,7 +652,7 @@ cmd_push() {
 
 _usage() {
   cat <<'EOF'
-Usage: tag.sh <subcommand> [options]
+Usage: devbot tool tag <subcommand> [options]
 
 Subcommands:
   version  [--version V] [--remote R]                     resolve the version to tag

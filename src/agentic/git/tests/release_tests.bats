@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # =============================================================================
 # src/agentic/git/tests/release_tests.bats
-# Tests for the GitHub release helper (tools/release.sh) — the GitHub half of
+# Tests for the GitHub release helper (tools/release.mcp.sh) — the GitHub half of
 # the release tooling. The sandbox lives in release_test_helper.bash.
 # =============================================================================
 
@@ -9,7 +9,7 @@ load 'release_test_helper'
 
 setup() {
   release_test_setup
-  SCRIPT="$MODULE_DIR/tools/release.sh"
+  SCRIPT="$MODULE_DIR/tools/release.mcp.sh"
 }
 
 # ── plan: the release preview ────────────────────────────────────────────────
@@ -121,7 +121,7 @@ setup() {
 
   assert_failure
   assert_output --partial 'tag 1.5.0 does not exist'
-  assert_output --partial 'tag.sh tag'
+  assert_output --partial 'devbot tool tag tag'
 
   run cat "$GH_LOG"
   refute_output --partial 'release create'
@@ -159,16 +159,16 @@ setup() {
 
   assert_failure
   assert_output --partial "is not on 'ghost'"
-  assert_output --partial 'tag.sh push'
+  assert_output --partial 'devbot tool tag push'
 
   run cat "$GH_LOG"
   refute_output --partial 'release create'
 }
 
-@test "release: end to end after tag.sh creates and pushes the tag" {
-  (cd "$WORK" && bash "$MODULE_DIR/tools/tag.sh" tag --tag-only --version 1.5.0 \
+@test "release: end to end after tag.mcp.sh creates and pushes the tag" {
+  (cd "$WORK" && bash "$MODULE_DIR/tools/tag.mcp.sh" tag --tag-only --version 1.5.0 \
     --ref "$(git -C "$WORK" rev-parse HEAD)" --notes-file "$NOTES" >/dev/null)
-  (cd "$WORK" && bash "$MODULE_DIR/tools/tag.sh" push --tag-only --version 1.5.0 \
+  (cd "$WORK" && bash "$MODULE_DIR/tools/tag.mcp.sh" push --tag-only --version 1.5.0 \
     --remotes ghost >/dev/null)
 
   release release --version 1.5.0 --notes-file "$NOTES" --remotes ghost

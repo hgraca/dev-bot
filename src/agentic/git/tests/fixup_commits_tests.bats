@@ -257,7 +257,7 @@ setup() {
 
 @test "the release recipe keeps the protected path off the local merge" {
   grep -qi 'the PR merge replaces the local merge' "$TAG_FLAT"
-  grep -qi 'do not run `tag.sh merge`' "$TAG_FLAT"
+  grep -qi 'do not run `devbot tool tag merge`' "$TAG_FLAT"
 }
 
 @test "the release merge path guards against publishing vault commits" {

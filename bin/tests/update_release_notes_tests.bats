@@ -2,7 +2,7 @@
 # =============================================================================
 # bin/tests/update_release_notes_tests.bats
 # bin/update.sh — the release-notes section printed at the end of a move.
-# A release carries its notes as the annotated tag message (tag.sh publishes
+# A release carries its notes as the annotated tag message (tag.mcp.sh publishes
 # release.v<VERSION>.no-vcs.md with `git tag -a -F`), so the section is built
 # from the tags between the version being left and the version being landed on.
 #

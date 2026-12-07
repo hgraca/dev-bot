@@ -115,12 +115,12 @@ _require_docker() {
 @test "the entry points inherit the refusal" {
   _require_docker "${FLOOR}"
 
-  # release.sh sources the library for the gate alone; a tool that forgets the
+  # release.mcp.sh sources the library for the gate alone; a tool that forgets the
   # source would run here instead of refusing.
   run docker run --rm --network none -v "${PROJECT_ROOT}:/repo:ro,z" \
     "bash:3.2" bash -c '
       fail=0
-      for s in bin/devbot src/agentic/git/tools/release.sh; do
+      for s in bin/devbot src/agentic/git/tools/release.mcp.sh; do
         out="$(bash "/repo/${s}" help 2>&1)" && {
           printf "%s ran below the floor\n" "${s}"
           fail=1
@@ -179,8 +179,8 @@ _require_docker() {
   # so an empty output means every surface carries the floor.
   run grep -L '5\.2' \
     src/_shared/functions.sh Makefile README.md install.sh \
-    src/agentic/git/tools/worktree.sh src/agentic/git/tools/release.sh \
-    src/agentic/git/tools/git.sh src/agentic/git/tools/tag.sh
+    src/agentic/git/tools/worktree.sh src/agentic/git/tools/release.mcp.sh \
+    src/agentic/git/tools/git.sh src/agentic/git/tools/tag.mcp.sh
 
   # grep -L exits 0 even when it lists a file, so the EMPTY output is the
   # assertion: a listed name is a surface that lost the floor.

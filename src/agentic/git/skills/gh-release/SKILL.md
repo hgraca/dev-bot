@@ -11,7 +11,7 @@ asking to "make a release" needs nothing else.
 
 The git half **is** the `devbot:git-tag` skill; follow it, but gate once over a
 combined preview (step 3) instead of the tag skill's own gate. Everything
-deterministic lives in `tools/tag.sh` (git) and `tools/release.sh` (GitHub);
+deterministic lives in `devbot tool tag` (git) and `devbot tool release` (GitHub);
 you gather input, gate, and call them.
 
 ## Never change the VCS before the user approves
@@ -22,7 +22,7 @@ user has approved the combined preview from step 3.
 ## 1. Resolve the version and write the notes
 
 ```
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" version [--version "$1"]
+devbot tool tag version [--version "$1"]
 ```
 
 Pass `--version` only when the user supplied one. Without it the version is derived
@@ -44,7 +44,7 @@ which the release should go to** before rendering the preview; with a single
 remote, use it without asking.
 
 In a polyrepo project, every command in steps 1–4 must run in the **owning project**,
-not the session root. Resolve it and `cd` once — `tag.sh`, `release.sh`, `git` and `gh` all act on
+not the session root. Resolve it and `cd` once — `devbot tool tag`, `devbot tool release`, `git` and `gh` all act on
 the current checkout:
 
 ```bash
@@ -60,10 +60,10 @@ to every `gh` call. The polyrepo root has no remote, so a command run there reso
 Render both halves — the git steps and the GitHub step — as a single preview:
 
 ```
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" plan \
+devbot tool tag plan \
   --version "<version>" --notes-file "release.v<VERSION>.no-vcs.md" \
   --remotes <comma-separated remotes>
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/release.sh" plan \
+devbot tool release plan \
   --version "<version>" --notes-file "release.v<VERSION>.no-vcs.md" \
   --remotes <comma-separated remotes>
 ```
@@ -73,17 +73,17 @@ approval. A change request means going back, re-rendering both, and asking
 again.
 
 **When the tag is already pushed** — the git half is done — show only the
-`release.sh plan` output and, on approval, run only the `release` step of step 4.
+`devbot tool release plan` output and, on approval, run only the `release` step of step 4.
 
 **When the release commit is already merged and the local default branch must
 not move** (the PR is merged, or the local default branch is ahead/diverged),
 use the tag-only path — fetch the release branch first (`git fetch <remote>
 <default>`), because the plan resolves the remote's tip while `tag` needs that
-commit locally: `tag.sh plan --tag-only --version <version>
+commit locally: `devbot tool tag plan --tag-only --version <version>
 --ref <release-commit> --notes-file <notes file> --remotes <remotes>`, then
-`tag.sh tag --tag-only --ref <the SHA the plan printed>` (never the branch ref —
-it can advance between the approval and the tag), `tag.sh push --tag-only`, and
-`release.sh release`. The plan has no merge step and no branch push, so the
+`devbot tool tag tag --tag-only --ref <the SHA the plan printed>` (never the branch ref —
+it can advance between the approval and the tag), `devbot tool tag push --tag-only`, and
+`devbot tool release release`. The plan has no merge step and no branch push, so the
 combined preview is tag-only too.
 
 ## Never push a protected default branch
@@ -93,16 +93,16 @@ The git half is `devbot:git-tag`, and its
 rule applies unchanged: when the default branch requires a pull request or
 status checks, push the source branch and land it through a PR, then tag.
 State that path in the combined preview, so the approval covers the PR rather
-than a direct push. `tag.sh push` refuses to move a protected branch and prints
+than a direct push. `devbot tool tag push` refuses to move a protected branch and prints
 the remediation; a push reporting `Bypassed rule violations` is a failure.
 
 ## 4. On approval, run in order
 
 ```
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" merge   [--source "<branch>"] [--default "<default branch>"]
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" tag     --version "<version>" --notes-file "<notes file>"
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" push    --version "<version>" --branch "<default branch>" --remotes <remotes>
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/release.sh" release \
+devbot tool tag merge   [--source "<branch>"] [--default "<default branch>"]
+devbot tool tag tag     --version "<version>" --notes-file "<notes file>"
+devbot tool tag push    --version "<version>" --branch "<default branch>" --remotes <remotes>
+devbot tool release release \
   --version "<version>" --notes-file "<notes file>" --remotes <remotes>
 ```
 
@@ -117,12 +117,12 @@ tag did not contain.
 never `merge`, and never push a branch:
 
 ```
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" tag --tag-only \
+devbot tool tag tag --tag-only \
   --version "<version>" --ref "<the SHA the plan printed>" \
   --notes-file "<notes file>"
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" push --tag-only \
+devbot tool tag push --tag-only \
   --version "<version>" --remotes <remotes>
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/release.sh" release \
+devbot tool release release \
   --version "<version>" --notes-file "<notes file>" --remotes <remotes>
 ```
 

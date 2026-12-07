@@ -110,7 +110,7 @@ release() {
   run bash -c "cd '$WORK' && bash '$SCRIPT' $*"
 }
 
-# Same, keeping stderr out of `$output`: `tag.sh version` prints its diagnostics
+# Same, keeping stderr out of `$output`: `tag.mcp.sh version` prints its diagnostics
 # there, so stdout stays machine-readable and is asserted verbatim.
 release_split() {
   run --separate-stderr bash -c "cd '$WORK' && bash '$SCRIPT' $*"
@@ -120,7 +120,7 @@ release_split() {
 # order the skill enforces. Tests that expect a release to happen set this up
 # first; the tests that prove the gate omit it.
 tag_release() { # <version>
-  # --cleanup=whitespace matches tag.sh, which keeps the `#` heading verbatim.
+  # --cleanup=whitespace matches tag.mcp.sh, which keeps the `#` heading verbatim.
   git -C "$WORK" tag -a "$1" --cleanup=whitespace -F "$NOTES"
   git -C "$WORK" push -q ghost "refs/tags/$1"
 }

@@ -7,7 +7,7 @@ description: "Use when creating a git tag or cutting a git-side release. Trigger
 
 Create an annotated release tag: merge the current branch into the default
 branch, fold its fixups, tag it, and push the branch and the tag. Everything
-deterministic lives in `tools/tag.sh`; you gather input, gate, and call it.
+deterministic lives in `devbot tool tag`; you gather input, gate, and call it.
 
 Publishing the GitHub release for the tag is a **separate** step — see
 `devbot:gh-release`. This skill stops once the tag is pushed.
@@ -20,7 +20,7 @@ approved the plan from step 3 — not even to "check" something first.
 ## 1. Resolve the version
 
 ```
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" version [--version "$1"]
+devbot tool tag version [--version "$1"]
 ```
 
 Pass `--version` only when the user supplied one. Without it the version is derived
@@ -52,7 +52,7 @@ which remotes the tag should be pushed to** before rendering the plan; with a
 single remote, use it without asking.
 
 ```
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" plan \
+devbot tool tag plan \
   --version "<version>" --notes-file "release.v<VERSION>.no-vcs.md" \
   --remotes <comma-separated remotes>
 ```
@@ -75,17 +75,17 @@ release commit:
 # the local object database.
 git fetch <remote> <default>
 
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" plan --tag-only \
+devbot tool tag plan --tag-only \
   --version "<version>" --ref <remote>/<default> \
   --notes-file "release.v<VERSION>.no-vcs.md" --remotes <remotes>
 
 # --tag-only takes the immutable SHA the plan printed, never the branch ref:
 # origin/main can advance between the approval and this call.
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" tag --tag-only \
+devbot tool tag tag --tag-only \
   --version "<version>" --ref <sha-from-the-plan> \
   --notes-file "release.v<VERSION>.no-vcs.md"
 
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" push --tag-only \
+devbot tool tag push --tag-only \
   --version "<version>" --remotes <remotes>
 ```
 
@@ -195,10 +195,10 @@ git switch <default>
 git merge --ff-only origin/<default>
 ```
 
-`tag.sh merge` runs both checks itself and refuses with `FATAL:` instead of publishing a fixup or a
+`devbot tool tag merge` runs both checks itself and refuses with `FATAL:` instead of publishing a fixup or a
 vault commit.
 
-**On this protected path the PR merge replaces the local merge.** Do not run `tag.sh merge`
+**On this protected path the PR merge replaces the local merge.** Do not run `devbot tool tag merge`
 afterwards: the remote tip is no longer an ancestor of the updated default branch (and a deleted
 source branch cannot be merged at all), so a local merge would reintroduce commits that already
 landed. Continue with `tag` and `push` only.
@@ -206,7 +206,7 @@ landed. Continue with `tag` and `push` only.
 Wait for the required checks, then run `tag` and `push`. The default branch is
 already in sync at that point, so `push` sends only the tag.
 
-`tag.sh push` refuses to move a protected branch and prints this same
+`devbot tool tag push` refuses to move a protected branch and prints this same
 remediation — treat that refusal as the correct outcome, not an obstacle to
 work around. A push that reports `Bypassed rule violations` is a failure: the
 work has to go back through a PR.
@@ -214,9 +214,9 @@ work has to go back through a PR.
 ## 4. On approval, run the tag in order
 
 ```
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" merge   [--source "<branch>"] [--default "<default branch>"]
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" tag     --version "<version>" --notes-file "<notes file>"
-bash "$DEV_BOT_ROOT/src/agentic/git/tools/tag.sh" push    --version "<version>" --branch "<default branch>" --remotes <remotes>
+devbot tool tag merge   [--source "<branch>"] [--default "<default branch>"]
+devbot tool tag tag     --version "<version>" --notes-file "<notes file>"
+devbot tool tag push    --version "<version>" --branch "<default branch>" --remotes <remotes>
 ```
 
 Run them one at a time, in that order, and report each step's outcome.

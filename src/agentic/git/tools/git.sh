@@ -2,8 +2,8 @@
 # =============================================================================
 # src/agentic/git/tools/git.sh
 #
-# Shared plumbing for the git module's release tooling. Sourced by `tag.sh`
-# (the git half) and `release.sh` (the GitHub half); it defines helpers only
+# Shared plumbing for the git module's release tooling. Sourced by `tag.mcp.sh`
+# (the git half) and `release.mcp.sh` (the GitHub half); it defines helpers only
 # and has no side effects — the sourcing tool owns `set -euo pipefail`.
 #
 # GATE: Linux and macOS. bash >= 5.2, no GNU-only tools (no readlink -f,

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # src/agentic/autobot/tools/autobot/autobot.sh
 # Thin CLI wrapper — delegates to autobot.ts via bun.
+# description: Run one AutoBot tick, clean up sessions, or message the user.
 
 set -euo pipefail
 
