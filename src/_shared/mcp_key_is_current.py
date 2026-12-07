@@ -41,6 +41,10 @@ when the caller supplies the expected host value (--gpu):
                         is current (machine-dependent)
   - __DEV_BOT_ROOT__    path-prefix placeholder: the suffix after the
                         placeholder must still match (root layout drift is stale)
+  - {var:NAME}          module-declared variable (root `_vars`), resolved from
+                        the project config, else the global one, else its default;
+                        an override stays current because the caller passes the
+                        same --project/--global-config the translation used
   - {env:VAR}           env indirection (mapped per harness: opencode keeps
                         {env:VAR}, claudecode's .mcp.json carries ${VAR}) —
                         current whether the config holds the literal token in
@@ -67,7 +71,8 @@ when the caller supplies the expected host value (--gpu):
                         cwd pointing anywhere else is the user's and is compared.
 
 Usage:
-  mcp_key_is_current.py <config_file> <module_mcp.json> <key> <harness> [--gpu VALUE]
+  mcp_key_is_current.py <config_file> <module_mcp.json> <key> <harness>
+                        [--gpu VALUE] [--project DIR --global-config FILE]
 
 Exit codes:
   0 — key absent from config, or registered def matches the template (no
@@ -82,7 +87,12 @@ import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__))))
-from mcp_translate import load_canonical, server_map, translate  # noqa: E402
+from mcp_translate import (  # noqa: E402
+    load_canonical,
+    resolve_vars,
+    server_map,
+    translate,
+)
 
 # An env-indirection token anywhere in a string: {env:VAR} (opencode) or ${VAR}
 # (claudecode). Header values may embed one; env values are whole-value-only.
@@ -295,9 +305,28 @@ def main():
         gpu = args[i + 1]
         del args[i : i + 2]
 
+    # A manifest may declare `_vars` its entries interpolate ({var:NAME}). The
+    # values have to be resolved the same way the translation that wrote the
+    # config resolved them, or an overridden URL reads as stale on every reinit
+    # and the entry is replaced forever.
+    project = None
+    global_config = None
+    for flag, dest in (("--project", "project"), ("--global-config", "global_config")):
+        if flag in args:
+            i = args.index(flag)
+            if i + 1 >= len(args):
+                print(f"{flag} requires a value", file=sys.stderr)
+                sys.exit(1)
+            if dest == "project":
+                project = args[i + 1]
+            else:
+                global_config = args[i + 1]
+            del args[i : i + 2]
+
     if len(args) != 4:
         print(
-            "Usage: mcp_key_is_current.py <config_file> <module_mcp.json> <key> <harness> [--gpu VALUE]",
+            "Usage: mcp_key_is_current.py <config_file> <module_mcp.json> <key> <harness>"
+            " [--gpu VALUE] [--project DIR --global-config FILE]",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -309,8 +338,10 @@ def main():
         sys.exit(0)
 
     try:
+        manifest = load_canonical(template_file)
         config_entry = _find_entry(_load_jsonc(config_file), key, harness)
-        template_entry = _find_entry(load_canonical(template_file), key)
+        template_entry = _find_entry(manifest, key)
+        variables = resolve_vars(manifest, project, global_config)
     except Exception as e:
         print(f"Failed to parse config/template: {e}", file=sys.stderr)
         sys.exit(0)  # fail safe: don't churn on a parse anomaly
@@ -321,7 +352,7 @@ def main():
         sys.exit(0)
 
     try:
-        translated = translate(template_entry, harness)
+        translated = translate(template_entry, harness, variables=variables)
     except Exception as e:
         print(f"Failed to translate module template: {e}", file=sys.stderr)
         sys.exit(0)  # fail safe: don't churn on an invalid template

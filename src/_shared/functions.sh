@@ -4253,7 +4253,11 @@ _devbot_publish_runtime_mcp() {
   # Validate now, through the translator every harness uses: a malformed entry
   # must fail the module that published it, not resurface at apply time.
   shared="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  if ! python3 "${shared}/mcp_translate.py" "${tmp}" opencode >/dev/null 2>"${tmp}.err"; then
+  # Same resolution context as registration: a manifest that interpolates its
+  # own {var:NAME} must validate against the project's override, not the default.
+  if ! python3 "${shared}/mcp_translate.py" "${tmp}" opencode \
+    --project "${project_dir}" --global-config "$(_devbot_global_config)" \
+    >/dev/null 2>"${tmp}.err"; then
     _warn "${group}: invalid canonical manifest — $(tr '\n' ' ' < "${tmp}.err")"
     rm -f "${tmp}" "${tmp}.err"
     return 1
@@ -4432,7 +4436,8 @@ _devbot_apply_runtime_mcps() {
     fi
     # A group that cannot be translated keeps its previous manifest: retiring
     # it here would delete a working server over a module's schema mistake.
-    if ! translated="$(python3 "${translate}" "${file}" "${harness}" 2>&1)"; then
+    if ! translated="$(python3 "${translate}" "${file}" "${harness}" \
+      --project "${project_dir}" --global-config "$(_devbot_global_config)" 2>&1)"; then
       _warn "${group}: canonical manifest cannot be translated — keeping the previous manifest"
       _warn "  ${translated}"
       current+=("${group}")

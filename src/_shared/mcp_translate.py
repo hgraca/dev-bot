@@ -38,9 +38,35 @@ the translator DROPS it for claudecode.
 Tokens resolved at translation time:
   {harness-dir}  -> .opencode | .claude   (wrapper/serve-script paths)
   {host}         -> opencode | claudecode (server --host args)
+  {var:NAME}     -> the effective value of the module-declared variable NAME
+                    (see "Module-declared variables" below)
 Placeholders __GPU_ENABLED__ and __DEV_BOT_ROOT__ are resolved only when
 --gpu/--root are supplied: init passes both; mcp_key_is_current.py omits them
 and applies its own placeholder-insensitive comparison afterwards.
+
+Module-declared variables (`_vars`)
+-----------------------------------
+A manifest may declare, at its ROOT (a sibling of `mcp`), the variables its
+servers interpolate with `{var:NAME}`:
+
+    { "_vars": { "SIGNOZ_MCP_URL": { "section": "signoz", "config": "mcp_url",
+                                     "default": "https://example.com/mcp" } },
+      "mcp": { "signoz": { "type": "http", "url": "{var:SIGNOZ_MCP_URL}" } } }
+
+`section` is optional and names a block of the config (`signoz.mcp_url`); without
+it the key is top-level. `default` is optional too, and a manifest should use it
+only for a value that belongs to the code: a deployment endpoint belongs to the
+user's config, where the migration and the shipped dist config can seed it and a
+project can override it.
+`resolve_vars` reads the key with project -> global precedence
+(resolve_project.resolve_setting), falling back to `default`. Resolution needs
+the project root and the global config path, so every caller that registers a
+server — or compares one against its template — passes --project/--global-config,
+the same two values on both sides. Without them only `default` applies, which
+would make an overridden entry read as stale on every reinit.
+
+An unresolved `{var:NAME}` (no config value, no default) or one the manifest
+never declared is a ValueError, never a literal shipped into a config.
 
 Output shapes:
   opencode   stdio -> {type: local, command, environment}   (env renamed)
@@ -86,6 +112,17 @@ ENTRY_KEYS = (
 # token: opencode interpolates {env:VAR} natively, Claude Code substitutes
 # ${VAR} anywhere in a header.
 ENV_REF = re.compile(r"\{env:[A-Za-z_][A-Za-z0-9_]*\}")
+# A module-declared variable, filled from the manifest's root `_vars`.
+VAR_REF = re.compile(r"\{var:([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+class UnsetVar(ValueError):
+    """A declared {var:NAME} that neither the config nor a default supplies.
+
+    Distinct from a malformed manifest on purpose: a module whose endpoint lives
+    in the user's config is merely unconfigured, so a batch can skip it and say
+    so instead of failing the run it shares with every other module.
+    """
 
 HARNESS_DIRS = {"opencode": ".opencode", "claudecode": ".claude"}
 # {host} resolves to the PRODUCT name each harness is known by — opencode, and
@@ -96,26 +133,53 @@ HOST_NAMES = {"opencode": "opencode", "claudecode": "claude"}
 
 
 def _substitute(
-    value: Any, harness: str, gpu: Optional[str], root: Optional[str]
+    value: Any,
+    harness: str,
+    gpu: Optional[str],
+    root: Optional[str],
+    variables: Optional[dict[str, str]] = None,
 ) -> Any:
     """Deep-replace tokens/placeholders in strings within the entry."""
     if isinstance(value, str):
         value = value.replace("{harness-dir}", HARNESS_DIRS[harness])
         value = value.replace("{host}", HOST_NAMES[harness])
+        # Always run the var pass, even with nothing resolved: a {var:NAME} the
+        # manifest never declared has to fail here rather than reach a config as
+        # a literal the client would dial.
+        value = _fill_vars(value, variables or {})
         if gpu is not None:
             value = value.replace("__GPU_ENABLED__", gpu)
         if root is not None:
             value = value.replace("__DEV_BOT_ROOT__", root)
         return value
     if isinstance(value, list):
-        return [_substitute(v, harness, gpu, root) for v in value]
+        return [_substitute(v, harness, gpu, root, variables) for v in value]
     if isinstance(value, dict):
         return {
-            k: _substitute(v, harness, gpu, root)
+            k: _substitute(v, harness, gpu, root, variables)
             for k, v in value.items()
             if not k.startswith("_")
         }
     return value
+
+
+def _fill_vars(text: str, variables: dict[str, str]) -> str:
+    """Replace every {var:NAME} with its resolved value, raising when undeclared.
+
+    A name the manifest never declared is a mistake in the manifest, and a
+    literal left in a harness config is the failure mode worth avoiding: the
+    client would then dial a URL spelled `{var:...}`.
+    """
+
+    def _one(match: "re.Match[str]") -> str:
+        name = match.group(1)
+        if name not in variables:
+            raise ValueError(
+                f"unresolved {{var:{name}}} — declare it in the manifest's _vars"
+            )
+        return variables[name]
+
+    return VAR_REF.sub(_one, text)
 
 
 def _validate_entry(server: str, entry: Any) -> None:
@@ -242,6 +306,88 @@ def server_map(data: Any) -> dict[str, Any]:
     return {k: v for k, v in mcp.items() if not k.startswith("_")}
 
 
+def resolve_vars(
+    data: Any,
+    project_root: Optional[str] = None,
+    global_config: Optional[str] = None,
+) -> dict[str, str]:
+    """Return {NAME: value} for a manifest's root `_vars` declarations.
+
+    Each declaration is {"config": <key>, "default": <value>}, or a bare string
+    read as the default. The config key is read with project -> global
+    precedence; `default` answers when the key is unset — and when the caller
+    passed no project root and global config to read, which is how the staleness
+    oracle resolves a template it has nothing to read the override from.
+    """
+    declared = data.get("_vars") if isinstance(data, dict) else None
+    if declared is None:
+        return {}
+    if not isinstance(declared, dict):
+        raise ValueError("manifest '_vars' must be an object")
+
+    resolved: dict[str, str] = {}
+    for name, spec in declared.items():
+        if isinstance(spec, str):
+            spec = {"default": spec}
+        if not isinstance(spec, dict):
+            raise ValueError(
+                f"_vars '{name}': must be an object with config/default, or a string"
+            )
+        unknown = [k for k in spec if k not in ("section", "config", "default")]
+        if unknown:
+            raise ValueError(
+                f"_vars '{name}': unknown key(s) {', '.join(sorted(unknown))} — "
+                f"canonical keys: section, config, default"
+            )
+
+        raw = None
+        config_key = spec.get("config")
+        section = spec.get("section", "")
+        qualified = f"{section}.{config_key}" if section and config_key else (config_key or "")
+        if not isinstance(section, str):
+            raise ValueError(f"_vars '{name}': section must be a string")
+        # Validated whether or not a default exists: a `config: false` typo must
+        # not hide behind the default and leave the override unreachable.
+        if "config" in spec and (not isinstance(config_key, str) or not config_key):
+            raise ValueError(f"_vars '{name}': config must be a non-empty string")
+        if isinstance(config_key, str) and config_key and project_root and global_config:
+            # Imported lazily: only a manifest that declares variables pays for
+            # the reader, which lives beside this file.
+            from resolve_project import resolve_setting
+
+            raw = resolve_setting(global_config, project_root, config_key, section=section)
+            # Only None/"" mean "unset". A `false`, `0` or a list is an
+            # override that has to be rejected, not truthiness-tested away into
+            # the default — that is the difference between a loud mistake and a
+            # URL nobody can explain.
+            if raw is not None and not isinstance(raw, str):
+                raise ValueError(
+                    f"_vars '{name}': config key '{qualified}' must hold a string"
+                )
+            # `""` and a whitespace-only value both mean "no value" here: the
+            # former is what resolve_setting treats as unset, and the latter
+            # would otherwise resolve to an endpoint no client can dial.
+            if isinstance(raw, str) and not raw.strip():
+                raw = None
+        value = raw or ""
+        if not value and "default" in spec:
+            # A declared default is validated, not truthiness-tested: `false`,
+            # `0` or `[]` is a broken manifest and must be an error, never the
+            # "unconfigured" skip a genuine config gap produces.
+            default = spec["default"]
+            if not isinstance(default, str) or not default.strip():
+                raise ValueError(f"_vars '{name}': default must be a non-blank string")
+            value = default
+        if not value:
+            raise UnsetVar(
+                f"_vars '{name}': neither a config value"
+                + (f" for '{qualified}'" if config_key else "")
+                + " nor a default is set"
+            )
+        resolved[name] = value
+    return resolved
+
+
 def _map_env_value(value: Any, harness: str) -> Any:
     """Translate one env value to the target harness's native syntax.
 
@@ -270,6 +416,7 @@ def translate(
     harness: str,
     gpu: Optional[str] = None,
     root: Optional[str] = None,
+    variables: Optional[dict[str, str]] = None,
 ) -> dict[str, Any]:
     """Return the harness-shaped deep copy of one canonical entry."""
     if harness not in HARNESSES:
@@ -290,17 +437,17 @@ def translate(
         if transport == "stdio":
             out: dict[str, Any] = {
                 "type": "local",
-                "command": _substitute(entry["command"], harness, gpu, root),
+                "command": _substitute(entry["command"], harness, gpu, root, variables),
             }
         else:
             out = {
                 "type": "remote",
-                "url": _substitute(entry["url"], harness, gpu, root),
+                "url": _substitute(entry["url"], harness, gpu, root, variables),
             }
             if "oauth" in entry:
                 out["oauth"] = entry["oauth"]
             if "headers" in entry:
-                out["headers"] = _substitute(entry["headers"], harness, gpu, root)
+                out["headers"] = _substitute(entry["headers"], harness, gpu, root, variables)
         # wire_disabled asks for "registered but not started", which opencode
         # spells `enabled: false`.
         if entry.get("wire_disabled"):
@@ -313,7 +460,7 @@ def translate(
         if isinstance(env, dict) and env:
             out["environment"] = {
                 k: _map_env_value(v, harness)
-                for k, v in _substitute(env, harness, gpu, root).items()
+                for k, v in _substitute(env, harness, gpu, root, variables).items()
             }
         return out
 
@@ -323,22 +470,22 @@ def translate(
     # that are being wired enabled anyway. `timeout` is dropped too: Claude Code
     # takes its equivalent from MCP_TIMEOUT, not from .mcp.json.
     if transport == "stdio":
-        argv = _substitute(entry["command"], harness, gpu, root)
+        argv = _substitute(entry["command"], harness, gpu, root, variables)
         out = {"type": "stdio", "command": argv[0]}
         if len(argv) > 1:
             out["args"] = argv[1:]
     else:
-        out = {"type": "http", "url": _substitute(entry["url"], harness, gpu, root)}
+        out = {"type": "http", "url": _substitute(entry["url"], harness, gpu, root, variables)}
         if "headers" in entry:
             out["headers"] = {
                 k: _map_env_refs(v)
-                for k, v in _substitute(entry["headers"], harness, gpu, root).items()
+                for k, v in _substitute(entry["headers"], harness, gpu, root, variables).items()
             }
     env = entry.get("env")
     if isinstance(env, dict) and env:
         out["env"] = {
             k: _map_env_value(v, harness)
-            for k, v in _substitute(env, harness, gpu, root).items()
+            for k, v in _substitute(env, harness, gpu, root, variables).items()
         }
     return out
 
@@ -359,6 +506,17 @@ def main(argv=None):
     parser.add_argument("--gpu", help="resolve __GPU_ENABLED__ to this value")
     parser.add_argument("--root", help="resolve __DEV_BOT_ROOT__ to this path")
     parser.add_argument(
+        "--project",
+        help="project root whose .devbot.project.jsonc overrides a manifest's "
+        "_vars; without it only the declared defaults apply",
+    )
+    parser.add_argument(
+        "--global-config",
+        dest="global_config",
+        help="global config file, the fallback for a manifest's _vars "
+        "(used with --project)",
+    )
+    parser.add_argument(
         "--batch",
         action="store_true",
         help="translate every given manifest, one JSON line per manifest "
@@ -369,11 +527,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     def translate_manifest(path, harness):
-        servers = server_map(load_canonical(path))
+        data = load_canonical(path)
+        servers = server_map(data)
+        variables = resolve_vars(data, args.project, args.global_config)
         translated = {}
         for name, entry in servers.items():
             _validate_entry(name, entry)
-            translated[name] = translate(entry, harness, args.gpu, args.root)
+            translated[name] = translate(
+                entry, harness, args.gpu, args.root, variables
+            )
         return translated
 
     if args.batch:
@@ -383,6 +545,9 @@ def main(argv=None):
             module = os.path.basename(os.path.dirname(os.path.abspath(path)))
             try:
                 record = {"module": module, "servers": translate_manifest(path, args.harness)}
+            except UnsetVar as e:
+                # Configuration gap, not a defect: the caller warns and skips it.
+                record = {"module": module, "skipped": str(e)}
             except Exception as e:
                 # Any failure belongs to this manifest alone: the contract is one
                 # record per manifest, so a shape this translator did not expect
@@ -395,7 +560,10 @@ def main(argv=None):
     manifest = args.paths[0]
     harness = args.paths[1] if len(args.paths) > 1 else args.harness
     if len(args.paths) > 2 or harness not in HARNESSES:
-        parser.error("usage: mcp_translate.py <manifest> <harness> [--gpu G] [--root R]")
+        parser.error(
+            "usage: mcp_translate.py <manifest> <harness> "
+            "[--gpu G] [--root R] [--project P --global-config C]"
+        )
 
     try:
         translated = translate_manifest(manifest, harness)

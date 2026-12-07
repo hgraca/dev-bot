@@ -857,6 +857,16 @@ _register_module_mcps() {
   local stale_refresh=""
   local is_current="${DEV_BOT_ROOT}/src/_shared/mcp_key_is_current.py"
   local owner_manifest base_dir preserved
+  # The translator's stderr is kept: a batch that yields nothing is either "no
+  # module declares an MCP" or "the translation died", and only the message
+  # tells them apart — 2>/dev/null made a config mistake look like a quiet init.
+  # It must be bound BEFORE the loop: bash expands the process substitution's
+  # redirection when the `while` command starts, so a `local` inside the body
+  # is an unbound variable under `set -u` — and under `set -e` that kills the
+  # whole init.
+  local trans_err trans_out
+  trans_err="$(mktemp "${TMPDIR:-/tmp}/devbot-mcps-translate.XXXXXX")"
+  trans_out="$(mktemp "${TMPDIR:-/tmp}/devbot-mcps-batch.XXXXXX")"
   while IFS=$'\t' read -r owner_mod key def_v2; do
     [[ -n "${owner_mod}" && -n "${key}" && -n "${def_v2}" ]] || continue
     if [[ "${refresh_modules}" == *" ${owner_mod} "* ]]; then
@@ -869,7 +879,9 @@ _register_module_mcps() {
       done
       if [[ -n "${owner_manifest}" ]] \
         && ! python3 "${is_current}" "${CONFIG}" "${owner_manifest}" "${key}" opencode-v2 \
-          --gpu "${gpu}" >/dev/null 2>&1; then
+          --gpu "${gpu}" \
+          --project "${PROJECT_DIR}" --global-config "$(_devbot_global_config)" \
+          >/dev/null 2>&1; then
         # Restore only a switch the definition DECLARES. Writing `disabled` into
         # one that does not re-creates the stale shape: the comparison treats an
         # undeclared field as stale, so the entry would be replaced on every
@@ -901,7 +913,10 @@ _register_module_mcps() {
     sep=","
     owners+="${key}"$'\t'"${owner_mod}"$'\n'
   done < <(python3 "${translate}" --batch --harness opencode --gpu "${gpu}" \
-    --root "${DEV_BOT_ROOT}" "${manifests[@]}" 2>/dev/null |
+    --root "${DEV_BOT_ROOT}" \
+    --project "${PROJECT_DIR}" --global-config "$(_devbot_global_config)" \
+    "${manifests[@]}" 2>"${trans_err}" |
+    tee "${trans_out}" |
     jq -r --arg cwd "${PROJECT_DIR}" '
       select(.servers) | .module as $m | .servers | to_entries[]
       | .key as $k
@@ -911,7 +926,38 @@ _register_module_mcps() {
         ) as $d
       | "\($m)\t\($k)\t\($d | tojson)"' 2>/dev/null || true)
 
-  [[ -n "${batch}" ]] || return 0
+  # Batch mode reports per manifest on STDOUT: an {"error": …} record for a
+  # manifest that does not translate, and a {"skipped": …} one for a module whose
+  # {var:NAME} its config does not supply. The jq above drops both (it selects
+  # .servers), so without this a bad manifest registers the rest as if nothing
+  # had gone wrong — and an unconfigured module simply vanishes. They are
+  # reported differently: a broken manifest fails the run, a missing endpoint is
+  # the user's configuration to finish and only skips its servers.
+  local batch_errors batch_skipped batch_line
+  batch_errors="$(jq -r 'select(.error) | "\(.module): \(.error)"' "${trans_out}" 2>/dev/null || true)"
+  batch_skipped="$(jq -r 'select(.skipped) | "\(.module): \(.skipped)"' "${trans_out}" 2>/dev/null || true)"
+  if [[ -n "${batch_errors}" ]]; then
+    while IFS= read -r batch_line; do
+      _warn "module MCP manifest not translated — ${batch_line}"
+    done <<<"${batch_errors}"
+    MCP_REGISTRATION_FAILED=1
+  fi
+  if [[ -n "${batch_skipped}" ]]; then
+    while IFS= read -r batch_line; do
+      _notice "MCP servers not registered — unconfigured: ${batch_line}"
+    done <<<"${batch_skipped}"
+  fi
+  rm -f "${trans_out}"
+
+  if [[ -z "${batch}" ]]; then
+    if [[ -s "${trans_err}" ]]; then
+      _warn "module MCP manifests could not be translated — $(tail -1 "${trans_err}")"
+      MCP_REGISTRATION_FAILED=1
+    fi
+    rm -f "${trans_err}"
+    return 0
+  fi
+  rm -f "${trans_err}"
 
   local added merge_status=0 err
   err="$(mktemp "${TMPDIR:-/tmp}/devbot-mcps.XXXXXX")"

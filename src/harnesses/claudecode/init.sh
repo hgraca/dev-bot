@@ -360,23 +360,29 @@ print(len(entries), len(enabled), ",".join(disabled))
     # translator maps them to Claude Code's native ${VAR} expansion, which the
     # .mcp.json client resolves at launch, so secrets never land in the file.
     local translate_failed=0
-    python3 - "${mcp_file}" "${tmp_servers}" "$(_qmd_gpu_value)" "${DEV_BOT_ROOT}" "${shared_dir}" <<'PY_EOF' || translate_failed=1
+    python3 - "${mcp_file}" "${tmp_servers}" "$(_qmd_gpu_value)" "${DEV_BOT_ROOT}" \
+      "${shared_dir}" "${PROJECT_DIR}" "$(_devbot_global_config)" <<'PY_EOF' || translate_failed=1
 import json
 import sys
 
 sys.path.insert(0, sys.argv[5])
-from mcp_translate import load_canonical, server_map, translate
+from mcp_translate import load_canonical, resolve_vars, server_map, translate
 
 mcp_file, tmp_servers = sys.argv[1], sys.argv[2]
 gpu, root = sys.argv[3], sys.argv[4]
+project_dir, global_config = sys.argv[6], sys.argv[7]
 
 with open(tmp_servers) as f:
     current = json.load(f)
 
-for name, entry in server_map(load_canonical(mcp_file)).items():
+manifest = load_canonical(mcp_file)
+variables = resolve_vars(manifest, project_dir, global_config)
+for name, entry in server_map(manifest).items():
     if not entry.get("enabled", True):
         continue
-    current[name] = translate(entry, "claudecode", gpu=gpu, root=root)
+    current[name] = translate(
+        entry, "claudecode", gpu=gpu, root=root, variables=variables
+    )
 
 with open(tmp_servers, "w") as f:
     json.dump(current, f)

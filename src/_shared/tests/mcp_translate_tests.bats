@@ -647,3 +647,218 @@ assert any(r.get("servers") for r in records), records
 PY2
   assert_success
 }
+
+# ── Module-declared variables ({var:NAME} + root `_vars`) ────────────────────
+
+@test "{var:NAME} resolves to the declared default" {
+  local manifest="${BATS_TEST_TMPDIR}/vars/mcp.json"
+  mkdir -p "$(dirname "${manifest}")"
+  cat >"${manifest}" <<'JSON'
+{
+  "_vars": { "EP": { "config": "some_endpoint", "default": "https://default.example/mcp" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+
+  run python3 "${TOOL}" "${manifest}" opencode
+  assert_success
+  assert_output --partial '"url": "https://default.example/mcp"'
+}
+
+@test "{var:NAME} takes the project config value over the declared default" {
+  local dir="${BATS_TEST_TMPDIR}/vars-override"
+  mkdir -p "${dir}/proj"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "_vars": { "EP": { "config": "some_endpoint", "default": "https://default.example/mcp" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+  printf '{ "some_endpoint": "https://override.example/mcp" }\n' \
+    >"${dir}/proj/.devbot.project.jsonc"
+
+  run python3 "${TOOL}" "${dir}/mcp.json" opencode \
+    --project "${dir}/proj" --global-config /dev/null
+  assert_success
+  assert_output --partial '"url": "https://override.example/mcp"'
+}
+
+@test "{var:NAME} takes the global config value when the project states none" {
+  local dir="${BATS_TEST_TMPDIR}/vars-global"
+  mkdir -p "${dir}/proj"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "_vars": { "EP": { "config": "some_endpoint", "default": "https://default.example/mcp" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+  printf '{ "some_endpoint": "https://global.example/mcp" }\n' >"${dir}/global.jsonc"
+
+  run python3 "${TOOL}" "${dir}/mcp.json" opencode \
+    --project "${dir}/proj" --global-config "${dir}/global.jsonc"
+  assert_success
+  assert_output --partial '"url": "https://global.example/mcp"'
+}
+
+@test "an undeclared {var:NAME} fails instead of shipping a literal" {
+  # The failure mode worth blocking: a client dialling a URL spelled
+  # `{var:...}` looks like a network problem, not a manifest mistake.
+  local manifest="${BATS_TEST_TMPDIR}/vars-bad/mcp.json"
+  mkdir -p "$(dirname "${manifest}")"
+  printf '%s\n' '{"mcp": {"s": {"type": "http", "url": "{var:NOPE}"}}}' >"${manifest}"
+
+  run python3 "${TOOL}" "${manifest}" opencode
+  assert_failure
+  assert_output --partial 'unresolved {var:NOPE}'
+}
+
+@test "a declared var with no config value and no default fails" {
+  local manifest="${BATS_TEST_TMPDIR}/vars-empty/mcp.json"
+  mkdir -p "$(dirname "${manifest}")"
+  printf '%s\n' '{"_vars": {"EP": {"config": "unset_key"}}, "mcp": {"s": {"type": "http", "url": "{var:EP}"}}}' \
+    >"${manifest}"
+
+  run python3 "${TOOL}" "${manifest}" opencode
+  assert_failure
+  assert_output --partial "neither a config value for 'unset_key' nor a default is set"
+}
+
+@test "a non-string override is rejected, not treated as unset" {
+  # `false`/`0` from a config are an override a type check has to see; a
+  # truthiness test would quietly fall back to the default instead, which is the
+  # difference between a loud mistake and a URL nobody can explain.
+  local dir="${BATS_TEST_TMPDIR}/vars-nonstring"
+  mkdir -p "${dir}/proj"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "_vars": { "EP": { "config": "some_endpoint", "default": "https://default.example/mcp" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+  printf '{ "some_endpoint": false }\n' >"${dir}/proj/.devbot.project.jsonc"
+
+  run python3 "${TOOL}" "${dir}/mcp.json" opencode \
+    --project "${dir}/proj" --global-config /dev/null
+  assert_failure
+  assert_output --partial "must hold a string"
+}
+
+@test "{var:NAME} reads a section-qualified key (nested config node)" {
+  local dir="${BATS_TEST_TMPDIR}/vars-section"
+  mkdir -p "${dir}/proj"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "_vars": { "EP": { "section": "signoz", "config": "mcp_url" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+  printf '{ "signoz": { "mcp_url": "https://global.example/mcp" } }\n' \
+    >"${dir}/global.jsonc"
+  printf '{ "signoz": { "mcp_url": "https://project.example/mcp" } }\n' \
+    >"${dir}/proj/.devbot.project.jsonc"
+
+  run python3 "${TOOL}" "${dir}/mcp.json" opencode \
+    --project "${dir}/proj" --global-config "${dir}/global.jsonc"
+  assert_success
+  assert_output --partial '"url": "https://project.example/mcp"'
+}
+
+@test "a section-qualified var with no value names the dotted key" {
+  local dir="${BATS_TEST_TMPDIR}/vars-section-unset"
+  mkdir -p "${dir}/proj"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "_vars": { "EP": { "section": "signoz", "config": "mcp_url" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+  printf '{ "signoz": { } }\n' >"${dir}/global.jsonc"
+
+  run python3 "${TOOL}" "${dir}/mcp.json" opencode \
+    --project "${dir}/proj" --global-config "${dir}/global.jsonc"
+  assert_failure
+  assert_output --partial "'signoz.mcp_url'"
+}
+
+@test "--batch reports an unconfigured var as skipped, not broken" {
+  # A module whose endpoint lives in the user's config is merely unconfigured:
+  # the harness must skip its servers and keep registering every other module,
+  # where a malformed manifest is a real failure the run should surface.
+  local dir="${BATS_TEST_TMPDIR}/batch-skip"
+  mkdir -p "${dir}/needs-config" "${dir}/good"
+  printf '%s\n' '{"_vars":{"EP":{"section":"signoz","config":"mcp_url"}},"mcp":{"s":{"type":"http","url":"{var:EP}"}}}' \
+    >"${dir}/needs-config/mcp.json"
+  printf '%s\n' '{"mcp":{"g":{"type":"http","url":"https://good.example/mcp"}}}' \
+    >"${dir}/good/mcp.json"
+
+  run python3 "${TOOL}" --batch --harness opencode \
+    "${dir}/needs-config/mcp.json" "${dir}/good/mcp.json" \
+    --project "${dir}" --global-config /dev/null
+  assert_success
+  assert_output --partial '"module": "good", "servers"'
+  assert_output --partial '"module": "needs-config", "skipped"'
+  refute_output --partial '"error"'
+}
+
+@test "a falsey _vars default is a manifest error, never an unconfigured skip" {
+  # `default: false` is a broken declaration, and the batch must say so: a
+  # "skipped" record would report it as the user's missing config instead.
+  local dir="${BATS_TEST_TMPDIR}/batch-falsey-default"
+  mkdir -p "${dir}/bad"
+  printf '%s\n' '{"_vars":{"EP":{"config":"ep","default":false}},"mcp":{"s":{"type":"http","url":"{var:EP}"}}}' \
+    >"${dir}/bad/mcp.json"
+
+  run python3 "${TOOL}" --batch --harness opencode "${dir}/bad/mcp.json" \
+    --project "${dir}" --global-config /dev/null
+  assert_success
+  assert_output --partial '"error"'
+  refute_output --partial '"skipped"'
+}
+
+@test "a non-string _vars config is rejected even when a default exists" {
+  # `config: false` next to a default used to skip the lookup silently, hiding
+  # the typo and making the documented override unreachable.
+  local dir="${BATS_TEST_TMPDIR}/vars-bad-config"
+  mkdir -p "${dir}"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "_vars": { "EP": { "config": false, "default": "https://default.example/mcp" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+
+  run python3 "${TOOL}" "${dir}/mcp.json" opencode \
+    --project "${dir}" --global-config /dev/null
+  assert_failure
+  assert_output --partial "config must be a non-empty string"
+}
+
+@test "a whitespace-only config value is unset, not an endpoint" {
+  # `"   "` passes a string check but no client can dial it: treat it as unset
+  # so the default answers (or the var reports as unconfigured).
+  local dir="${BATS_TEST_TMPDIR}/vars-blank"
+  mkdir -p "${dir}/proj"
+  cat >"${dir}/with-default.json" <<'JSON'
+{
+  "_vars": { "EP": { "config": "ep", "default": "https://default.example/mcp" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+  cat >"${dir}/no-default.json" <<'JSON'
+{
+  "_vars": { "EP": { "config": "ep" } },
+  "mcp": { "s": { "type": "http", "url": "{var:EP}" } }
+}
+JSON
+  printf '{ "ep": "   " }\n' >"${dir}/proj/.devbot.project.jsonc"
+
+  run python3 "${TOOL}" "${dir}/with-default.json" opencode \
+    --project "${dir}/proj" --global-config /dev/null
+  assert_success
+  assert_output --partial '"url": "https://default.example/mcp"'
+
+  run python3 "${TOOL}" "${dir}/no-default.json" opencode \
+    --project "${dir}/proj" --global-config /dev/null
+  assert_failure
+  assert_output --partial "neither a config value"
+}

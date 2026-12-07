@@ -81,6 +81,11 @@ for m in json.loads(sys.stdin.read()):
 
 _devbot_get_project_dir() { echo ".agents"; }
 
+# bin/init.sh passes this path to the translator and the oracle so a manifest's
+# {var:NAME} can be overridden from the project config; the sandbox has no
+# global config, so the stub only names one.
+_devbot_global_config() { printf '%s' "${DEV_BOT_ROOT}/.devbot.global.jsonc"; }
+
 # Harness selection: the JSONL config carries `harness`; absent => opencode, so
 # the MCP-registration path (which only manages the selected harness) still runs.
 _devbot_get_harness() {
@@ -605,6 +610,103 @@ print('MCP-STATE:OK')
 "
   assert_success
   grep -qF 'MCP-STATE:OK' <<< "$output" || fail "${name} registration state wrong (expected ${expect})"
+}
+
+@test "registration: a manifest's {var:NAME} takes the project override end to end" {
+  # The translator resolves the token, the oracle decides staleness, and
+  # _register_module_mcp writes the result — this walks that whole path, which
+  # the translator-level unit tests do not.
+  _setup '{}'
+  mkdir -p "${SANDBOX_DIR}/src/agentic/vars-mod"
+  cat > "${SANDBOX_DIR}/src/agentic/vars-mod/mcp.json" <<'JSON'
+{
+  "_vars": { "EP": { "config": "vars_mod_url", "default": "https://default.example/mcp" } },
+  "mcp": { "vars-mod": { "type": "http", "url": "{var:EP}", "oauth": false } }
+}
+JSON
+  printf '{ "vars_mod_url": "https://override.example/mcp" }\n' \
+    > "${SANDBOX_DIR}/.devbot.project.jsonc"
+
+  run _register_mcp "vars-mod"
+  assert_success
+
+  run python3 -c "
+import sys
+sys.path.insert(0, '${SANDBOX_DIR}/src/_shared')
+from read_jsonc import load_jsonc
+entry = load_jsonc('${SANDBOX_DIR}/opencode.jsonc')['mcp']['vars-mod']
+assert entry['url'] == 'https://override.example/mcp', entry
+print('VAR-OVERRIDE:OK')
+"
+  assert_success
+  grep -qF 'VAR-OVERRIDE:OK' <<< "$output" || fail "the override did not reach the registered entry"
+}
+
+@test "every init call site resolves a manifest's vars with the project config" {
+  # Without this the translator falls back to the declared default and the
+  # oracle reads an overridden entry as stale — the entry would be replaced on
+  # every reinit. Nothing else in the suite notices a caller dropping it.
+  #
+  # Anchored to each invocation, not to the file: a stray mention of the flag in
+  # a comment would satisfy a whole-file grep while the call lost it. The block
+  # is the invocation's own continuation lines (backslash-joined), with
+  # comment-only lines inside it dropped, so a decoy comment cannot satisfy the
+  # check either. claudecode imports the resolver instead and passes the same
+  # two values positionally.
+  run python3 - "${PROJECT_ROOT}" <<'PY'
+import re
+import sys
+
+root = sys.argv[1]
+# Every translator/oracle invocation in the shell call sites, however each
+# script spells its path to the tool.
+INVOCATION = re.compile(
+    r"mcp_translate\.py|mcp_key_is_current\.py|\$\{translate\}"
+    r"|\$\{translate_script\}|\$\{is_current\}"
+)
+FILES = (
+    "bin/init.sh",
+    "src/harnesses/opencode-v2/init.sh",
+    "src/_shared/functions.sh",
+)
+
+
+def invocation_block(lines, i):
+    """The invocation plus its backslash continuations, comments removed."""
+    block = [lines[i]]
+    j = i
+    while lines[j].rstrip().endswith("\\") and j + 1 < len(lines):
+        j += 1
+        block.append(lines[j])
+    return " ".join(l for l in block if not l.lstrip().startswith("#"))
+
+
+problems = []
+for rel in FILES:
+    lines = open(f"{root}/{rel}", encoding="utf-8").read().splitlines()
+    for i, line in enumerate(lines):
+        # `python3` excludes the `local is_current=…` / `translate=…` lines,
+        # which name the tool without invoking it.
+        if line.lstrip().startswith("#") or "python3" not in line:
+            continue
+        if not INVOCATION.search(line):
+            continue
+        block = invocation_block(lines, i)
+        for flag in ("--project", "--global-config"):
+            if flag not in block:
+                problems.append(f"{rel}:{i + 1} invokes the tool without {flag}")
+
+cd = open(f"{root}/src/harnesses/claudecode/init.sh", encoding="utf-8").read()
+if "resolve_vars(manifest, project_dir, global_config)" not in cd:
+    problems.append("claudecode/init.sh does not resolve a manifest's vars")
+if "_devbot_global_config" not in cd:
+    problems.append("claudecode/init.sh does not pass the global config")
+
+assert not problems, problems
+print("VARS-FLAGS:OK")
+PY
+  assert_success
+  assert_output --partial "VARS-FLAGS:OK"
 }
 
 @test "docker guard: a hybrid MCP is registered when no docker daemon is available" {

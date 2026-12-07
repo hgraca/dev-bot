@@ -52,14 +52,18 @@ _register_module_mcp() {
   fi
 
   # Translate the canonical manifest (src/agentic/<module>/mcp.json) into the
-  # opencode mcp shape. The translator resolves {harness-dir} → .opencode and
-  # the __GPU_ENABLED__ / __DEV_BOT_ROOT__ placeholders (qmd GPU value /
-  # dev-bot install root) at registration time.
+  # opencode mcp shape. The translator resolves {harness-dir} → .opencode, the
+  # __GPU_ENABLED__ / __DEV_BOT_ROOT__ placeholders (qmd GPU value / dev-bot
+  # install root) and any {var:NAME} the manifest declares in its `_vars`, which
+  # is why the project and the global config are passed: the project is where a
+  # user overrides a module's default.
   local gpu_value
   gpu_value="$(_qmd_gpu_value)"
   local translated
   translated="$(python3 "${translate_script}" "${mcp_file}" opencode \
-    --gpu "${gpu_value}" --root "${DEV_BOT_ROOT}" 2>/dev/null || true)"
+    --gpu "${gpu_value}" --root "${DEV_BOT_ROOT}" \
+    --project "${PROJECT_DIR}" --global-config "$(_devbot_global_config)" \
+    2>/dev/null || true)"
 
   if ! python3 -c "import json, sys; json.loads(sys.stdin.read())" <<<"${translated}" 2>/dev/null; then
     _warn "${mod_name}: could not translate ${mcp_file} — skipping MCP registration" >&2
@@ -108,7 +112,9 @@ for key, value in data.items():
     if grep -q "\"${mcp_key}\"" <<<"${registered}"; then
       if [[ "${refresh_modules}" != *" ${mod_name} "* ]] \
         || python3 "${is_current}" "${config_file}" "${mcp_file}" "${mcp_key}" opencode \
-          --gpu "${gpu_value}" >/dev/null 2>&1; then
+          --gpu "${gpu_value}" \
+          --project "${PROJECT_DIR}" --global-config "$(_devbot_global_config)" \
+          >/dev/null 2>&1; then
         _skip "${mod_name}: MCP '${mcp_key}' already registered in ${config_name}" >&2
         continue
       fi
