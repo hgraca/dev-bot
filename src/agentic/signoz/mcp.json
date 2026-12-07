@@ -1,9 +1,19 @@
 {
+  "_vars": {
+    "SIGNOZ_MCP_URL": {
+      "section": "signoz",
+      "config": "mcp_url"
+    }
+  },
   "mcp": {
     "signoz": {
       "type": "http",
+      "oauth": false,
       "enabled": false,
-      "url": "http://127.0.0.1:18502/mcp"
+      "url": "{var:SIGNOZ_MCP_URL}",
+      "headers": {
+        "SIGNOZ-API-KEY": "{env:SIGNOZ_AUTH_TOKEN}"
+      }
     }
   }
 }

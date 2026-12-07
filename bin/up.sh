@@ -681,7 +681,7 @@ _rebuild_changed_module_images() {
     dir="$(dirname "${rel}")"
 
     # Only a module that BUILDS an image can go stale this way; one that merely
-    # references a published image (signoz) has nothing to rebuild.
+    # references a published image (playwright) has nothing to rebuild.
     grep -qE '^[[:space:]]*build:' "${compose}" 2>/dev/null || continue
 
     # The module's own image, declared beside the build context. Every dev-bot
@@ -757,7 +757,7 @@ _reconcile_ollama_gpu() {
 # the .env in the compose PROJECT directory. With a module-first `-f` list —
 # the normal case here, since there is no root compose — the project directory
 # is that module's dir, so the repo-root .env is NOT consulted and a var like
-# ${SIGNOZ_AUTH_TOKEN} silently interpolates to empty. Loading it here makes
+# ${CODEBASE_MEMORY_ROOT} silently interpolates to empty. Loading it here makes
 # interpolation resolve for every module, and the exported vars also reach the
 # module up.sh scripts (which run in this same process).
 #

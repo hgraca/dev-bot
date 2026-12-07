@@ -67,10 +67,24 @@ print('TIMEOUT:OK')
   assert_output --partial '${SONARQUBE_TOKEN}'
 }
 
-@test "the env presence check sees SONARQUBE_TOKEN" {
+@test "the env presence check only requires the token once the server is on" {
+  # The server ships wired-but-off, so its token is not required yet — requiring
+  # it would make enabling the module alone prompt for a credential no session
+  # launches. Switched on in the project's config, it is (the rule every
+  # shipped-off server follows).
   run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${MODULE_DIR}/mcp.json"
   assert_success
+  refute_output --partial 'SONARQUBE_TOKEN'
+
+  local dir
+  dir="$(mktemp -d)"
+  printf '%s\n' '{"mcp":{"servers":{"sonarqube":{"disabled":false}}}}' >"${dir}/opencode.jsonc"
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${MODULE_DIR}/mcp.json" \
+    --project "${dir}" --harness opencode-v2
+  assert_success
   assert_output --partial 'sonarqube	SONARQUBE_TOKEN	SONARQUBE_TOKEN'
+
+    rm -rf "${dir}"
 }
 
 # ── Lifecycle scripts ────────────────────────────────────────────────────────

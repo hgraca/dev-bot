@@ -712,3 +712,170 @@ JSONC
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
   assert_output --partial '"amplitude": true'
 }
+
+# ── 1.28.0 — the SigNoz endpoint moves into the global config ───────────────
+
+@test "the 1.28.0 up migration seeds the SigNoz endpoint" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  // machine config
+  "modules": { "signoz": false }
+}
+JSONC
+
+  run migration_up-1.28.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "SEEDED signoz.mcp_url"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
+  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+  # The comment survives the rewrite.
+  run grep -q '// machine config' "${CONFIG}"
+  assert_success
+}
+
+@test "the 1.28.0 up migration never overwrites an endpoint already chosen" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" }
+}
+JSONC
+
+  run migration_up-1.28.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "already set"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
+  assert_output --partial "https://signoz-mcp.internal.example/mcp"
+}
+
+@test "the 1.28.0 down migration removes only the shipped default" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  # Seeded value: removed.
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "signoz": {
+    "mcp_url": "https://mcp-signoz.get-e.com/mcp"
+  }
+}
+JSONC
+  run migration_down-1.28.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "REMOVED"
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
+  assert_output ""
+
+  # A chosen value: kept, because a downgrade must not discard it.
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "signoz": {
+    "mcp_url": "https://mine.example/mcp"
+  }
+}
+JSONC
+  run migration_down-1.28.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "not the shipped default"
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
+  assert_output --partial "https://mine.example/mcp"
+}
+
+@test "the 1.28.0 migration fills an existing signoz node instead of replacing it" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "signoz": {
+    // the machine keeps notes here
+    "note": "internal"
+  }
+}
+JSONC
+
+  run migration_up-1.28.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "ADDED signoz.mcp_url"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
+  assert_output --partial '"note": "internal"'
+  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+}
+
+@test "the 1.28.0 seed finds the real root, not a brace inside a comment" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+// example: { "signoz": { "mcp_url": "x" } }
+{
+}
+JSONC
+
+  run migration_up-1.28.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "SEEDED"
+
+  # The rewrite parses, and the comment is untouched.
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
+  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+  run grep -q 'example: { "signoz"' "${CONFIG}"
+  assert_success
+}
+
+@test "the 1.28.0 seed repairs a non-string or whitespace endpoint" {
+  # `null`, `false`, a number and `"   "` all read as "no endpoint", so each is
+  # replaced — leaving one behind would fail the post-check and strand the
+  # install without a usable URL.
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  local value
+  for value in 'null' 'false' '0' '"   "'; do
+    printf '{\n  "signoz": {\n    "mcp_url": %s\n  }\n}\n' "${value}" > "${CONFIG}"
+
+    run migration_up-1.28.0 "${CONFIG}"
+    assert_success
+    assert_output --partial "REPLACED"
+
+    run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz mcp_url
+    assert_output "https://mcp-signoz.get-e.com/mcp"
+  done
+}
+
+@test "the 1.28.0 seed replaces an empty endpoint instead of leaving it" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "signoz": {
+    "mcp_url": ""
+  }
+}
+JSONC
+
+  run migration_up-1.28.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "REPLACED"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
+  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+}
+
+@test "the 1.28.0 migration keeps the config's mode and leaves no temp file" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "modules": {}\n}\n' > "${CONFIG}"
+  chmod 600 "${CONFIG}"
+
+  run migration_up-1.28.0 "${CONFIG}"
+  assert_success
+
+  # A private config stays private, and the swap leaves nothing behind.
+  run stat -c '%a' "${CONFIG}"
+  assert_output "600"
+  run bash -c "ls -a '$(dirname "${CONFIG}")' | grep -c '^\\.migrate-signoz\\.' || true"
+  assert_output "0"
+}

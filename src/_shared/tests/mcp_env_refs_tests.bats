@@ -343,3 +343,96 @@ JSON_EOF
   assert_success
   assert_output --partial "headermod|headermod-server|Authorization|HEADERMOD_SECRET"
 }
+
+@test "a disabled canonical server's {env:VAR} is not a required env var" {
+  # A server that ships wired-but-off is never launched by default, so its token
+  # must not make enabling the module alone prompt for a credential no session
+  # asks for. The check applies again once the server is switched on.
+  local manifest="${BATS_TEST_TMPDIR}/disabled-refs/mcp.json"
+  mkdir -p "$(dirname "${manifest}")"
+  cat >"${manifest}" <<'JSON'
+{
+  "mcp": {
+    "off": { "type": "http", "enabled": false, "url": "https://off.example/mcp",
+             "headers": { "X-API-KEY": "{env:OFF_TOKEN}" } },
+    "on":  { "type": "http", "url": "https://on.example/mcp",
+             "headers": { "X-API-KEY": "{env:ON_TOKEN}" } }
+  }
+}
+JSON
+
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${manifest}"
+  assert_success
+  assert_output --partial "ON_TOKEN"
+  refute_output --partial "OFF_TOKEN"
+}
+
+@test "a server the project config switched ON requires its token" {
+  # The manifest's `enabled: false` is only the shipped default. The config owns
+  # the switch, so a user who turned the server on must be asked for the key.
+  local dir="${BATS_TEST_TMPDIR}/enabled-by-config"
+  mkdir -p "${dir}"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "mcp": {
+    "on": { "type": "http", "enabled": false, "url": "https://on.example/mcp",
+            "headers": { "X-API-KEY": "{env:ON_TOKEN}" } }
+  }
+}
+JSON
+  printf '%s\n' '{"mcp":{"servers":{"on":{"disabled":false}}}}' >"${dir}/opencode.jsonc"
+
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${dir}/mcp.json" \
+    --project "${dir}"
+  assert_success
+  assert_output --partial "ON_TOKEN"
+}
+
+@test "a server the project config switched OFF does not require its token" {
+  local dir="${BATS_TEST_TMPDIR}/disabled-by-config"
+  mkdir -p "${dir}"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "mcp": {
+    "off": { "type": "http", "url": "https://off.example/mcp",
+             "headers": { "X-API-KEY": "{env:OFF_TOKEN}" } }
+  }
+}
+JSON
+  printf '%s\n' '{"mcp":{"servers":{"off":{"disabled":true}}}}' >"${dir}/opencode.jsonc"
+
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${dir}/mcp.json" \
+    --project "${dir}"
+  assert_success
+  refute_output --partial "OFF_TOKEN"
+}
+
+@test "the selected harness decides which config carries the switch" {
+  # A harness switch leaves the old config behind: both files exist, and only the
+  # live one may answer. Reading the stale one would either prompt for a token
+  # nobody needs or hide one that is required.
+  local dir="${BATS_TEST_TMPDIR}/harness-choice"
+  mkdir -p "${dir}"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "mcp": {
+    "s": { "type": "http", "url": "https://s.example/mcp",
+           "headers": { "X-API-KEY": "{env:S_TOKEN}" } }
+  }
+}
+JSON
+  # Stale claude config: the server is absent there.
+  printf '%s\n' '{"mcpServers":{}}' >"${dir}/.mcp.json"
+  # Live opencode config: the server is wired and enabled.
+  printf '%s\n' '{"mcp":{"servers":{"s":{"disabled":false}}}}' >"${dir}/opencode.jsonc"
+
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${dir}/mcp.json" \
+    --project "${dir}" --harness opencode-v2
+  assert_success
+  assert_output --partial "S_TOKEN"
+
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${dir}/mcp.json" \
+    --project "${dir}" --harness claudecode
+  assert_success
+  refute_output --partial "S_TOKEN"
+}

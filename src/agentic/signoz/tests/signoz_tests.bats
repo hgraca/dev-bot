@@ -3,11 +3,12 @@
 # src/agentic/signoz/tests/signoz_tests.bats
 # Tests for the signoz module (observability MCP server + agent skills).
 #
-# The MCP server is a machine-wide docker compose gateway (docker-compose.yml)
-# from the official image, reached over streamable-http — one container serves
-# every harness instance instead of each spawning its own stdio binary. The
-# module no longer downloads a per-machine binary or symlinks it into each
-# harness dir; only the agent skills are wired per project.
+# The MCP server runs inside the SigNoz stack and is reached over https, so the
+# module is a declaration: no container, no per-machine binary, no per-harness
+# symlink — only the agent skills are wired per project. The endpoint defaults
+# to the stack's server and is overridable through `signoz.mcp_url` in the
+# project (or global) config, which is what the {var:...} token and the `_vars`
+# declaration in mcp.json are for.
 # =============================================================================
 
 setup() {
@@ -21,13 +22,20 @@ setup() {
 
 # ── MCP manifest ─────────────────────────────────────────────────────────────
 
-@test "canonical mcp.json declares signoz as a shared http gateway" {
+@test "canonical mcp.json points at the stack endpoint through a declared var" {
   run python3 -c "
 import json
 d = json.load(open('${MODULE_DIR}/mcp.json'))
 m = d['mcp']['signoz']
+declared = d['_vars']['SIGNOZ_MCP_URL']
 assert m['type'] == 'http', m
-assert m['url'] == 'http://127.0.0.1:18502/mcp', m
+# The URL is a token, never a literal: the override has to reach it.
+assert m['url'] == '{var:SIGNOZ_MCP_URL}', m
+# The default is deployment configuration, not code: the global config carries
+# it (seeded by the 1.28.0 migration and the shipped dist config).
+assert declared['section'] == 'signoz', declared
+assert declared['config'] == 'mcp_url', declared
+assert 'default' not in declared, declared
 assert 'command' not in m, m
 assert 'env' not in m, m
 # Wired but not started: opencode honors the flag, claudecode drops it.
@@ -38,6 +46,85 @@ print('MCP:OK')
   grep -qF 'MCP:OK' <<< "$output" || fail "canonical mcp.json shape wrong"
 }
 
+@test "mcp.json sends the key as SIGNOZ-API-KEY from the env token" {
+  # The server's per-request auth mode: the header carries the service-account
+  # key, kept as an {env:} token so no secret lands in a generated config.
+  run python3 -c "
+import json
+m = json.load(open('${MODULE_DIR}/mcp.json'))['mcp']['signoz']
+assert m['headers'] == {'SIGNOZ-API-KEY': '{env:SIGNOZ_AUTH_TOKEN}'}, m
+print('HDR:OK')
+"
+  assert_success
+  grep -qF 'HDR:OK' <<< "$output" || fail "signoz header wrong"
+}
+
+@test "the translator resolves the stack endpoint for both harnesses" {
+  local translate="${PROJECT_ROOT}/src/_shared/mcp_translate.py"
+  local sandbox
+  sandbox="$(mktemp -d)"
+  printf '{ "signoz": { "mcp_url": "https://mcp-signoz.get-e.com/mcp" } }\n' \
+    > "${sandbox}/global.jsonc"
+
+  run python3 "${translate}" "${MODULE_DIR}/mcp.json" opencode \
+    --project "${sandbox}" --global-config "${sandbox}/global.jsonc"
+  assert_success
+  assert_output --partial '"url": "https://mcp-signoz.get-e.com/mcp"'
+  assert_output --partial '"{env:SIGNOZ_AUTH_TOKEN}"'
+
+  run python3 "${translate}" "${MODULE_DIR}/mcp.json" claudecode \
+    --project "${sandbox}" --global-config "${sandbox}/global.jsonc"
+  assert_success
+  assert_output --partial '"url": "https://mcp-signoz.get-e.com/mcp"'
+  # Claude Code's native spelling of the same indirection.
+  assert_output --partial '"${SIGNOZ_AUTH_TOKEN}"'
+
+    rm -rf "${sandbox}"
+}
+
+@test "a project config overrides the endpoint without touching the repo" {
+  local translate="${PROJECT_ROOT}/src/_shared/mcp_translate.py"
+  local sandbox
+  sandbox="$(mktemp -d)"
+  mkdir -p "${sandbox}/proj"
+  printf '{ "signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" } }\n' \
+    > "${sandbox}/proj/.devbot.project.jsonc"
+
+  run python3 "${translate}" "${MODULE_DIR}/mcp.json" opencode \
+    --project "${sandbox}/proj" --global-config /dev/null
+  assert_success
+  assert_output --partial '"url": "https://signoz-mcp.internal.example/mcp"'
+  refute_output --partial 'mcp-signoz.get-e.com'
+
+    rm -rf "${sandbox}"
+}
+
+@test "the staleness oracle accepts an overridden endpoint and rejects a foreign one" {
+  # Without this, an overridden URL reads stale on every reinit and the entry
+  # is replaced forever: the oracle is what init consults before refreshing.
+  local oracle="${PROJECT_ROOT}/src/_shared/mcp_key_is_current.py"
+  local sandbox
+  sandbox="$(mktemp -d)"
+  mkdir -p "${sandbox}/proj"
+  printf '{ "signoz": { "mcp_url": "https://override.example/mcp" } }\n' \
+    > "${sandbox}/proj/.devbot.project.jsonc"
+
+  printf '%s\n' '{"mcp":{"signoz":{"type":"remote","url":"https://override.example/mcp","oauth":false,"headers":{"SIGNOZ-API-KEY":"{env:SIGNOZ_AUTH_TOKEN}"},"enabled":false}}}' \
+    > "${sandbox}/current.jsonc"
+  printf '%s\n' '{"mcp":{"signoz":{"type":"remote","url":"https://somewhere.else/mcp","oauth":false,"headers":{"SIGNOZ-API-KEY":"{env:SIGNOZ_AUTH_TOKEN}"},"enabled":false}}}' \
+    > "${sandbox}/stale.jsonc"
+
+  run python3 "${oracle}" "${sandbox}/current.jsonc" "${MODULE_DIR}/mcp.json" signoz opencode \
+    --project "${sandbox}/proj" --global-config /dev/null
+  assert_success
+
+  run python3 "${oracle}" "${sandbox}/stale.jsonc" "${MODULE_DIR}/mcp.json" signoz opencode \
+    --project "${sandbox}/proj" --global-config /dev/null
+  assert_failure
+
+    rm -rf "${sandbox}"
+}
+
 @test "MCP integration is a single canonical mcp.json, not a plugin" {
   [ -f "${MODULE_DIR}/mcp.json" ]
   [ ! -f "${MODULE_DIR}/mcp.opencode.json" ]
@@ -45,39 +132,38 @@ print('MCP:OK')
   [ ! -f "${MODULE_DIR}/plugin.opencode.json" ]
 }
 
-# ── Gateway ──────────────────────────────────────────────────────────────────
+@test "the local gateway is gone: no compose file, no up.sh" {
+  # The container that used to serve this module is retired; the endpoint lives
+  # in the SigNoz stack. A re-added compose file would start a stray server.
+  [ ! -f "${MODULE_DIR}/docker-compose.yml" ]
+  [ ! -e "${MODULE_DIR}/up.sh" ]
+}
 
-@test "docker-compose.yml declares the shared gateway on the 18500+ block" {
-  local compose="$MODULE_DIR/docker-compose.yml"
-  [ -f "$compose" ]
-  # Host-local port mapping only — never exposed off the machine.
-  run grep -q '127.0.0.1:18502:8000' "$compose"
+@test "the module never touches docker" {
+  # The server runs in the SigNoz stack, and the one container an older install
+  # left behind is removed by `devbot down` as an orphan — under the up lock and
+  # the session gate, which an install/update script cannot honour (a live
+  # session may still be wired to that port). Nothing in this module calls
+  # docker, so nothing here can race a start.
+  # Comments may NAME docker (to explain why nothing calls it); a command line
+  # may not.
+  run bash -c "grep -rn 'docker' '${MODULE_DIR}' --include='*.sh' | grep -v ':[0-9]*: *#'"
+  assert_failure
+}
+
+@test "README of the retirement lives where the next author looks" {
+  # The module's functions.sh states why the container is not swept here, so a
+  # future "cleanup" does not reintroduce the race.
+  run grep -q 'remove-orphans' "${MODULE_DIR}/functions.sh"
   assert_success
-  # Every dev-bot compose file declares the same project name.
-  run grep -q 'name: devbot' "$compose"
-  assert_success
-  # Native HTTP transport — no stdio→http bridge needed for this server.
-  run grep -q 'TRANSPORT_MODE: http' "$compose"
+  run grep -q 'session' "${MODULE_DIR}/functions.sh"
   assert_success
 }
 
-@test "docker-compose.yml pins the image tag (docker never re-resolves a tag)" {
-  run grep -qE 'image: signoz/signoz-mcp-server:v[0-9]+\.[0-9]+\.[0-9]+' "$MODULE_DIR/docker-compose.yml"
-  assert_success
-}
-
-@test "docker-compose.yml runs the gateway as the host uid, not root" {
-  # The image is distroless and declares no user, so omitting this runs the
-  # gateway as root. It has no writable mount today; the point is that adding
-  # one later cannot produce root-owned files in a shared store.
-  run grep -qF 'user: "${DEV_UID:-1000}:${DEV_GID:-1000}"' "$MODULE_DIR/docker-compose.yml"
-  assert_success
-}
-
-@test "up.sh waits for the shared gateway" {
-  [ -f "${MODULE_DIR}/up.sh" ]
-  [ -x "${MODULE_DIR}/up.sh" ]
-  run grep -q '18502/mcp' "${MODULE_DIR}/up.sh"
+@test "pre.sh no longer requires docker" {
+  run grep -c '_prereq_manual docker' "${MODULE_DIR}/pre.sh"
+  assert_equal "$output" "0"
+  run grep -q '_prereq_manual npx' "${MODULE_DIR}/pre.sh"
   assert_success
 }
 
@@ -100,8 +186,8 @@ print('MCP:OK')
 
 # ── Lifecycle scripts ────────────────────────────────────────────────────────
 
-@test "install/update/pre/init/up scripts exist and are executable" {
-  for s in install.sh update.sh pre.sh init.sh up.sh; do
+@test "install/update/pre/init scripts exist and are executable" {
+  for s in install.sh update.sh pre.sh init.sh; do
     [ -f "${MODULE_DIR}/$s" ]
     [ -x "${MODULE_DIR}/$s" ]
   done
@@ -411,85 +497,11 @@ MOCK
   rm -rf "${sandbox}"
 }
 
-# ── Readiness probe honesty ──────────────────────────────────────────────────
-
-# A tokenless gateway answers the MCP `initialize` with HTTP 401, not a
-# successful handshake (audit-77 FAIL-2 corrected the old assumption). The stub
-# models real curl: with `-f` a >=400 response fails (exit 22, no output),
-# without `-f` it prints the status code.
-_stub_curl_status() {
-  local mockbin="$1" code="$2"
-  mkdir -p "${mockbin}"
-  cat > "${mockbin}/curl" <<MOCK
-#!/usr/bin/env bash
-code='${code}'
-for arg in "\$@"; do
-  case "\$arg" in
-    -*f*) [[ "\${code}" == 2* ]] || exit 22 ;;
-  esac
-done
-printf '%s' "\${code}"
-exit 0
-MOCK
-  chmod +x "${mockbin}/curl"
-}
-
-@test "up.sh reports DEGRADED when SIGNOZ_AUTH_TOKEN is unset" {
-  sandbox="$(mktemp -d)"
-  _stub_curl_status "${sandbox}/mockbin" 200
-
-  run env -u SIGNOZ_AUTH_TOKEN PATH="${sandbox}/mockbin:${PATH}" \
-    bash "${MODULE_DIR}/up.sh"
-
-  assert_success
-  assert_output --partial "DEGRADED"
-  rm -rf "${sandbox}"
-}
-
-@test "up.sh reports reachable when SIGNOZ_AUTH_TOKEN is set" {
-  sandbox="$(mktemp -d)"
-  _stub_curl_status "${sandbox}/mockbin" 200
-
-  run env SIGNOZ_AUTH_TOKEN=dummy PATH="${sandbox}/mockbin:${PATH}" \
-    bash "${MODULE_DIR}/up.sh"
-
-  assert_success
-  assert_output --partial "reachable"
-  refute_output --partial "DEGRADED"
-  rm -rf "${sandbox}"
-}
-
-@test "up.sh reports DEGRADED (not unreachable) when the gateway answers 401" {
-  sandbox="$(mktemp -d)"
-  _stub_curl_status "${sandbox}/mockbin" 401
-
-  run env -u SIGNOZ_AUTH_TOKEN DEV_BOT_MCP_WAIT_TRIES=1 \
-    PATH="${sandbox}/mockbin:${PATH}" bash "${MODULE_DIR}/up.sh"
-
-  assert_success
-  assert_output --partial "DEGRADED"
-  refute_output --partial "not reachable"
-  rm -rf "${sandbox}"
-}
-
-@test "up.sh reports a neutral warning (not an auth error) on a 503" {
-  sandbox="$(mktemp -d)"
-  _stub_curl_status "${sandbox}/mockbin" 503
-
-  run env -u SIGNOZ_AUTH_TOKEN DEV_BOT_MCP_WAIT_TRIES=1 \
-    PATH="${sandbox}/mockbin:${PATH}" bash "${MODULE_DIR}/up.sh"
-
-  assert_success
-  assert_output --partial "unexpected HTTP response"
-  refute_output --partial "auth error"
-  refute_output --partial "not reachable"
-  rm -rf "${sandbox}"
-}
-
 @test "the shipped global config disables signoz by default" {
-  # A tokenless install must not start this container: with signoz absent from
-  # the modules map, the "absent = enabled" rule starts it, it answers 401, and
-  # its MCP entry is disabled anyway (audit-77 FAIL-2 / audit-78 N2).
+  # The server ships wired-but-off: enabling the module must not drag a tool
+  # schema a session may never use into every project (audit-77 FAIL-2 /
+  # audit-78 N2). No container is started either way — this gate is about the
+  # registered entry, not about a gateway.
   run python3 -c "
 import sys
 sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')

@@ -582,6 +582,33 @@ A module that needs GPU passthrough ships a `docker-compose.gpu.yml` beside its 
 
 ---
 
+### `signoz`
+
+Endpoint of the SigNoz MCP server the `signoz` module registers. The server runs
+inside our own SigNoz stack, so its address is deployment configuration — it
+lives here, not in the module, and a project overrides it with the same node.
+
+```jsonc
+// .devbot.global.jsonc — machine default (seeded by the 1.28.0 migration)
+"signoz": { "mcp_url": "https://mcp-signoz.get-e.com/mcp" }
+
+// .devbot.project.jsonc — point one project elsewhere
+"signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" }
+```
+
+`mcp_url` is the whole endpoint the harness dials. The module's canonical
+manifest interpolates it (`{var:SIGNOZ_MCP_URL}` against
+`_vars.SIGNOZ_MCP_URL`, whose `section`/`config` name this node and key), so the
+value is read when the harness config is generated: a change takes effect on the
+next `devbot init` / `reinit`, and the registered entry is refreshed because the
+resolved URL differs from what the config holds. A non-string value (`false`, a
+number) fails translation loudly instead of falling back to a default.
+
+The API key is not configured here: it comes from `SIGNOZ_AUTH_TOKEN` exported in
+the shell that launches `devbot`, and is sent as the `SIGNOZ-API-KEY` header.
+
+---
+
 ### `ollama_local_api`
 
 ```jsonc

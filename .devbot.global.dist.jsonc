@@ -164,6 +164,14 @@
   // Example:
   // "netsuite": { "account_id": "1234567", "enabled": true },
   "netsuite": {},
+  // SigNoz MCP endpoint. The server runs inside the SigNoz stack, so this is the
+  // only place its URL lives: the module's manifest interpolates
+  // `signoz.mcp_url` and a project overrides it with the same node in
+  // .devbot.project.jsonc. An install that predates this key is seeded by the
+  // 1.28.0 migration.
+  // Example:
+  // "signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" },
+  "signoz": { "mcp_url": "https://mcp-signoz.get-e.com/mcp" },
   "guards": [
     {
       "regex": "rm -rf",

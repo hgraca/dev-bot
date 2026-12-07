@@ -2618,6 +2618,11 @@ _devbot_missing_mcp_env_vars() {
   disabled_raw="$(_devbot_get_disabled_modules "${project_dir}")"
   disabled_modules="$(echo "${disabled_raw}" | jq -r '.[]' 2>/dev/null || true)"
 
+  # The selected harness decides which config carries the per-server switch: a
+  # project may still hold the config of a harness it switched away from.
+  local harness
+  harness="$(_devbot_get_harness "${project_dir}" 2>/dev/null || true)"
+
   local base_dir
   for base_dir in "${DEV_BOT_ROOT}/src/tools" "${DEV_BOT_ROOT}/src/agentic" "${DEV_BOT_ROOT}/src/harnesses"; do
     [[ -d "${base_dir}" ]] || continue
@@ -2643,7 +2648,11 @@ _devbot_missing_mcp_env_vars() {
         if [[ -z "${!var:-}" ]]; then
           echo "${mod_name}|${server}|${env_key}|${var}"
         fi
-      done < <(python3 "${refs_script}" "${mod_mcp}" 2>/dev/null)
+      # --project: the project's own harness config owns the per-server switch,
+      # so a server the user turned on still requires its token, and one that
+      # stays off does not ask for one.
+      done < <(python3 "${refs_script}" "${mod_mcp}" --project "${project_dir}" \
+        --harness "${harness}" 2>/dev/null)
     done
   done
 

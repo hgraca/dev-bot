@@ -416,12 +416,12 @@ _use_real_disabled_modules() {
   # Regression: _docker_up must resolve disabled modules WITH the project dir.
   # Calling _devbot_get_disabled_modules with no argument reads only the global
   # modules map, so a module that is false globally and true per-project — which
-  # is exactly how `signoz` is configured — had its compose silently excluded
-  # from every `devbot up`, no matter which directory it ran in.
-  mkdir -p "${SANDBOX_DIR}/src/agentic/signoz"
-  touch "${SANDBOX_DIR}/src/agentic/signoz/docker-compose.yml"
-  _setup_sandbox '{"modules": {"litellm": false, "signoz": false}}'
-  printf '%s\n' '{"modules": {"signoz": true}}' > "${SANDBOX_DIR}/.devbot.project.jsonc"
+  # is how `svelte` ships — had its compose silently excluded from every
+  # `devbot up`, no matter which directory it ran in.
+  mkdir -p "${SANDBOX_DIR}/src/agentic/svelte"
+  touch "${SANDBOX_DIR}/src/agentic/svelte/docker-compose.yml"
+  _setup_sandbox '{"modules": {"litellm": false, "svelte": false}}'
+  printf '%s\n' '{"modules": {"svelte": true}}' > "${SANDBOX_DIR}/.devbot.project.jsonc"
   _use_real_disabled_modules
   cd "${SANDBOX_DIR}"
 
@@ -429,16 +429,16 @@ _use_real_disabled_modules() {
 
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
-  assert_output --partial 'src/agentic/signoz/docker-compose.yml'
+  assert_output --partial 'src/agentic/svelte/docker-compose.yml'
 }
 
 @test "per-project module enable is not honoured for a module left disabled in both" {
   # The complement: honouring the project override must not degenerate into
   # "always enabled". A module false globally and absent from the project stays
   # disabled.
-  mkdir -p "${SANDBOX_DIR}/src/agentic/signoz"
-  touch "${SANDBOX_DIR}/src/agentic/signoz/docker-compose.yml"
-  _setup_sandbox '{"modules": {"litellm": false, "signoz": false}}'
+  mkdir -p "${SANDBOX_DIR}/src/agentic/svelte"
+  touch "${SANDBOX_DIR}/src/agentic/svelte/docker-compose.yml"
+  _setup_sandbox '{"modules": {"litellm": false, "svelte": false}}'
   printf '%s\n' '{"modules": {"mdctx": true}}' > "${SANDBOX_DIR}/.devbot.project.jsonc"
   _use_real_disabled_modules
   cd "${SANDBOX_DIR}"
@@ -447,7 +447,7 @@ _use_real_disabled_modules() {
 
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
-  [[ "$output" != *"signoz"* ]] || fail "globally-disabled signoz compose was started"
+  [[ "$output" != *"svelte"* ]] || fail "globally-disabled svelte compose was started"
 }
 
 @test "a module another registered project enables is started by the shared stack" {
@@ -457,10 +457,10 @@ _use_real_disabled_modules() {
   # project alone left the stack missing it, and a session in that project then
   # could not reach its service.
   local other="${SANDBOX_DIR}/other-project"
-  mkdir -p "${other}" "${SANDBOX_DIR}/src/agentic/signoz"
-  touch "${SANDBOX_DIR}/src/agentic/signoz/docker-compose.yml"
-  printf '%s\n' '{"modules": {"signoz": true}}' >"${other}/.devbot.project.jsonc"
-  _setup_sandbox "{\"modules\": {\"litellm\": false, \"signoz\": false}, \"projects\": [\"${other}\"]}"
+  mkdir -p "${other}" "${SANDBOX_DIR}/src/agentic/svelte"
+  touch "${SANDBOX_DIR}/src/agentic/svelte/docker-compose.yml"
+  printf '%s\n' '{"modules": {"svelte": true}}' >"${other}/.devbot.project.jsonc"
+  _setup_sandbox "{\"modules\": {\"litellm\": false, \"svelte\": false}, \"projects\": [\"${other}\"]}"
   printf '%s\n' '{}' >"${SANDBOX_DIR}/.devbot.project.jsonc"
   _use_real_disabled_modules
   cd "${SANDBOX_DIR}"
@@ -469,7 +469,7 @@ _use_real_disabled_modules() {
 
   assert_success
   run cat "${DOCKER_ARGS_FILE}"
-  assert_output --partial 'src/agentic/signoz/docker-compose.yml'
+  assert_output --partial 'src/agentic/svelte/docker-compose.yml'
 }
 
 @test "no enabled module ships a compose file — docker section is skipped entirely" {
@@ -691,12 +691,12 @@ YAML
 @test "image rebuild: a module that only references a published image is never built" {
   _setup_sandbox '{"gpu_enabled": false, "modules": {"litellm": false}}'
   rm -f "${SANDBOX_DIR}/docker-compose.yml"
-  mkdir -p "${SANDBOX_DIR}/src/agentic/signoz"
-  cat > "${SANDBOX_DIR}/src/agentic/signoz/docker-compose.yml" <<'YAML'
+  mkdir -p "${SANDBOX_DIR}/src/agentic/playwright"
+  cat > "${SANDBOX_DIR}/src/agentic/playwright/docker-compose.yml" <<'YAML'
 name: devbot
 services:
-  signoz-mcp:
-    image: signoz/signoz-mcp-server:v0.14.0
+  playwright-mcp:
+    image: mcr.microsoft.com/playwright/mcp:v0.0.41
 YAML
   echo "sha256:original" > "${IMAGE_ID_FILE}"
 

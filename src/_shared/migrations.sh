@@ -665,3 +665,47 @@ _migration_module_flag() {
   return 0
 }
 
+# 1.28.0 — the SigNoz MCP endpoint moves out of the module manifest and into the
+# global config under `signoz.mcp_url`. The server runs in our own SigNoz stack,
+# so its address is deployment configuration: seeding it here gives every
+# existing install the value the release used to carry as a literal, and a
+# project overrides it with the same node in `.devbot.project.jsonc`.
+#
+# A machine that already set the key keeps its value. The down half removes it
+# only when it still holds the shipped default, so a downgrade restores the
+# manifest literal without discarding an endpoint somebody chose.
+function migration_up-1.28.0 {
+  _migration_signoz_mcp_url "${1:?global config path required}" up
+}
+
+function migration_down-1.28.0 {
+  _migration_signoz_mcp_url "${1:?global config path required}" down
+}
+
+# _migration_signoz_mcp_url <config> <up|down> — the global config only. A
+# project config states an override or nothing; it is never seeded, so a
+# downgrade cannot invent an endpoint in a project that never had one.
+_migration_signoz_mcp_url() {
+  local config="$1" direction="$2"
+  local helper out
+
+  helper="$(_migration_tools_dir)/migrate_signoz_mcp_url.py"
+  if [[ ! -f "${helper}" ]]; then
+    _migration_warn "missing ${helper} — the SigNoz endpoint was not migrated"
+    return 1
+  fi
+  if [[ ! -f "${config}" ]]; then
+    _migration_skip "no global config to migrate"
+    return 0
+  fi
+
+  if ! out="$(python3 "${helper}" "${config}" "${direction}" 2>&1)"; then
+    _migration_warn "could not migrate ${config}: ${out}"
+    return 1
+  fi
+  case "${out}" in
+    UNCHANGED*) _migration_skip "${config}: ${out#UNCHANGED }" ;;
+    *) _migration_ok "${config}: ${out}" ;;
+  esac
+  return 0
+}

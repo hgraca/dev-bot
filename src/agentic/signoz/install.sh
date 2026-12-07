@@ -2,10 +2,10 @@
 # src/agentic/signoz/install.sh
 # Install SigNoz agent skills.
 #
-# The MCP server itself is not downloaded per machine: it runs as a shared
-# machine-wide container from the official image (see docker-compose.yml), so
-# there is no binary to fetch or symlink into each harness dir. The image is
-# pulled by `devbot up`.
+# The MCP server itself is not downloaded per machine and is not started here:
+# it runs inside the SigNoz stack and the harness connects to it over https
+# (see mcp.json), so there is no binary to fetch, no container to pull and no
+# symlink to place.
 #
 # Idempotent — skips when the skills are already installed.
 #
@@ -26,8 +26,10 @@ main() {
   echo
   _info "SigNoz (observability MCP server + agent skills)"
 
-  # ── Retired per-machine binary ───────────────────────────────────────────────
+  # ── Retired local artifact ───────────────────────────────────────────────────
   # An install that predates the shared gateway still has storage/signoz/bin.
+  # (The retired container is not touched here — `devbot down` removes it as an
+  # orphan, under the session gate an install script cannot honour.)
   _signoz_remove_retired_binary
 
   # ── Skills ───────────────────────────────────────────────────────────────────
@@ -37,7 +39,7 @@ main() {
     _signoz_install_skills --if-missing || true
   fi
 
-  _log "SigNoz MCP server runs as a shared container — started by 'devbot up'"
+  _log "SigNoz MCP server runs in the SigNoz stack — see mcp.json for the endpoint"
 }
 
 main

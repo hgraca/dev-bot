@@ -110,12 +110,16 @@ Gateways bind `127.0.0.1` only (never exposed off the machine), in the `18500–
 | port   | server                                                                                  |
 | ------ | --------------------------------------------------------------------------------------- |
 | 18501  | mdctx                                                                                   |
-| 18502  | signoz                                                                                  |
 | 18503  | svelte                                                                                  |
 | 18504  | codebase-memory                                                                         |
 | 18505  | playwright                                                                              |
 | 18510  | datasources                                                                             |
 | 18520+ | `datasources` sidecars — one per `opensearch`/`s3` datasource, allocated by sorted name |
+
+SigNoz is no longer one of them: its MCP server runs in the SigNoz stack itself and the harness
+connects to `https://mcp-signoz.get-e.com/mcp`, so port `18502` is retired and no container is
+started for that module. The endpoint is the `signoz.mcp_url` node in the project or global config
+(see [`signoz`](/configuration#signoz)) — the module itself carries no literal.
 
 The `datasources` gateway is the one gateway whose compose file is **generated**
 (`storage/datasources/docker-compose.yml`) rather than shipped in its module
@@ -144,17 +148,17 @@ docker compose -f src/agentic/<module>/docker-compose.yml up -d --force-recreate
 
 A recreate is not a removal, so the lifetime gate does not apply to it. (The codebase-memory gateway reconciles its own repo mount on `devbot up` — see its module `up.sh` — so no manual recreate is needed there.)
 
-A missing credential is **not** reliably visible to a readiness probe: an MCP `initialize` handshake succeeds against a gateway with no working credential. So `signoz/up.sh` reports `DEGRADED` rather than `reachable` when `SIGNOZ_AUTH_TOKEN` is unset.
+A missing credential is **not** reliably visible to a readiness probe: an MCP `initialize` handshake succeeds against a gateway with no working credential, so a bare "the port answers" check says nothing about whether calls will work. A module that needs one reports it from its own `up.sh` instead of relying on the probe.
+
+A remote server takes no credential from this machine at all: `signoz` reads `SIGNOZ_AUTH_TOKEN` through an `{env:VAR}` token in its canonical manifest, which each harness expands at launch. Nothing is interpolated by `devbot up` — the value must be **exported in the shell that launches `devbot`** (profile or shell), because the harness reads `{env:VAR}` from its own process environment. `devbot up` loading the repo-root `.env` serves compose interpolation only: it runs as a child and cannot export into the harness. A missing token is reported at harness start, which asks before launching anyway.
 
 ### Lifecycle and health
 
 Gateways are started on demand by `devbot up` and left running. They use `restart: "no"` **deliberately** rather than `unless-stopped`: a gateway is a dev-machine service tied to the dev-bot services around it, so it should not come back on its own after a reboot without `devbot up` having started its neighbours.
 
-A gateway whose image is **built** from a module `Dockerfile` is rebuilt when that build input changes: `devbot up` runs a cache-warm build for each selected module that builds its own image and recreates the container only when the resulting image id actually changed. A module that merely references a published image (signoz) is not built.
+A gateway whose image is **built** from a module `Dockerfile` is rebuilt when that build input changes: `devbot up` runs a cache-warm build for each selected module that builds its own image and recreates the container only when the resulting image id actually changed. A module that merely references a published image (playwright) is not built.
 
 Each gateway declares a healthcheck that performs a real MCP handshake on its own port, so `docker ps` reports a gateway that has stopped answering as `unhealthy`. The probe runs `python3` — the bridge images install it for `mcp-proxy` and carry no HTTP client.
-
-`signoz` is the exception: its official image is **distroless** (no shell, and none of `curl`/`wget`/`python3`/`node`), so nothing can run a probe inside it. Its readiness is covered by `signoz/up.sh` instead, which handshakes over the network and reports `DEGRADED` when the API token is missing. The compose file states this rather than leaving it implicit.
 
 ### stdio servers behind a bridge
 
@@ -216,6 +220,7 @@ Resolved at translation time by `mcp_translate.py`:
 | `__GPU_ENABLED__`  | `metal`\|`cuda`\|`vulkan`\|`false` (registration) | reserved — no shipped module uses it                         |
 | `__DEV_BOT_ROOT__` | the dev-bot install root (registration)           | mdctx index paths                                            |
 | `{env:VAR}`        | see below                                         | secrets / per-machine config                                 |
+| `{var:NAME}`       | a module-declared value, overridable from config  | an endpoint or path a project may need to move (see below)   |
 
 `{env:VAR}` is an env indirection resolved by **each client natively at launch** — the shared translator maps it to the harness's native spelling, so the value is never resolved into a config file:
 
@@ -223,6 +228,38 @@ Resolved at translation time by `mcp_translate.py`:
 - **claudecode** `.mcp.json` carries `${VAR}` — Claude Code's native expansion (the claudecode target cannot use `{env:VAR}`, and Claude Code expands `${VAR}` in `env`, `command`, `args`, `url` and `headers`). A missing variable (no `${VAR:-default}`) loads the config with a warning and registers the unexpanded text.
 
 In an `env` value `{env:VAR}` is whole-value-only (it must be the entire value, never embedded in a URL or path) — the translator rejects malformed or embedded tokens so both harnesses cannot silently diverge. A **header** value may embed one, because an upstream API needs its scheme prefix on the same value (`"Authorization": "Sentry-Bearer {env:SENTRY_ACCESS_TOKEN}"`). Both clients expand an embedded token — opencode interpolates `{env:VAR}` natively, Claude Code substitutes `${VAR}` anywhere in a header.
+
+### Module-declared variables (`_vars`)
+
+A module whose server may need to point somewhere else — an endpoint per environment, a self-hosted
+instance — declares the variable at the **root** of its canonical manifest (a sibling of `mcp`) and
+interpolates it with `{var:NAME}`:
+
+```json
+{
+  "_vars": {
+    "SIGNOZ_MCP_URL": { "section": "signoz", "config": "mcp_url" }
+  },
+  "mcp": {
+    "signoz": { "type": "http", "url": "{var:SIGNOZ_MCP_URL}", "oauth": false }
+  }
+}
+```
+
+`section` (optional) names the config block the key lives in — `signoz.mcp_url` is
+`{"signoz": {"mcp_url": "…"}}` — and `config` names the key; project first, then global (see
+[`signoz`](/configuration#signoz)). `default` is optional and answers when the key is unset: use it
+only for a value that belongs to the code, because a deployment endpoint belongs to the config, where
+the migration and the shipped dist file can seed it and a project can override it. A bare string is
+read as the default. The module therefore owns both its default and the key
+that moves it, and no shared script carries either.
+
+Resolution happens at translation time and needs the project root and the global config path, which
+every registration path passes — as the CLI's `--project`/`--global-config` flags, or as the two
+arguments of `resolve_vars()` where a harness imports it. The staleness oracle resolves the
+same two arguments the same way, so an overridden value is **current** — without them every reinit
+would read the entry as stale and replace it forever. An undeclared `{var:NAME}`, or one with neither
+a config value nor a default, fails translation instead of shipping a literal URL.
 
 ### Env-var presence check (init / harness start)
 
@@ -267,6 +304,7 @@ Every other module's entry is user-owned and never replaced, only pruned when it
 - `__GPU_ENABLED__` — with `--gpu` supplied (each caller passes `_qmd_gpu_value()`, the same source init resolves the placeholder with), the config value must equal that host value or the entry is stale, so a stale/wrong GPU value self-heals; without `--gpu`, any resolved string is current (GPU value is machine-dependent);
 - `__DEV_BOT_ROOT__` — the suffix after the placeholder must still match (root layout drift is stale);
 - `{env:VAR}` — current whether the config holds the native token literal (opencode `{env:VAR}`, claudecode `${VAR}`) or omits the key; the same tolerance applies to a header carrying an embedded token.
+- `{var:NAME}` — compared exactly, against the value resolved from the same `--project`/`--global-config` the registration used. A caller that drops the two flags resolves the default instead and makes an overridden entry read stale on every reinit.
 
 ### Inventory
 

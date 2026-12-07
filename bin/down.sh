@@ -180,7 +180,7 @@ _docker_down() {
   # ── Discover EVERY module compose ────────────────────────────────────────
   # No disabled-module filter and no project argument: the disabled set is a
   # per-project view, but removal is machine-wide — a module disabled HERE may
-  # still own a container (signoz enabled elsewhere). Config-independent, so a
+  # still own a container (svelte enabled elsewhere). Config-independent, so a
   # project that enables no docker modules still tears the machine down (the
   # old project-scoped set early-returned and removed nothing).
   local compose_opts=()

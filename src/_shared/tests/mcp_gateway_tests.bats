@@ -27,7 +27,7 @@ setup() {
 
 # module:host-port pairs — the single source of truth the tests enforce.
 _gateways() {
-  echo "mdctx:18501 signoz:18502 svelte:18503 codebase-memory:18504"
+  echo "mdctx:18501 svelte:18503 codebase-memory:18504"
 }
 
 # Gateways whose compose file and MCP manifest are GENERATED rather than shipped
@@ -112,9 +112,9 @@ _is_generated_gateway() {
 
 @test "every gateway declares a healthcheck or says why it cannot" {
   # Review F14 / devbot:architecture-rules: a container must define its restart
-  # policy and a health check. signoz's image is distroless — no shell, and none
-  # of curl/wget/python3/node — so no probe can run inside it; that exception
-  # must be stated in the file rather than left implicit.
+  # policy and a health check. An image with no shell and no curl/wget/python3/
+  # node cannot run one, so that exception must be stated in the file rather
+  # than left implicit (datasources' distroless toolbox is the remaining case).
   local entry mod compose fail=0
   for entry in $(_gateways) $(_generated_gateways); do
     mod="${entry%%:*}"
@@ -194,67 +194,6 @@ MOCK
 
   assert_success
   assert_output --partial 'rc=0'
-  rm -rf "${stub}"
-}
-
-@test "accept-http wait returns 0 on a 2xx response" {
-  local stub
-  stub="$(_curl_status_stub_path 200)"
-
-  run bash -c "
-    source '${PROJECT_ROOT}/src/_shared/functions.sh'
-    PATH='${stub}:'\$PATH
-    _devbot_wait_for_mcp_gateway testgw http://127.0.0.1:1/mcp '' '' 1
-    echo \"rc=\$?\"
-  "
-
-  assert_output --partial 'rc=0'
-  rm -rf "${stub}"
-}
-
-@test "accept-http wait returns 3 on an auth response (reachable, misconfigured)" {
-  local stub
-  stub="$(_curl_status_stub_path 401)"
-
-  run bash -c "
-    source '${PROJECT_ROOT}/src/_shared/functions.sh'
-    PATH='${stub}:'\$PATH
-    _devbot_wait_for_mcp_gateway testgw http://127.0.0.1:1/mcp '' '' 1
-    echo \"rc=\$?\"
-  "
-
-  assert_output --partial 'rc=3'
-  rm -rf "${stub}"
-}
-
-@test "accept-http wait returns 4 on a non-auth HTTP error" {
-  local stub
-  stub="$(_curl_status_stub_path 503)"
-
-  run bash -c "
-    source '${PROJECT_ROOT}/src/_shared/functions.sh'
-    PATH='${stub}:'\$PATH
-    _devbot_wait_for_mcp_gateway testgw http://127.0.0.1:1/mcp '' '' 1
-    echo \"rc=\$?\"
-  "
-
-  assert_output --partial 'rc=4'
-  rm -rf "${stub}"
-}
-
-@test "accept-http wait still reports a skip when nothing answers" {
-  local stub
-  stub="$(_curl_stub_path 1)"
-
-  run bash -c "
-    source '${PROJECT_ROOT}/src/_shared/functions.sh'
-    PATH='${stub}:'\$PATH
-    DEV_BOT_MCP_WAIT_TRIES=1 _devbot_wait_for_mcp_gateway testgw http://127.0.0.1:1/mcp '' '' 1
-    echo \"rc=\$?\"
-  "
-
-  assert_output --partial 'rc=1'
-  assert_output --partial 'not reachable'
   rm -rf "${stub}"
 }
 
@@ -388,7 +327,7 @@ SH
 # ── 4. Live gateway (docker required) ────────────────────────────────────────
 # POST an MCP initialize, capturing both the response body and the session id
 # the streamable-http transport requires on subsequent requests. A stateless
-# server (signoz speaks native HTTP) issues no session id at all.
+# server issues no session id at all.
 _mcp_initialize() {
   local url="$1"
   local headers

@@ -138,9 +138,9 @@ _signoz_install_skills() {
 }
 
 # Remove the retired per-machine MCP binary from an install that predates the
-# shared gateway. install.sh no longer downloads or symlinks it — the server runs
-# in a machine-wide container — so a leftover storage/signoz/bin is dead weight
-# (tens of MB). Idempotent: a no-op once it is gone.
+# shared gateway. install.sh no longer downloads or symlinks it, so a leftover
+# storage/signoz/bin is dead weight (tens of MB). Idempotent: a no-op once it is
+# gone.
 _signoz_remove_retired_binary() {
   local bin_dir
   bin_dir="$(_signoz_storage_dir)/bin"
@@ -150,3 +150,19 @@ _signoz_remove_retired_binary() {
   rm -rf "${bin_dir}"
   _ok "Removed the retired per-machine MCP binary at ${bin_dir}"
 }
+
+# The retired shared-gateway CONTAINER needs no code here.
+#
+# Its compose file declared `name: devbot`, so the container belongs to the
+# compose project every other dev-bot service shares — and `devbot down` runs
+# `docker compose … down --remove-orphans`, which removes a container whose
+# service no selected compose declares any more. That path already holds the
+# install up lock and the session-registry lock and refuses while a devbot
+# session is live (`bin/down.sh`), which is exactly the gate a sweep here would
+# have had to re-implement: `devbot update` runs inside a session, and a session
+# started before this release may still be wired to the gateway's port.
+#
+# So a machine that ran `devbot up` once keeps a stopped, `restart: "no"`
+# container until its next `devbot down` with nobody attached. Left alone
+# deliberately: it costs nothing, and removing it from an install or update
+# script would take it out from under a live session.

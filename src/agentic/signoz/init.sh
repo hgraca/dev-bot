@@ -4,11 +4,11 @@
 #   Symlink agent skills from devbot storage to the project's
 #   .opencode/skills/signoz/.
 #
-# The MCP server is no longer symlinked per harness: it runs as a shared
-# machine-wide container (see docker-compose.yml) and the harness connects over
-# http. MCP auto-registration is handled by the harness inits from the single
-# canonical manifest (src/agentic/signoz/mcp.json), which declares the gateway
-# URL.
+# The MCP server is not symlinked per harness and nothing is started on this
+# machine: it runs inside the SigNoz stack and the harness connects to it over
+# https. MCP auto-registration is handled by the harness inits from the single
+# canonical manifest (src/agentic/signoz/mcp.json), which declares the endpoint
+# and the header the API key travels in.
 #
 # Idempotent — safe to re-run.
 #
@@ -55,8 +55,11 @@ cat <<'EOF'
 
   SigNoz MCP server wired into every enabled harness.
   Auto-registered by the harness inits from src/agentic/signoz/mcp.json, which
-  points at the shared gateway (http://127.0.0.1:18502/mcp) started by
-  `devbot up` from this module's docker-compose.yml.
-  The API token comes from SIGNOZ_AUTH_TOKEN in the environment when `devbot up`
-  runs — it is never written into a config file.
+  defaults to https://mcp-signoz.get-e.com/mcp — our own SigNoz stack's MCP
+  server. Override the endpoint per project (or globally) with:
+
+      { "signoz": { "mcp_url": "https://..." } }
+
+  The API key travels in the SIGNOZ-API-KEY header, read from SIGNOZ_AUTH_TOKEN
+  in the environment at launch — it is never written into a config file.
 EOF

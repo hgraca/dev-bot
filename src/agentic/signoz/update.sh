@@ -2,9 +2,8 @@
 # src/agentic/signoz/update.sh
 # Refresh the SigNoz agent skills to their latest upstream version.
 #
-# The MCP server is not updated here: it runs as a shared machine-wide container
-# from a pinned official image (see docker-compose.yml). Bump the image tag in
-# that file to move the server forward — there is no per-machine binary any more.
+# The MCP server is not updated here: it runs inside the SigNoz stack, so its
+# version moves with that stack rather than with a per-machine artifact.
 #
 # GATE: Requires npx.
 
@@ -18,8 +17,10 @@ main() {
   echo
   _info "SigNoz (update)"
 
-  # ── Retired per-machine binary ───────────────────────────────────────────────
+  # ── Retired local artifact ───────────────────────────────────────────────────
   # An install that predates the shared gateway still has storage/signoz/bin.
+  # (The retired container is not touched here — `devbot down` removes it as an
+  # orphan, under the session gate an install script cannot honour.)
   _signoz_remove_retired_binary
 
   # ── Skills ───────────────────────────────────────────────────────────────────
@@ -27,7 +28,7 @@ main() {
   # actually picks up upstream changes.
   _signoz_install_skills || _warn "SigNoz skills update skipped"
 
-  _log "SigNoz MCP server is pinned in docker-compose.yml — bump the image tag to update it"
+  _log "SigNoz MCP server runs in the SigNoz stack — its version follows that stack"
 }
 
 main
