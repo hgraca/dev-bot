@@ -99,7 +99,7 @@ The project name. Used by **search-memories** and **qmd** to auto-detect the QMD
 **Required:** no
 **Default:** `"opencode"`
 
-Selects which harness DevBot configures. Project config takes precedence over global; invalid values fall back to `"opencode"`.
+Selects which harness DevBot configures. Project config takes precedence over global; invalid values fall back to `"opencode"`. `devbot init` does not write this key into a project's config, so the global selection applies until the project states its own — the unstated case, not a copy of the global value, is what a new project gets.
 
 `"opencode"` and `"opencode-v2"` are the same product on two incompatible plugin APIs: `"opencode"` targets the 1.x line and `"opencode-v2"` targets 2.x. Each refuses to launch against the other's host.
 

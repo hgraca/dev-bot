@@ -1,6 +1,8 @@
 {
   "project_name": "__PROJECT_NAME__",
-  "harness": "opencode", // opencode | opencode-v2 | claudecode — the selected harness is the only one wired
+  // `harness` is deliberately NOT seeded: the global selection stands unless
+  // this project overrides it. Uncomment to pin one here.
+  // "harness": "opencode", // opencode | opencode-v2 | claudecode
   "devbot_dir": ".agents",
   // Workspace behaviour defaults live in .devbot.global.jsonc::workspace.
   // State a key here only when this project differs from those defaults:

@@ -78,3 +78,23 @@ JSON
   count="$(grep -c '"project_name"' "${project}/.devbot.project.jsonc" || true)"
   assert_equal "${count}" "1"
 }
+
+@test "init.sh: seeds no harness, so the global selection stays in force" {
+  # A seeded harness is read project-first and silently outranks the global
+  # one, so a user who configured claudecode there got opencode wired.
+  local project="${SANDBOX}/fresh"
+  mkdir -p "${project}"
+
+  run bash "${INIT_SH}" "${project}"
+  assert_success
+
+  # The template branch must actually have run: project_name proves the dist
+  # was rendered, so the empty harness below means "omitted", not "no file".
+  local name
+  name="$(python3 "${PROJECT_ROOT}/src/_shared/read_jsonc.py" "${project}/.devbot.project.jsonc" project_name)"
+  assert_equal "${name}" "fresh"
+
+  local seeded
+  seeded="$(python3 "${PROJECT_ROOT}/src/_shared/read_jsonc.py" "${project}/.devbot.project.jsonc" harness)"
+  assert_equal "${seeded}" ""
+}
