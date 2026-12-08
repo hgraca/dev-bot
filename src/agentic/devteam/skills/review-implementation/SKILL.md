@@ -493,11 +493,12 @@ Issue types that apply regardless of technology stack.
 - Treat an unreadable declaration as unknown, not as empty. A lookup that fails, is unauthorized, or returns an unparseable body must not collapse into "nothing is required" — that is the same false green by another route. An empty result is a third state too: distinguish "no items declared" from "no items yet".
 - WARNING; BLOCKER when the gate's answer is reported as success or drives a merge, deploy or destructive step.
 
-32. **A serialized key is renamed or dropped only with a compatibility path** — when the change alters the shape a caller parses: a JSON/CSV column, a response field, an event payload, a CLI `--json` key:
+32. **A serialized key is added, renamed or dropped only with a compatibility path** — when the change alters the shape a caller parses: a JSON/CSV column, a response field, an event payload, a CLI `--json` key:
 
 - Keep the old key, alias it, or version the shape. Removing a field a caller reads is a breaking change even when the replacement is better named, and even when nothing in this repository parses it — consumers outside the diff are exactly the ones that cannot be found by grepping for usage.
 - The value's **vocabulary** counts as part of the key: a field kept under the same name but whose values change spelling (`checks_failed` → `check-failed`, an enum renamed, a status code remapped) breaks every comparison the caller wrote, and passes any check that only asserts the key still exists.
 - Check the migration's whole surface: a test asserting the new key alone does not notice the removal, so require one that pins the old contract until the alias is retired.
+- An **added** field is not additive to a value already in flight. A deserialiser that sets only the properties present in the payload leaves a new typed property uninitialised, and a declared default is not applied on deserialise — so a guard written as `if ($value->newField === null)` throws for exactly the payloads the change was meant to keep working. Require the read to tolerate absence (`isset`, null-coalescing) and a test built from a payload serialized **before** the field existed: constructing the value normally fills the default and proves nothing.
 - WARNING; BLOCKER when the field drives a caller's control flow or a gate.
 
 31. **A retry's guard reaches every request the mechanism issues** — when the change retries, replays or re-issues a call, or its text asserts that a mechanism is bounded, safe or behaviour-equivalent:
