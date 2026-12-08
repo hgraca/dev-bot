@@ -55,6 +55,7 @@ When any symbol renamed:
 
 - Search all file types (source, config, YAML, JSON, TOML, Markdown, architectural rules, baselines).
 - Verify references in comments, doc tags, and string-based references updated.
+- Include **tests and test helpers**: a test that invokes the old path (`bash tools/<old>.sh`), asserts an old usage string, or lists the file for a lint or floor check is a reference too. A search scoped to the files the diff touched misses them — grep the whole tree for the old name (source, tests, fixtures, docs, scripts) and require each updated. WARNING; BLOCKER when a stale reference points at a path the diff removed.
 
 ### 6. Test Assertion Completeness
 
@@ -150,6 +151,7 @@ When the change adds an artifact (skill, command, agent, hook, tool, migration, 
 
 - Verify something asserts the system will **see** it — linked, registered, loaded, discovered — not only that the file exists and its content is correct. A test over the source file plus its manifest is not a registration test.
 - Ask directly: if this artifact were never wired up, would the suite stay green? If yes, WARNING.
+- For a new **tool** entry (a `*.mcp.sh`), registration is more than the file: it must answer `mcp-meta`, be named in the always-loaded tool-preference table (a routing test enforces this), and — when it runs a mutating command — respect the approval boundary its skill defines, since exposing that command to every agent over MCP bypasses the gate. A mutating tool exposed without that boundary is BLOCKER.
 
 ### 17. Hand-Maintained Coverage Lists
 
@@ -182,6 +184,7 @@ When the diff reads a command's status to decide something:
 - Enumerate the meaning of every code it can return, including the ones that mean "no answer" and "not applicable here".
 - Check that no code is silently mapped to success or failure. An inverted mapping is BLOCKER when the decision it drives is destructive or irreversible.
 - When a command is used as a **probe** — "is this present?", "does it exist?" — verify what it does in the absent case. Many resolvers exit `FATAL` rather than printing nothing, so "empty output means absent" inverts on the ordinary first run; require the list/query form that reports absence instead. WARNING.
+- When the status comes from a **pipeline**, it is the last stage's status, and the stages before it can fail silently: `out=$(cmd | jq … | sed …)` succeeds whenever `sed` succeeds — including when `jq` printed nothing on an error. A guard on that value then reads "absent" for "the lookup broke", which is the state it exists to refuse. Require each stage whose failure matters to be its own assignment whose status is tested, or `pipefail` set before the pipeline. WARNING; BLOCKER when the value gates a destructive or irreversible step.
 
 ### 21. Working-Directory Scope
 
@@ -346,6 +349,16 @@ When a change starts, stops, replaces or prunes something that holds shared capa
 - Ask what the authority is when generation failed. A render, build or migration that reports failure while leaving the previous artefact on disk is not a source of truth for destroying state, and must not be replayed as a fresh generation — the previous set is still the correct one.
 - Require both branches in tests: the fresh case prunes, and the failed case leaves the running set untouched — neither stopped nor recreated.
 - WARNING; BLOCKER when the failed-generation path can stop, restart or delete state the last good artefact still describes.
+
+### 38. A Diagnostic Is Inert, Emitted Once per Fault, and Order-Independent
+
+When a change adds logging, metrics or any other diagnostic on a failure path or a per-item path:
+
+- Require the diagnostic itself to be unable to change the outcome. A log or emit call inside a `catch`, a fallback or a best-effort branch must be wrapped so its own failure neither escapes to the caller nor skips the default value, the fallback return or the cleanup that block exists to perform — a logger that throws is the same hazard as the failure being reported, and a path that did not throw before the change must not throw after it.
+- Require one emission per fault, not one per occurrence. A diagnostic on a persistent fault — an unreachable dependency, a broken connection, a provider that was never bound — fires for every item processed, so at queue or request rate it floods the log and buries the signal it exists to give. Guard it with instance or process state, and clear that state only where the fault can genuinely clear.
+- Require the guards to be ordered so no fault masks another. A check for a secondary dependency placed after a primary one is unreachable whenever the primary is broken, and the report then names one cause while the system runs with two.
+- Verify the tests assert the emission — that the fault warns once, and that a second occurrence does not — rather than only that the happy path stays quiet.
+- WARNING; BLOCKER when an unguarded diagnostic can throw into a path that was previously safe, or when a fallback can be prevented by the diagnostic that reports it.
 
 ## Recurring issue types
 
@@ -797,10 +810,11 @@ Issue types that apply regardless of technology stack.
     - When the peer rejects a value, reject it at the boundary. A lookup table with a default converts a misspelled option into the default silently, which is indistinguishable from the caller's intent — validate against the documented set first, once, where every branch sees it.
     - WARNING; BLOCKER when a real deployment cannot reach the code path the tests exercise.
 
-69. **One input parsed twice is parsed identically** — when a change makes two components derive their values from the same input (a display name split into profile fields, a header re-parsed downstream, a value re-split by a shell step):
+69. **One input parsed twice is parsed identically** — when a change makes two components derive their values from the same input (a display name split into profile fields, a header re-parsed downstream, a value re-split by a shell step), or adds a parser beside one the repository already has for the same commit subjects, log lines, config or manifest syntax:
 
     - Compare the two parsers by rule, not by happy-path output: the whitespace class each splits on, empty and repeated separators, casing, and what each does past the first line. A `\s+` split and a `${value%% *}` disagree on a tab; a `read` consumes a single line and silently drops the rest.
-    - Pin the two together with a test on the input shapes the outermost one can carry — a newline, a repeated separator, a leading space — not the value the generator emits.
+    - Where one of the two already existed, it is the authority: read its pattern, its case rules and every optional token it allows, and require the new matcher to accept each form it accepts. The usual miss is an optional token in the middle — a ticket key, a prefix, an annotation — which moves where the delimiter sits; anchored on the old position, the new matcher files that form under its default, and the special case is lost silently because the fallback value is valid.
+    - Pin the two together with a test on the input shapes the outermost one can carry — a newline, a repeated separator, a leading space — not the value the generator emits. When one parser already existed, take one case per form it accepts rather than the shapes the new pattern was written against.
     - WARNING; BLOCKER when the divergence changes a persisted or user-visible value.
 
 70. **A claim of ownership covers exactly what the code wrote** — when a change decides which entries in a shared file belong to it, so it may delete them later (generated config keys, plugin or hook declarations, provisioned records, injected lines in a file the user also edits):
@@ -1192,6 +1206,43 @@ Issue types that apply regardless of technology stack.
 - Require the enumeration to come from something that fails when a consumer is added — one assertion per consumer, or a whole-array comparison across all of them — rather than a list the author maintained by hand.
 - WARNING; BLOCKER when the unpinned consumer is the one the change exists to fix.
 
+127. **A configuration key's spelling is verified against the vendor's documentation, not recalled** — when the change sets a setting, environment variable, option or flag:
+
+- Check the exact key name, its units and allowed values against the official documentation for the version in use. A name recalled from an earlier release, or carried over from a sibling product with similar configuration, is not evidence.
+- Treat a guessed key as a silent no-op rather than a near miss: an unrecognized environment variable or setting is accepted by the runtime and ignored, so the intended behaviour never activates and nothing raises. The diff looks right and only the behaviour is wrong.
+- The same check governs a claim made about a key during review. Asserting that a setting name is correct closes the question the author asked, so it is a finding when the documentation was not consulted — verify, or say the check was not made.
+- WARNING; BLOCKER when the ignored key is what makes the feature work.
+
+128. **A new state overrides every layer the previous one painted** — when a change makes something disappear from a state (a fallback, an empty, error or paused state), the diff names one element while the rest keep painting:
+
+- Enumerate by what paints, not by what was edited: the element the change names, the sibling media and overlaid elements it sits with, and the `::before` / `::after` grounds, scrims and pools behind it. Grep the stylesheet for the state's selector; never read only the hunk.
+- A rule written for the old state travels into the new one: `color: transparent` carrying a clipped gradient leaves a blank glyph, a media element keeps painting its poster, a pseudo-element ground keeps tinting a surface it was never cut for. Each needs an explicit override in the new state, or a stated reason it does not paint there.
+- Require a test that asserts the override **per state** — a sheet-parsing check that fails when one state is skipped — rather than one that reads only the selector the change touched. A state nobody pinned is the one that ships blank.
+- WARNING; BLOCKER when an element is invisible, or its text unreadable, in the new state.
+
+129. **A user-supplied configuration value is resolved as a set of unset forms, and missing configuration is not a broken artifact** — when the change reads a value the user provides (an endpoint, a path, a credential reference) and substitutes a default:
+
+- Enumerate every form that means "unset" for the reader the code actually uses — absent, `null`, the empty string, a whitespace-only string — and treat them together. A truthiness test (`value or default`) silently converts a supplied `false`, `0` or empty list into the default too, hiding a typo; only the unset forms may fall through, and every other type must fail loudly.
+- Check the **classification** of a missing value: configuration the user still has to supply is not a defect in the manifest. Skip that consumer with a notice naming the exact key and keep the rest running, and keep a malformed declaration an error — a run that aborts because one optional module is unconfigured, or a typo reported as "unconfigured", are the same defect seen from either side.
+- Verify **every consumer** of the resolver receives the same context (precedence chain, section/namespace, working directory). A caller that omits it resolves the default instead, so an overridden value is replaced by the default on the next run — the feature works from one entry point and silently reverts from another.
+- Require the precedence to be stated and tested in both directions: a project value wins, and only **unset** falls through to the wider scope.
+- WARNING; BLOCKER when a wrong classification aborts a run or ships a value that dials the wrong target.
+
+130. **A configuration rewrite is atomic, mode-preserving, and edits only the member it owns** — when the change rewrites a user's configuration file (a migration, a reconciler, an in-place edit):
+
+- Write a candidate beside the original and rename it into place; never open the live file for writing. A truncated write during an interrupted run leaves the user with an empty configuration and no way back. Copy the original's mode, validate the candidate before the swap, and leave no temporary file behind.
+- Locate the structure being edited with the file's own parser or scanner, never `text.index("{"` or a regex against raw text: the first brace may sit inside a comment, and the insertion then produces a document nothing can parse.
+- Line-wise surgery is valid only on pretty-printed input. Refuse a document whose target member shares its line with other content rather than cutting it, and account for the separator comma the removal leaves behind.
+- Replace every value that reads as **unset** (`""`, `null`, `false`, a number, whitespace) and never overwrite a value that differs from the shipped default; the down half retires only the value the up half seeded. Check the post-condition against the parsed result, not the intent.
+- WARNING; BLOCKER when the rewrite can empty, corrupt or silently revert a live configuration.
+
+131. **A new teardown path takes the locks and gates the existing one takes** — when the change adds a code path that removes, recreates or rewrites a resource another path already removes (a container, a service, a record, a directory):
+
+- Find the existing removal path and read its invariants before writing the new one: the liveness gate that refuses while a user still holds the resource, the lock that serialises it against a concurrent start, the orphan semantics it relies on. A new `rm`-equivalent that checks none of them removes a resource out from under a live consumer, which is worse than leaving it standing.
+- Prefer **deleting the duplicate over re-implementing the gate**: a path that already owns teardown under the right locks makes a second one a race, and the smaller change is to stop doing the second thing and say where the first one lives.
+- When the consumer may still be using the resource — a process started before this release, a session that predates the change — require the removal to be deferred, not merely locked.
+- WARNING; BLOCKER when the resource is shared or its removal interrupts a live consumer.
+
 ### Technology-specific
 
 Apply the section for each technology the project uses. Each list merges issue types distilled from past reviews with technology-specific pitfalls of the generic checks above.
@@ -1327,6 +1378,15 @@ Apply the section for each technology the project uses. Each list merges issue t
    - A field that selects the source _type_ applies to every unit, not only the one the change targets: adding a directory-mode block to a template that also generates kustomize units switches them all, dropping their patches and generated names. BLOCKER.
    - A template that reads a per-unit key must fail closed for all of them, so verify every input carries it — one missing key stops the whole generator, not the incomplete unit. BLOCKER when the generator is what creates the objects.
    - Verify per-unit options the hand-managed predecessors carried are expressed by the template. Adoption rewrites the generated unit's whole spec, so an option the template omits is silently lost on the next reconcile. BLOCKER when the option governs how a destructive apply behaves.
+
+#### Make
+
+1. **Prerequisites are unordered under `make -j`** — when a target lists several prerequisites and one of them guards, checks or produces something the others depend on:
+
+   - Enumerate the prerequisites and ask which must run **first**. Make imposes no order among siblings, so `target: guard migrate` may run `migrate` before `guard` as soon as parallelism is on, and the guard that loses the race permits exactly what it exists to prevent.
+   - Require the ordering to be explicit: the guarded step invoked from the target's recipe after the guard, or the guard made a prerequisite of the guarded step itself. For every path that reaches the step, say why it still cannot bypass the guard.
+   - Check that the guard is listed in `.PHONY`: a non-phony target is skipped whenever a file or directory of its name exists, so the check silently stops running. The same holds for any target whose only purpose is an action.
+   - WARNING; BLOCKER when the unguarded step migrates, deploys or is otherwise irreversible.
 
 ## Review Report
 
