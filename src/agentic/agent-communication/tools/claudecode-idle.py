@@ -85,24 +85,35 @@ def last_turn(path):
     turn = [m for m in records if m.get("id") == message_id] if message_id else [message]
 
     texts, tools = [], []
-    for record in turn:
-        for block in record.get("content") or []:
-            if not isinstance(block, dict):
-                continue
-            kind = block.get("type")
-            if kind == "text":
-                texts.append(str(block.get("text") or ""))
-            elif kind == "tool_use":
-                args = block.get("input") if isinstance(block.get("input"), dict) else {}
-                # The validator's wait check knows `bash`/`shell`, not `Bash`.
-                tools.append(
-                    {
-                        "type": "tool",
-                        "tool": str(block.get("name") or "").lower(),
-                        "background": bool(args.get("background") or args.get("run_in_background")),
-                        "state": {"status": "completed", "input": args},
-                    }
-                )
+    blocks = [
+        block
+        for record in turn
+        for block in (record.get("content") or [])
+        if isinstance(block, dict)
+    ]
+    # A tool_result may follow its tool_use in the same turn, so the errors are
+    # collected first: an errored call is not evidence the validator may accept.
+    errored = {
+        str(block.get("tool_use_id")): True
+        for block in blocks
+        if block.get("type") == "tool_result" and block.get("is_error")
+    }
+    for block in blocks:
+        kind = block.get("type")
+        if kind == "text":
+            texts.append(str(block.get("text") or ""))
+        elif kind == "tool_use":
+            args = block.get("input") if isinstance(block.get("input"), dict) else {}
+            # The validator's wait check knows `bash`/`shell`, not `Bash`, and
+            # reads a flattened status — the same shape the v2 hook writes.
+            tools.append(
+                {
+                    "type": "tool",
+                    "tool": str(block.get("name") or "").lower(),
+                    "status": "error" if str(block.get("id")) in errored else "completed",
+                    "background": bool(args.get("background") or args.get("run_in_background")),
+                }
+            )
     parts = [{"type": "text", "text": "\n".join(texts)}] + tools
     return {"info": {"role": "assistant"}, "parts": parts}
 

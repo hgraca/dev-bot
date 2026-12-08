@@ -27,13 +27,26 @@ export function waitEvidenceParts(
     // v1 names a tool part `tool`, a v2 host names it `name`.
     .filter((p: any) => p?.type === "tool" && typeof (p?.tool ?? p?.name) === "string")
     .map((p: any) => {
-      const status = typeof p?.state === "string" ? p.state : String(p?.state?.status ?? "")
+      const status =
+        typeof p?.status === "string"
+          ? p.status
+          : typeof p?.state === "string"
+            ? p.state
+            : String(p?.state?.status ?? "")
       const input = p?.state?.input ?? p?.input ?? {}
       return {
         type: "tool" as const,
-        tool: String(p.tool ?? p.name),
+        // Hosts disagree on case and on the async flag's name; the predicate
+        // sees one spelling. A flattened part carries its own fields.
+        tool: String(p.tool ?? p.name).toLowerCase(),
         status,
-        background: input?.background === true || input?.background === "true",
+        background:
+          p?.background === true ||
+          p?.background === "true" ||
+          input?.background === true ||
+          input?.background === "true" ||
+          input?.run_in_background === true ||
+          input?.run_in_background === "true",
       }
     })
 }
@@ -60,13 +73,23 @@ export function markerFromOutput(output: string): string | undefined {
 }
 
 /**
- * Whether the message ends on [WAITING_FOR_PTY] — the module's own
- * claim rule: the marker leads the last non-empty line.
+ * Whether the message ends on `marker` — the module's own claim rule: the
+ * marker leads the last non-empty line.
  */
-export function claimsWait(text: string): boolean {
+export function claimsMarker(text: string, marker: string): boolean {
   const stripped = text.replace(/\n```[^\n]*\n?$/, "").trimEnd()
   const last = stripped.split("\n").filter((line) => line.trim()).pop() ?? ""
-  return last.startsWith("[WAITING_FOR_PTY]")
+  return last.startsWith(`[${marker}]`)
+}
+
+/** Whether the message ends on [WAITING_FOR_PTY]. */
+export function claimsWait(text: string): boolean {
+  return claimsMarker(text, "WAITING_FOR_PTY")
+}
+
+/** Whether the message ends on [WAITING_FOR_SUBAGENT]. */
+export function claimsSubagent(text: string): boolean {
+  return claimsMarker(text, "WAITING_FOR_SUBAGENT")
 }
 
 /**

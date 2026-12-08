@@ -409,9 +409,10 @@ lives on this host, and the adapter says which is which once in `hooks.log`:
   `hooks.json` names `.opencode/plugins/agent-communication-idle` (via its
   `v2CoveredBy` key), and the adapter logs it at info as relocated;
 - `agent-communication-wait-nudge` is a **harness-owned package with no V1
-  counterpart**. It hooks the host's own `experimental.idle` pass, whose
-  `background` list says what is still running, and steers a synthetic message
-  back when a turn ends on `[WAITING_FOR_PTY]` with nothing behind it. Input
+  counterpart**. It hooks the host's own `experimental.idle` pass and steers a
+  synthetic message back when a turn ends on a turn-ender with nothing behind
+  it: the `background` list says whether a wait is still running, and the
+  message's own tool parts whether a delegation is. Input
   admitted by that hook runs in the same execution, so the session never
   reaches the idle state a separate turn would have to be woken from; the
   handler swallows its own failures rather than break the turn;

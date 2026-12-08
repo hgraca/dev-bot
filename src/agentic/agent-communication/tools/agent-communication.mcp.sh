@@ -15,14 +15,16 @@
 #   0 — marker found (or no assistant message)
 #   1 — marker missing
 #   2 — file not found / parse error
-#   3 — a [WAITING_FOR_PTY] claim with no started wait (--require-wait only)
+#   3 — a turn-ender claim with no work behind it (--require-wait only)
 #
 # Parameters:
 # - msg-file (string, required): path to a JSON message file to validate
-# - require-wait (flag, optional): reject [WAITING_FOR_PTY] unless the message
-#   carries a started wait — a completed pty_spawn, or bash/shell with
-#   background: true. The session.idle hook passes it; a text-only caller
-#   cannot judge the tool parts and keeps marker-only semantics.
+# - require-wait (flag, optional): reject a turn-ender the message does not back.
+#   [WAITING_FOR_PTY] needs a completed pty_spawn, or bash/shell with
+#   background: true; [WAITING_FOR_SUBAGENT] needs a delegation call that did not
+#   error — a subagent call, or a task/agent call run in the background.
+#   The session.idle hook passes it; a text-only caller cannot judge the tool
+#   parts and keeps marker-only semantics.
 # =============================================================================
 
 set -euo pipefail
@@ -30,7 +32,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"agent-communication","description":"Validate that an assistant message ends with a terminal status marker. The canonical marker set is defined by the devbot:agent-communication skill (its skills/SKILL.md). Pass --require-wait to also reject [WAITING_FOR_PTY] when the message carries no started wait (a completed pty_spawn, or bash/shell with background: true). The --msg-file must contain a harness session-message JSON object, e.g. {\"info\":{\"role\":\"assistant\"},\"parts\":[{\"type\":\"text\",\"text\":\"...\"}]}.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args (e.g. --msg-file <path>)"}},"required":["args"]}}
+{"name":"agent-communication","description":"Validate that an assistant message ends with a terminal status marker. The canonical marker set is defined by the devbot:agent-communication skill (its skills/SKILL.md). Pass --require-wait to also reject a turn-ender the message does not back: [WAITING_FOR_PTY] needs a completed pty_spawn or bash/shell with background: true, [WAITING_FOR_SUBAGENT] a delegation call that did not error. The --msg-file must contain a harness session-message JSON object, e.g. {\"info\":{\"role\":\"assistant\"},\"parts\":[{\"type\":\"text\",\"text\":\"...\"}]}.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args (e.g. --msg-file <path>)"}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -48,9 +50,11 @@ while [[ $# -gt 0 ]]; do
     --help|-h)
       echo "Usage: agent-communication.mcp.sh --msg-file <path> [--require-wait]"
       echo "  Validate a JSON message file for terminal status markers."
-      echo "  --require-wait: also reject [WAITING_FOR_PTY] when the message"
-      echo "  carries no started wait (a completed pty_spawn, or bash/shell"
-      echo "  with background: true). The session.idle hook passes it."
+      echo "  --require-wait: also reject a turn-ender the message does not back:"
+      echo "  [WAITING_FOR_PTY] needs a started wait (a completed pty_spawn, or"
+      echo "  bash/shell with background: true), [WAITING_FOR_SUBAGENT] a delegation"
+      echo "  call that did not error (a subagent call, or a background task/agent"
+      echo "  one). The session.idle hook passes it."
       exit 0
       ;;
     *) shift ;;
@@ -162,7 +166,7 @@ case "$PR_REFS" in
 esac
 
 # Keep in sync with the canonical marker table in skills/SKILL.md (drift-guard test enforces it).
-MARKER_RE='\[(FINISHED|BLOCKED|NEEDS_INPUT|PARTIAL|WAITING_FOR_PTY)\]'
+MARKER_RE='\[(FINISHED|BLOCKED|NEEDS_INPUT|PARTIAL|WAITING_FOR_PTY|WAITING_FOR_SUBAGENT)\]'
 
 # Strip trailing fenced block and extract last line. This runs before the
 # marker check because the reported marker is the one the message ends on.
@@ -180,25 +184,48 @@ LAST_LINE=$(echo "$STRIPPED" | grep -v '^\s*$' | tail -1)
 # `[BLOCKED] reason`. A marker quoted mid-body is not a status claim.
 TERMINAL_MARKER=$(printf '%s' "$LAST_LINE" | grep -oE "^${MARKER_RE}" | tr -d '[]' || true)
 
-# ── [WAITING_FOR_PTY] must be backed by a wait that started ──────────────────
-# The marker asserts a running wait. Only a caller holding the message's tool
-# parts can check that, so the hook opts in with --require-wait. A message that
-# merely quotes the marker ends on some other status and claims nothing.
-if [[ "${REQUIRE_WAIT}" -eq 1 && "${TERMINAL_MARKER}" == "WAITING_FOR_PTY" ]]; then
-  STARTED=$(echo "$MSG_JSON" | jq -r '
-    [.parts[]?
-      | select(.type == "tool")
-      | select((.status // "completed") != "error")
-      | select(
-          .tool == "pty_spawn"
-          or ((.tool == "bash" or .tool == "shell")
-              and (.background == true or .background == "true"))
-        )] | length' 2>/dev/null || echo 0)
-  if [[ "${STARTED}" -eq 0 ]]; then
-    echo "[agent-communication] [WAITING_FOR_PTY] claims a wait, but this message started no wait — spawn the PTY or the background job first, then end the turn on the marker" >&2
-    # 3 lets a host nudge instead of only logging.
-    exit 3
-  fi
+# ── A turn-ender must be backed by the work it claims ────────────────────────
+# Only a caller holding the message's tool parts can tell; hence --require-wait.
+backed_parts() {
+  echo "$MSG_JSON" | jq -r "$1" 2>/dev/null || echo 0
+}
+
+if [[ "${REQUIRE_WAIT}" -eq 1 ]]; then
+  case "${TERMINAL_MARKER}" in
+    WAITING_FOR_PTY)
+      STARTED=$(backed_parts '
+        [.parts[]?
+          | select(.type == "tool")
+          | select((.status // "completed") != "error")
+          | select(
+              .tool == "pty_spawn"
+              or ((.tool == "bash" or .tool == "shell")
+                  and (.background == true or .background == "true"))
+            )] | length')
+      if [[ "${STARTED}" -eq 0 ]]; then
+        echo "[agent-communication] [WAITING_FOR_PTY] claims a wait, but this message started no wait — spawn the PTY or the background job first, then end the turn on the marker" >&2
+        # 3 lets a host nudge instead of only logging.
+        exit 3
+      fi
+      ;;
+    WAITING_FOR_SUBAGENT)
+      # A v1 host blocks on `task`: the child returned before the turn ended,
+      # so a delegation backs the claim only when it ran in the background.
+      DELEGATED=$(backed_parts '
+        [.parts[]?
+          | select(.type == "tool")
+          | select((.status // "completed") != "error")
+          | select(
+              .tool == "subagent"
+              or ((.tool == "task" or .tool == "agent")
+                  and (.background == true or .background == "true"))
+            )] | length')
+      if [[ "${DELEGATED}" -eq 0 ]]; then
+        echo "[agent-communication] [WAITING_FOR_SUBAGENT] claims a delegation, but this message delegated nothing — call the subagent first, then end the turn on the marker" >&2
+        exit 3
+      fi
+      ;;
+  esac
 fi
 
 if echo "$TEXT" | grep -qE "$MARKER_RE"; then

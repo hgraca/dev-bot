@@ -684,3 +684,104 @@ with open('$tmpfile', 'w') as f:
   assert_success
   rm -f "$f"
 }
+
+# ── [WAITING_FOR_SUBAGENT] evidence (--require-wait) ─────────────────────────
+# The second turn-ender: a delegation the agent started and is still waiting on.
+# A harness whose delegation returns immediately ends its turn while the child
+# runs; that is a pause, not a stall, and [PARTIAL] misreports it.
+
+@test "subagent evidence: the marker is terminal without the flag" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'Delegated.\n\n[WAITING_FOR_SUBAGENT]'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f"
+
+  assert_success
+  [[ "$output" == *"terminal marker found: WAITING_FOR_SUBAGENT"* ]] || fail "expected the marker named (got: ${output:0:300})"
+  rm -f "$f"
+}
+
+@test "subagent evidence: a completed delegation backs the marker" {
+  # The shape the v2 host writes: the call returns at once, the child runs on.
+  local f; f="$(wait_fixture "[{'type':'text','text':'Scout is gathering.\n\n[WAITING_FOR_SUBAGENT]'},{'type':'tool','tool':'subagent','status':'completed'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
+  rm -f "$f"
+}
+
+@test "subagent evidence: a marker with no delegation is a finding" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting on the scout.\n\n[WAITING_FOR_SUBAGENT]'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  [[ "$output" == *"delegated nothing"* ]] || fail "expected 'delegated nothing' (got: ${output:0:300})"
+  rm -f "$f"
+}
+
+@test "subagent evidence: a failed delegation is not a delegation" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting.\n\n[WAITING_FOR_SUBAGENT]'},{'type':'tool','tool':'subagent','status':'error'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  rm -f "$f"
+}
+
+@test "subagent evidence: a blocking task is not a delegation still running" {
+  # A v1 host blocks on `task`: when the turn ends, the child has returned.
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting.\n\n[WAITING_FOR_SUBAGENT]'},{'type':'tool','tool':'task','status':'completed'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  rm -f "$f"
+}
+
+@test "subagent evidence: a background task call backs the marker" {
+  # Claude Code's async delegation: the adapter lowercases Task and lifts
+  # run_in_background into background.
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting.\n\n[WAITING_FOR_SUBAGENT]'},{'type':'tool','tool':'task','status':'completed','background':True}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
+  rm -f "$f"
+}
+
+@test "subagent evidence: a background agent call backs the marker" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting.\n\n[WAITING_FOR_SUBAGENT]'},{'type':'tool','tool':'agent','status':'completed','background':True}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
+  rm -f "$f"
+}
+
+@test "subagent evidence: a background delegation does not back the pty marker" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting.\n\n[WAITING_FOR_PTY]'},{'type':'tool','tool':'task','status':'completed','background':True}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  rm -f "$f"
+}
+
+@test "subagent evidence: a backgrounded shell does not back the subagent marker" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting.\n\n[WAITING_FOR_SUBAGENT]'},{'type':'tool','tool':'bash','status':'completed','background':True}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  rm -f "$f"
+}
+
+@test "subagent evidence: a delegation does not back the pty marker" {
+  local f; f="$(wait_fixture "[{'type':'text','text':'Waiting.\n\n[WAITING_FOR_PTY]'},{'type':'tool','tool':'subagent','status':'completed'}]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  rm -f "$f"
+}

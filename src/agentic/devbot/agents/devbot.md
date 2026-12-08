@@ -232,20 +232,26 @@ End every message with exactly one of these, on its own line. The set lives here
 never costs a skill load; `devbot:agent-communication` carries the authoritative meanings, the
 validation tool and the subagent finish flow. A change to the set belongs in both places.
 
-| Marker              | Meaning                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| `[FINISHED]`        | Work is genuinely complete                                                                          |
-| `[BLOCKED]`         | Cannot proceed, external action needed                                                              |
-| `[NEEDS_INPUT]`     | Needs clarification from human                                                                      |
-| `[PARTIAL]`         | Work is incomplete, must resume                                                                     |
-| `[WAITING_FOR_PTY]` | Only while a wait you started is running — no process, no marker; its exit notification resumes you |
+| Marker                   | Meaning                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `[FINISHED]`             | Work is genuinely complete                                                                             |
+| `[BLOCKED]`              | Cannot proceed, external action needed                                                                 |
+| `[NEEDS_INPUT]`          | Needs clarification from human                                                                         |
+| `[PARTIAL]`              | Work is incomplete, must resume                                                                        |
+| `[WAITING_FOR_PTY]`      | Only while a wait you started is running — no process, no marker; its exit notification resumes you    |
+| `[WAITING_FOR_SUBAGENT]` | Only while a delegation you started is running — no `subagent` call, no marker; its result resumes you |
 
-The first four are work-terminal. `[WAITING_FOR_PTY]` ends the **turn**, not the work — it is not a
-defect and must not be escalated. Start the wait **before** writing the sentence that announces it,
-and make the marker the last thing you emit; if the start call failed or never happened you are not
-waiting — surface that as `[BLOCKED]`. A wait that already finished is not a wait either: read its
-result and carry on, `[PARTIAL]` if work remains. `[FINISHED]` is only ever reached through the finish
-flow above.
+The first four are work-terminal. The two `[WAITING_FOR_*]` markers end the **turn**, not the work —
+they are not a defect and must not be escalated. Start the wait **before** writing the sentence that
+announces it, and make the marker the last thing you emit; if the start call failed or never happened
+you are not waiting — surface that as `[BLOCKED]`. A wait that already finished is not a wait either:
+read its result and carry on, `[PARTIAL]` if work remains. `[FINISHED]` is only ever reached through
+the finish flow above.
+
+Delegating is the other pause: when a `subagent` call returns while the child still runs, end the
+turn on `[WAITING_FOR_SUBAGENT]` — never `[PARTIAL]`, which reads as a stall. A blocking
+delegation is not a pause at all: it returned, so read its report and continue. Neither marker is ever
+a subagent's own; one that stops to wait reports `[PARTIAL]` to its orchestrator.
 
 ## Appendices
 
@@ -370,7 +376,7 @@ that project." The subagent loads that memory itself; a @scout report never stan
 
 #### Delegating to @scout
 
-When new session starts, delegate to @scout to gather context as the first step after the context-source gates. scout produces a context report file in `thinking/`; read it and continue.
+When new session starts, delegate to @scout to gather context as the first step after the context-source gates. scout produces a context report file in `thinking/`; read it and continue. On a harness whose delegation returns while scout still works, end the turn on `[WAITING_FOR_SUBAGENT]`; the report arrives with the child's completion.
 
 **Delegation template**:
 

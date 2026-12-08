@@ -202,11 +202,16 @@ Rationale: Audit log recording claimed-state rather than observed-state corrupts
 
 When subagent returns:
 
+On a harness whose delegation returns while the child still runs, you are not here yet: end that
+turn on `[WAITING_FOR_SUBAGENT]` — never `[PARTIAL]`, which reads as a stall — and resume when the
+child's result arrives.
+
 1. **[FINISHED]** — Review deliverable. Verify changes committed — if uncommitted file changes remain, stage and commit them before proceeding. Report results to user.
 2. **[BLOCKED]** — Resolve blocker (ask user, provide missing info, re-delegate with more context).
 3. **[NEEDS_INPUT]** — Answer question yourself if product/requirements question, or escalate to user, then re-delegate.
 4. **[PARTIAL]** — Resume with fresh delegation including partial output and only remaining work. See **Stall ceiling** below.
 5. **[WAITING_FOR_PTY]** — No exit notification reaches you: a subagent cannot be resumed into your call. Treat it as an invalid delegation — re-delegate with the instruction to run the job as a blocking call with an explicit `timeout`, and do not wait.
+6. **[WAITING_FOR_SUBAGENT]** — the child paused on a delegation of its own, and its grandchild's completion wakes the child, never your call. That is not a completed delegation: read what it returned, then re-dispatch with the instruction to finish inside one turn — but never fan out a second identical delegation while one is still running.
 
 ### Stall ceiling
 

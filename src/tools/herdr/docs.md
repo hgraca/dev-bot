@@ -58,9 +58,10 @@ herdr agent list | jq '.result.agents[] | {pane: .pane_id, marker: .tokens.devbo
 key. It is written from `session.idle` in the pane's own process, so a server shared across
 panes reports to the pane that spawned it, and it is absent wherever herdr is not running.
 
-A turn that pauses — `[WAITING_FOR_PTY]` or `[PARTIAL]` — also sets a **state label**: the text herdr
-shows in place of the word for the pane's current state, `working (pty)` and `unfinished`
-respectively, cleared by every other marker. Like the token, a label outlives the report that set it:
+A turn that pauses — `[WAITING_FOR_PTY]`, `[WAITING_FOR_SUBAGENT]` or `[PARTIAL]` — also sets a **state
+label**: the text herdr shows in place of the word for the pane's current state, `working (pty)`,
+`working (subagent)` and `unfinished` respectively, cleared by every other marker. Like the token, a
+label outlives the report that set it:
 no TTL expires it, so a pane whose idle pass stops reporting keeps the last label it was given. The
 label is presentation only and does not move the state, so `herdr agent list` still reports `idle` for
 the pane a sidebar row shows as `working (pty)` — which is opencode's own reading, since the wait

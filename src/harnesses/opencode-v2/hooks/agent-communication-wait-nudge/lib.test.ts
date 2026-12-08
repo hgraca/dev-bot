@@ -3,11 +3,11 @@
 // execution, driven through a fake plugin context.
 
 import { describe, test, expect } from "bun:test"
-import { NUDGE_TEXT } from "../../../../agentic/agent-communication/lib/wait-nudge"
-import { register } from "./lib"
+import { NUDGE_TEXT, SUBAGENT_NUDGE_TEXT } from "../../../../agentic/agent-communication/lib/wait-nudge"
+import { register, SUBAGENT_NUDGE_DESCRIPTION } from "./lib"
 
-function turn(text: string) {
-  return { type: "assistant", id: "m1", content: [{ type: "text", text }] }
+function turn(text: string, parts: unknown[] = []) {
+  return { type: "assistant", id: "m1", content: [{ type: "text", text }, ...parts] }
 }
 
 function fakeCtx(entries: () => unknown[], failing = false) {
@@ -65,6 +65,28 @@ describe("register", () => {
 
   test("stays quiet for a turn that claims another marker", async () => {
     const { ctx, handlers, sent } = fakeCtx(() => [turn("Done.\n[PARTIAL]")])
+    await idle(ctx, handlers, [])
+    expect(sent).toHaveLength(0)
+  })
+
+  test("nudges a delegation claim with no delegation running", async () => {
+    const { ctx, handlers, sent } = fakeCtx(() => [turn("Scout is gathering.\n[WAITING_FOR_SUBAGENT]")])
+    await idle(ctx, handlers, [])
+
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toEqual({
+      sessionID: "s1",
+      text: SUBAGENT_NUDGE_TEXT,
+      description: SUBAGENT_NUDGE_DESCRIPTION,
+      delivery: "steer",
+    })
+  })
+
+  test("stays quiet when the message carries a completed delegation", async () => {
+    const call = { type: "tool", name: "subagent", state: { status: "completed" } }
+    const { ctx, handlers, sent } = fakeCtx(() => [
+      turn("Waiting.\n[WAITING_FOR_SUBAGENT]", [call]),
+    ])
     await idle(ctx, handlers, [])
     expect(sent).toHaveLength(0)
   })

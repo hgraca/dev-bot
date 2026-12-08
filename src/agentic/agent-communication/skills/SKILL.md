@@ -30,7 +30,7 @@ agent-communication --msg-file <path>
 
 ## Output Format
 
-The tool prints `[agent-communication] OK — terminal marker found: <MARKER>` on success (the suffix names the marker leading the last line, and is absent when the message only quotes one mid-body), `[agent-communication] OK — empty message, nothing to validate` when there is no content to check, and `[agent-communication] Missing terminal marker. Last line: "…"` on failure. Exit codes: `0` marker found (or nothing to validate), `1` marker missing, `2` file-not-found / parse error / missing `jq`, `3` a `[WAITING_FOR_PTY]` claim with no started wait (only with `--require-wait`).
+The tool prints `[agent-communication] OK — terminal marker found: <MARKER>` on success (the suffix names the marker leading the last line, and is absent when the message only quotes one mid-body), `[agent-communication] OK — empty message, nothing to validate` when there is no content to check, and `[agent-communication] Missing terminal marker. Last line: "…"` on failure. Exit codes: `0` marker found (or nothing to validate), `1` marker missing, `2` file-not-found / parse error / missing `jq`, `3` a turn-ender the message does not back (only with `--require-wait`) — a `[WAITING_FOR_PTY]` with no started wait, or a `[WAITING_FOR_SUBAGENT]` with no delegation call that did not error.
 
 ## Post-Delegation Verification
 
@@ -74,23 +74,40 @@ agent-communication mcp-meta
 ## Canonical Status Markers
 
 Every assistant message must end with exactly one of these markers on its own line. The developer
-profile lists the same five markers so the primary agent can end a message without loading this
+profile lists the same six markers so the primary agent can end a message without loading this
 skill; the meanings below are authoritative for subagents and for the validation tool, and a change
 to the set belongs in both places.
 
-The first four are **work-terminal** — they end the assignment. `[WAITING_FOR_PTY]` is a **turn-ender**: the work is paused, not stopped, and the agent resumes automatically.
+The first four are **work-terminal** — they end the assignment. The two `[WAITING_FOR_*]` markers are
+**turn-enders**: the work is paused, not stopped, and the agent resumes automatically.
 
-| Marker              | Meaning                                                                |
-| ------------------- | ---------------------------------------------------------------------- |
-| `[FINISHED]`        | Work is genuinely complete                                             |
-| `[BLOCKED]`         | Cannot proceed, external action needed                                 |
-| `[NEEDS_INPUT]`     | Needs clarification from human                                         |
-| `[PARTIAL]`         | Work is incomplete, must resume                                        |
-| `[WAITING_FOR_PTY]` | A wait you started is still running; its exit notification resumes you |
+| Marker                   | Meaning                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `[FINISHED]`             | Work is genuinely complete                                                   |
+| `[BLOCKED]`              | Cannot proceed, external action needed                                       |
+| `[NEEDS_INPUT]`          | Needs clarification from human                                               |
+| `[PARTIAL]`              | Work is incomplete, must resume                                              |
+| `[WAITING_FOR_PTY]`      | A wait you started is still running; its exit notification resumes you       |
+| `[WAITING_FOR_SUBAGENT]` | A delegation you started is still running; its completion result resumes you |
 
 **Using `[WAITING_FOR_PTY]`** — signal it when you end your turn to await a PTY process (a `sleep`, build, or test run spawned with `notifyOnExit`); the exit notification wakes you and you continue. It is deliberately distinct from `[PARTIAL]`: the work is progressing under a process you are waiting on, not stalled, so it must not be treated as a defect or escalated.
 
 **Start the wait first, and make the marker the last thing you emit.** It asserts a running process, so it does not hold when the call failed or never happened — that case is `[BLOCKED]`, with the failure surfaced. The module's idle pass enforces this: it re-validates the last assistant message with `--require-wait`, and on opencode v2 and Claude Code it also tells you, in the same execution, so a claim with nothing behind it never stands as a finished turn. Two variants are not that case: a session that cannot wait at all (a subagent on a harness that blocks `pty_*`, or a harness with no PTY) runs the long job as a blocking call with an explicit `timeout` and reports its result; and a wait that already finished is not a wait — read its result and continue, `[PARTIAL]` if work remains. `devbot:shell-strategy` carries the mechanism.
+
+**Using `[WAITING_FOR_SUBAGENT]`** — signal it when you end your turn to await a subagent you
+delegated to, on a harness whose delegation returns while the child still runs; the child's
+completion result wakes you and you continue. It is a pause, not a stall: `[PARTIAL]` is for a
+delegation that already returned with work remaining. A subagent never emits either `[WAITING_FOR_*]`
+marker itself — one that stops to wait reports `[PARTIAL]` to its orchestrator.
+
+**Start the delegation first, and leave the marker last.** It asserts a running child, so it does not
+hold when the call failed or never happened — that case is `[BLOCKED]`, with the failure surfaced.
+A delegation call is a `subagent` call, or a `task`/`agent` call that ran in the background; a
+blocking `task` returned before the turn ended and backs nothing.
+The idle pass re-validates it with `--require-wait` exactly as it re-validates a PTY claim: a message
+that carries no delegation call that did not error is a finding (exit 3), and on opencode v2 and Claude Code you are told
+so in the same execution. A blocking `task` call is not a pause — when it returns, read its report and
+continue.
 
 ## Message Calibration (human-facing)
 

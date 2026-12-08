@@ -133,8 +133,48 @@ PY
   [ ! -s "${HERDR_CALLS}" ]
 }
 
-@test "the guidance does not depend on a herdr pane" {
-  t="$(_transcript waiting-outside '[WAITING_FOR_PTY]')"
+# _delegation_transcript <name> <marker> <errored>: an assistant turn that
+# delegates through Claude Code's `Task`, optionally with a failed result.
+_delegation_transcript() {
+  local path="${SANDBOX}/$1.jsonl"
+  python3 - "$path" "$2" "$3" <<'PY'
+import json, sys
+path, marker, errored = sys.argv[1], sys.argv[2], sys.argv[3] == "error"
+content = [
+    {"type": "tool_use", "id": "tu_1", "name": "Task", "input": {"run_in_background": True}},
+]
+if errored:
+    content.append(
+        {"type": "tool_result", "tool_use_id": "tu_1", "is_error": True, "content": "boom"}
+    )
+content.append({"type": "text", "text": "Scout is gathering.\n\n" + marker})
+with open(path, "w") as f:
+    f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": content}}) + "\n")
+print(path)
+PY
+}
+
+@test "an errored async delegation does not back the marker" {
+  # A failed Task still has a tool_use block; without the result state it would
+  # read as a live delegation and silence both the finding and the nudge.
+  t="$(_delegation_transcript errored '[WAITING_FOR_SUBAGENT]' error)"
+  run bash "${SCRIPT}" --transcript "${t}"
+  assert_success
+  [[ "$(_guidance "$output")" == *"delegated nothing"* ]] || fail "expected the nudge (got: $output)"
+  [ ! -s "${HERDR_CALLS}" ]
+}
+
+@test "a background async delegation backs the marker" {
+  t="$(_delegation_transcript completed '[WAITING_FOR_SUBAGENT]' ok)"
+  run bash "${SCRIPT}" --transcript "${t}"
+  assert_success
+  [[ -z "$(_guidance "$output")" ]] || fail "expected no nudge (got: $output)"
+  run cat "${HERDR_CALLS}"
+  assert_output --partial "--token devbot=WAITING_FOR_SUBAGENT"
+  assert_output --partial "--state-label idle=working (subagent)"
+}
+
+@test "the guidance does not depend on a herdr pane" {  t="$(_transcript waiting-outside '[WAITING_FOR_PTY]')"
   unset HERDR_ENV
   run bash "${SCRIPT}" --transcript "${t}"
   assert_success

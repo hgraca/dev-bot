@@ -78,6 +78,25 @@ describe("waitEvidenceParts", () => {
     ])
   })
 
+  test("lowercases the tool name and lifts run_in_background into background", () => {
+    // Claude Code names the delegation `Task` and flags it `run_in_background`.
+    const parts = waitEvidenceParts({
+      parts: [
+        { type: "tool", name: "Task", state: { status: "completed", input: { run_in_background: true } } },
+      ],
+    })
+    expect(parts).toEqual([{ type: "tool", tool: "task", status: "completed", background: true }])
+  })
+
+  test("reads a flattened part's own status and background before nested state", () => {
+    // The idle hook writes this shape into the validator's file, so an errored
+    // or backgrounded call must survive the second normalisation.
+    const parts = waitEvidenceParts({
+      parts: [{ type: "tool", tool: "Task", status: "error", background: true }],
+    })
+    expect(parts).toEqual([{ type: "tool", tool: "task", status: "error", background: true }])
+  })
+
   test("treats a background string as backgrounded", () => {
     const parts = waitEvidenceParts({
       parts: [{ type: "tool", tool: "shell", state: { status: "completed", input: { background: "true" } } }],

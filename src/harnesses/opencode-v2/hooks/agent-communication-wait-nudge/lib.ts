@@ -1,12 +1,13 @@
 // src/harnesses/opencode-v2/hooks/agent-communication-wait-nudge/lib.ts
-// A v2 session that ends on [WAITING_FOR_PTY] with nothing of its own
-// running is steered back before it goes idle.
+// A v2 turn-ender with nothing behind it — a wait with no
+// running work, a delegation with no call — is steered back.
 
 import { lastAssistantMessage, textParts } from "../../../../agentic/agent-communication/lib/idle"
-import { waitClaimNudge } from "../../../../agentic/agent-communication/lib/wait-nudge"
+import { subagentClaimNudge, waitClaimNudge } from "../../../../agentic/agent-communication/lib/wait-nudge"
 import { v2Client } from "../agent-communication-idle/lib"
 
 export const NUDGE_DESCRIPTION = "devbot: [WAITING_FOR_PTY] without a wait"
+export const SUBAGENT_NUDGE_DESCRIPTION = "devbot: [WAITING_FOR_SUBAGENT] without a delegation"
 
 export interface NudgeDeps {
   log?: { warn(message: string): void }
@@ -33,7 +34,8 @@ export async function register(ctx: any, deps: NudgeDeps = {}): Promise<void> {
         .map((part) => part.text)
         .join("\n")
 
-      const nudge = waitClaimNudge(text, background, sessionID)
+      const subagent = subagentClaimNudge(last)
+      const nudge = subagent ?? waitClaimNudge(text, background, sessionID)
       if (!nudge) {
         // Judged and quiet: a later idle on this message decides nothing new.
         checked.set(sessionID, messageID)
@@ -43,7 +45,7 @@ export async function register(ctx: any, deps: NudgeDeps = {}): Promise<void> {
       await ctx.session.synthetic({
         sessionID,
         text: nudge,
-        description: NUDGE_DESCRIPTION,
+        description: subagent ? SUBAGENT_NUDGE_DESCRIPTION : NUDGE_DESCRIPTION,
         delivery: "steer",
       })
       // Only a delivered nudge is judged; a failed send must be retried.

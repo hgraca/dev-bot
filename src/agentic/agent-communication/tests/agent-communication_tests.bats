@@ -77,6 +77,22 @@ setup() {
   [ "$a" = "$b" ]
 }
 
+@test "the [WAITING_FOR_SUBAGENT] row states its precondition in both tables" {
+  # A delegating turn is a pause too: the row is what the agent reads before
+  # ending on it, so the precondition is pinned, not the prose around it.
+  local skill="$MODULE_DIR/skills/SKILL.md"
+  local profile="$MODULE_DIR/../devbot/agents/devbot.md"
+
+  run grep -E '^\| *`\[WAITING_FOR_SUBAGENT\]`' "$skill"
+  assert_success
+  assert_output --partial 'delegation you started'
+
+  [ -f "$profile" ] || skip "the devbot profile is not installed here"
+  run grep -E '^\| *`\[WAITING_FOR_SUBAGENT\]`' "$profile"
+  assert_success
+  assert_output --partial 'delegation you started'
+}
+
 @test "both primary profiles require the wait to have started" {
   local rel path
   for rel in devbot/agents/devbot.md devteam/agents/teamlead.md; do

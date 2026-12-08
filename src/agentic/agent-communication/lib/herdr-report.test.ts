@@ -39,6 +39,12 @@ describe("herdrReportPlan", () => {
     expect(herdrReportPlan("PARTIAL", ENV)?.args).toContain("idle=unfinished")
   })
 
+  test("labels the idle state while a turn waits on a delegation", () => {
+    expect(herdrReportPlan("WAITING_FOR_SUBAGENT", ENV)?.args).toContain(
+      "idle=working (subagent)",
+    )
+  })
+
   test("clears the label a finished turn no longer earns", () => {
     expect(herdrReportPlan("FINISHED", ENV)?.args).toContain("--clear-state-labels")
     expect(herdrReportPlan("FINISHED", ENV)?.args).not.toContain("--state-label")

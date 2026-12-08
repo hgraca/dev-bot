@@ -13,6 +13,7 @@ const REPORT_TIMEOUT_MS = 2_000
 /** What a paused turn reads as in the sidebar's state text. */
 const PAUSED_LABEL: Record<string, string> = {
   WAITING_FOR_PTY: "working (pty)",
+  WAITING_FOR_SUBAGENT: "working (subagent)",
   PARTIAL: "unfinished",
 }
 
