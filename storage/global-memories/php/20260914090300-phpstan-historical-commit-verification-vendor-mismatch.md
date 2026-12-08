@@ -1,0 +1,8 @@
+---
+date: 2026-09-14
+keywords: ["php", "composer", "phpstan"]
+---
+
+## Verifying historical commits' PHPStan cleanliness gives false positives across a dependency-swap boundary
+
+Running a static-analysis check against each commit in a branch's history (e.g. via `git rebase --exec 'make stan'`) to confirm every commit is independently buildable produces false "class not found" errors for any commit before a `composer.json` dependency swap — because `vendor/` on disk is NOT reinstalled per historical commit; it stays whatever the CURRENT `composer.lock` specifies. Hit this verifying a branch that migrated from `elasticsearch/elasticsearch` to `opensearch-project/opensearch-php` partway through its history: every commit before the migration referenced `Elastic\Elasticsearch\Client` and related classes, which PHPStan correctly reported as not found — but only because the installed `vendor/` only ever had the OpenSearch package, matching the FINAL composer.lock, not the actual dependency set that commit's own `composer.json` declared at the time. Confirm this is the cause before concluding the commits are broken: check `ls vendor/ | grep <old-package>` (absent) vs what the historical `composer.json` at that commit declares. The commits themselves may well be perfectly fine — this is a limitation of the verification method, not evidence of a real defect. A rigorous check across such a boundary needs a real `composer install` replayed per commit, which is expensive; in practice it's usually acceptable to only verify commits from the dependency-swap commit onward, where the current `vendor/` genuinely matches.

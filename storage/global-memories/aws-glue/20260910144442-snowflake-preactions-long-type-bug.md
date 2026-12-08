@@ -1,0 +1,9 @@
+---
+date: 2026-09-10
+keywords: ["aws-glue", "snowflake", "preactions", "datatype", "glue-studio"]
+trigger-on: ["glue-studio-snowflake-target-truncate-drop"]
+---
+
+## AWS Glue Studio's Snowflake connector emits invalid `long` type in auto-generated preactions DDL
+
+When a Glue Studio Visual job's Snowflake target node uses "TRUNCATE target table" or "DROP and recreate target table" as the handling mode, Glue auto-generates a `CREATE TABLE IF NOT EXISTS ...` preactions string from the node's inferred output schema. For `long`/`bigint` columns this auto-generation literally emits the Glue-internal DynamicFrame type name `long` instead of translating it to the valid Snowflake SQL type `BIGINT`, causing the job to fail at write time with `net.snowflake.client.jdbc.SnowflakeSQLException: SQL compilation error: Unsupported data type 'long'.` (visible in Step Functions/CloudWatch as `Error Category: COMPILATION_ERROR`). The Studio "Output Schema" tab's displayed type for the same column is also flaky/session-dependent — it can show `bigint` on one view and `long` on another for the identical column without any user edit, so re-saving the node (even touching an unrelated field like the connection name) can non-deterministically "fix" or "break" the job depending on which type name the schema inference resolves to at that moment — this is a race condition, not a real fix. The reliable fix is to add an explicit custom connection option via the node's "Custom Snowflake properties" panel (Add row) with key `preactions` and a value that hardcodes the correct SQL type (e.g. `CREATE TABLE IF NOT EXISTS SCHEMA.TABLE (COL BIGINT, ...); TRUNCATE TABLE SCHEMA.TABLE;`), which overrides the auto-generation entirely and removes the dependency on the flaky schema-to-DDL translation. Verify the fix in isolation first with a throwaway `CREATE TABLE ... (col_name long ...)` vs `... BIGINT ...` in a Snowflake worksheet before touching the Glue job.
