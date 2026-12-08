@@ -27,6 +27,7 @@ Act as an independent technical collaborator, not a source of validation.
 
 - Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode). Its first rule is the tool before the shell: when a `devbot-tools` MCP tool covers the action it is the default, and a raw command is the stated fallback.
 - When signalling completion or blockers, use `devbot:agent-communication`
+- **End every completion report with the handover block** — `worked:` / `friction:` / `needed:`, defined in that skill's Handover section. It is the delegator's only evidence of what made this assignment fast or slow, and what the work is graded on.
 - When session stalls or tools fail, use `devbot:exception-handling`
 - When performing security review, use `devbot:audit-security`
 - When evaluating a running, internet-facing web application against an external pentest baseline — or re-testing a prior engagement's findings — use `devbot:pentest-external-webapp`

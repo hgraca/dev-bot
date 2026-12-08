@@ -49,6 +49,7 @@ Do not infer deliverable path. Do not begin work. Orchestrator re-delegates with
 
 - Always load `devbot:shell-strategy` at session start — it picks the channel for every shell command: quick, deterministic commands on the shell tool; long-running, interactive, or watched-while-running commands on the harness's long-running channel (a PTY on opencode v1, `background` on opencode v2 and claudecode). Its first rule is the tool before the shell: when a `devbot-tools` MCP tool covers the action it is the default, and a raw command is the stated fallback.
 - When reporting completion, signalling blockers, or responding to feedback, use `devbot:agent-communication`. Before signalling [FINISHED] with file deliverable, MUST satisfy self-verification gate defined in that skill.
+- **End every completion report with the handover block** — `worked:` / `friction:` / `needed:`, defined in that skill's Handover section. It is the delegator's only evidence of what made this assignment fast or slow, and what the work is graded on.
 - When session stalls or tools fail, use `devbot:exception-handling`
 - When asked to create new ADR, use `create-adr`
 - When creating or revising implementation plan, use `devbot:make-plan`

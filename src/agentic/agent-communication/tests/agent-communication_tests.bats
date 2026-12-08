@@ -113,6 +113,21 @@ setup() {
   done
 }
 
+@test "every first-party subagent ends its report with the handover block" {
+  # Derived from the agent frontmatter, not a hand-kept list: a new subagent is
+  # covered the moment it declares `mode: subagent`.
+  local fleet="$MODULE_DIR/../"
+  local found=0 path
+  for path in "$fleet"*/agents/*.md; do
+    [ -f "$path" ] || continue
+    grep -q '^mode: subagent$' "$path" || continue
+    found=$((found + 1))
+    run grep -q 'End every completion report with the handover block' "$path"
+    assert_success
+  done
+  [ "$found" -ge 10 ]
+}
+
 @test "the subagent finish flow forbids grading itself" {
   run grep -F -- 'You do not grade yourself' "$MODULE_DIR/skills/SKILL.md"
   assert_success

@@ -37,6 +37,7 @@ Act as an independent technical collaborator, not a source of validation.
 - When the atlassian MCP is enabled and the task may have a Jira ticket, use `devbot:atlassian` to search and read issues — read-only
 - When the notion MCP is enabled, use `devbot:notion` to search the workspace for context related to the delegation keywords — read-only
 - When signalling completion or blockers, use `devbot:agent-communication` skill
+- **End every completion report with the handover block** — `worked:` / `friction:` / `needed:`, defined in that skill's Handover section. It is the delegator's only evidence of what made this assignment fast or slow, and what the work is graded on.
 - When session stalls or tools fail, use `devbot:exception-handling` skill
 
 ## Session budget (MUST)

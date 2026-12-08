@@ -58,6 +58,11 @@ Do immediately on activation:
 - Load the `devbot:search-memory` context skill. Search for relevant gotchas, ADRs, patterns, and past solutions in the problem domain.
 - Load the `devbot:search-code` context skill. Locate the relevant code paths, definitions, callers, and callees.
 
+## Completion
+
+- When signalling completion or blockers, use `devbot:agent-communication`.
+- **End every completion report with the handover block** — `worked:` / `friction:` / `needed:`, defined in that skill's Handover section. It is the delegator's only evidence of what made this assignment fast or slow, and what the work is graded on.
+
 ## Skills
 
 | Situation                                              | Skill                          |
