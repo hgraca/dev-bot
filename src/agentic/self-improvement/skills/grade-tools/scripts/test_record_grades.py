@@ -16,7 +16,9 @@ import csv
 import importlib.util
 import io
 import os
+import sqlite3
 import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -619,6 +621,324 @@ class RecordGradesTest(unittest.TestCase):
         # the comment.
         self.assertEqual(list(tool_grades_shared.BASE_COLUMNS), record_grades.BASE_COLUMNS)
         self.assertEqual(tool_grades_shared.DATETIME_FORMAT, record_grades.DATETIME_FORMAT)
+
+
+class AgentGradesTest(unittest.TestCase):
+    """The long-format delegation record: one row per delegation."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = self._tmp.name
+        self.project_root = os.path.join(self.root, "Get-e", "positioning-activities")
+        os.makedirs(self.project_root, exist_ok=True)
+        self.db = os.path.join(self.root, "opencode.db")
+        self.agent_csv = os.path.join(self.root, ".agents", "logs", "agent-delegations.csv")
+        self.environ = {
+            "DEV_BOT_HARNESS": "opencode-v2",
+            "OPENCODE_DB_PATH": self.db,
+            "DEV_BOT_ROOT": self.root,
+        }
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def seed(self, rows: list[tuple]) -> None:
+        connection = sqlite3.connect(self.db)
+        connection.execute(
+            "create table session_v2 (id text primary key, parent_id text, agent text,"
+            " time_created integer, time_updated integer, time_idle integer,"
+            " version text default '2.1.0')"
+        )
+        connection.executemany(
+            "insert into session_v2"
+            " (id, parent_id, agent, time_created, time_updated, time_idle)"
+            " values (?, ?, ?, ?, ?, ?)",
+            rows,
+        )
+        connection.commit()
+        connection.close()
+
+    def run_grade(self, *args: str, session: str = "ses_test", actor: str = "devbot") -> int:
+        argv = [
+            "--devbot-root", self.root,
+            "--project-root", self.project_root,
+            "--now", NOW,
+            "--session-id", session,
+            "--actor", actor,
+            *args,
+        ]
+        self.stderr = io.StringIO()
+        with patch.dict(os.environ, self.environ):
+            with contextlib.redirect_stdout(io.StringIO()):
+                with contextlib.redirect_stderr(self.stderr):
+                    return record_grades.main(argv)
+
+    def agent_rows(self) -> list[dict]:
+        with open(self.agent_csv, newline="", encoding="utf-8") as fh:
+            return list(csv.DictReader(fh))
+
+    def test_one_row_per_delegation_with_its_duration(self) -> None:
+        self.seed([("ses_a", "ses_test", "scout", 1000, 5000, 151000)])
+        self.assertEqual(self.run_grade("--agent", "scout=5"), 0)
+        row = self.agent_rows()[0]
+        self.assertEqual(row["agent"], "scout")
+        self.assertEqual(row["grade"], "5")
+        self.assertEqual(row["duration_s"], "150")
+        self.assertEqual(row["delegating_actor"], "devbot")
+        self.assertEqual(row["project"], PROJECT)
+
+    def test_the_same_agent_graded_twice_takes_two_delegations(self) -> None:
+        self.seed([
+            ("ses_a", "ses_test", "reviewer", 1000, 2000, 61000),
+            ("ses_b", "ses_test", "reviewer", 100000, 101000, 162000),
+        ])
+        self.assertEqual(self.run_grade("--agent", "reviewer=4", "--agent", "reviewer=2",
+                                        "--notes", "reviewer: the second run repeated itself"), 0)
+        self.assertEqual([row["duration_s"] for row in self.agent_rows()], ["60", "62"])
+
+    def test_a_delegation_already_graded_is_not_reused(self) -> None:
+        self.seed([
+            ("ses_a", "ses_test", "scout", 1000, 2000, 61000),
+            ("ses_b", "ses_test", "scout", 100000, 101000, 162000),
+        ])
+        self.run_grade("--agent", "scout=4")
+        self.run_grade("--agent", "scout=5")
+        self.assertEqual([row["duration_s"] for row in self.agent_rows()], ["60", "62"])
+
+    def test_a_running_delegation_records_its_last_update(self) -> None:
+        self.seed([("ses_a", "ses_test", "reviewer", 0, 42000, None)])
+        self.run_grade("--agent", "reviewer=4")
+        self.assertEqual(self.agent_rows()[0]["duration_s"], "42")
+
+    def test_a_grade_without_a_matching_delegation_keeps_the_row(self) -> None:
+        self.assertEqual(self.run_grade("--agent", "scout=3",
+                                        "--notes", "scout: no record found for it"), 0)
+        row = self.agent_rows()[0]
+        self.assertEqual(row["duration_s"], "")
+        self.assertEqual(row["started"], "")
+
+    def test_builtin_subagents_are_refused(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--agent", "explore=5")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertFalse(os.path.exists(self.agent_csv))
+
+    def test_a_1_3_grade_must_name_the_subagent(self) -> None:
+        self.seed([("ses_a", "ses_test", "scout", 1000, 2000, 3000)])
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--agent", "scout=2", "--notes", "nothing named here")
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_the_devteam_prefix_is_normalised(self) -> None:
+        self.seed([("ses_a", "ses_test", "devteam/reviewer", 1000, 2000, 3000)])
+        self.assertEqual(self.run_grade("--agent", "devteam/reviewer=4"), 0)
+        self.assertEqual(self.agent_rows()[0]["agent"], "reviewer")
+
+    def test_the_harness_is_read_from_config_without_the_variable(self) -> None:
+        # The launcher is the only exporter of DEV_BOT_HARNESS, so a harness
+        # process started another way used to lose every duration, silently.
+        self.seed([("ses_a", "ses_test", "scout", 1000, 5000, 151000)])
+        with open(os.path.join(self.project_root, ".devbot.project.jsonc"), "w",
+                  encoding="utf-8") as handle:
+            handle.write('{"harness": "opencode-v2"}\n')
+        self.environ.pop("DEV_BOT_HARNESS")
+        self.assertEqual(self.run_grade("--agent", "scout=5"), 0)
+        self.assertEqual(self.agent_rows()[0]["duration_s"], "150")
+
+    def test_an_unresolvable_harness_warns_instead_of_going_quiet(self) -> None:
+        self.seed([("ses_a", "ses_test", "scout", 1000, 5000, 151000)])
+        self.environ.pop("DEV_BOT_HARNESS")
+        self.assertEqual(self.run_grade("--agent", "scout=5"), 0)
+        self.assertIn("DEV_BOT_HARNESS is unset", self.stderr.getvalue())
+        self.assertEqual(self.agent_rows()[0]["duration_s"], "")
+
+    def test_an_unsupported_harness_says_so_rather_than_blaming_the_environment(self) -> None:
+        # opencode-v1 is a real harness with no reader. Reporting it as "unset"
+        # sends the operator to check a variable that is already set; reporting
+        # it under another name describes a value that was never configured.
+        self.seed([("ses_a", "ses_test", "scout", 1000, 5000, 151000)])
+        self.environ["DEV_BOT_HARNESS"] = "opencode"
+        self.assertEqual(self.run_grade("--agent", "scout=5"), 0)
+        message = self.stderr.getvalue()
+        self.assertIn("the configured harness 'opencode'", message)
+        self.assertIn("no backend for", message)
+        self.assertNotIn("DEV_BOT_HARNESS is unset", message)
+        self.assertEqual(self.agent_rows()[0]["duration_s"], "")
+
+    def test_a_zero_grade_is_refused(self) -> None:
+        # 0 means "not delegated to"; writing it would consume a delegation that
+        # a real grade still needs, and shift every later pairing.
+        self.seed([("ses_a", "ses_test", "scout", 1000, 5000, 151000)])
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--agent", "scout=0")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertFalse(os.path.exists(self.agent_csv))
+
+    def test_a_self_grade_is_refused(self) -> None:
+        # The skill forbids it; the script must too, or a subagent can simply
+        # invoke the recorder itself and write the one opinion the record excludes.
+        self.seed([("ses_a", "ses_test", "reviewer", 1000, 5000, 151000)])
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--agent", "reviewer=5", actor="reviewer")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertFalse(os.path.exists(self.agent_csv))
+
+    def test_a_low_grade_cannot_borrow_a_later_high_grade(self) -> None:
+        # Every occurrence is validated: collapsing them into one dict let the
+        # 5 excuse the 2 that has no explanation.
+        self.seed([("ses_a", "ses_test", "reviewer", 1000, 2000, 3000)])
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--agent", "reviewer=2", "--agent", "reviewer=5")
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_each_row_carries_its_own_delegation_id(self) -> None:
+        # The identity is the harness's id, not the start second: two children
+        # can start inside one second and one grade would consume both.
+        self.seed([
+            ("ses_a", "ses_test", "reviewer", 1000, 2000, 61000),
+            ("ses_b", "ses_test", "reviewer", 1000, 2000, 61000),
+        ])
+        self.assertEqual(self.run_grade("--agent", "reviewer=4", "--agent", "reviewer=4"), 0)
+        rows = self.agent_rows()
+        self.assertEqual([row["delegation_id"] for row in rows], ["ses_a", "ses_b"])
+
+    def test_two_concurrent_runs_never_share_a_delegation(self) -> None:
+        # Pairing outside the append's lock let both runs see the same
+        # delegation as ungraded and write it twice.
+        self.seed([
+            ("ses_a", "ses_test", "scout", 1000, 2000, 61000),
+            ("ses_b", "ses_test", "scout", 50000, 51000, 111000),
+        ])
+        argv = [
+            "python3", str(_MODULE_PATH),
+            "--devbot-root", self.root,
+            "--project-root", self.project_root,
+            "--now", NOW,
+            "--session-id", "ses_test",
+            "--actor", "devbot",
+            "--notes", "scout: fine",
+            "--agent", "scout=4",
+            "--silent",
+        ]
+        environment = {**os.environ, **self.environ}
+        runs = [
+            subprocess.Popen(argv, env=environment,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(2)
+        ]
+        for run in runs:
+            self.assertEqual(run.wait(), 0)
+        rows = self.agent_rows()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(
+            sorted(row["delegation_id"] for row in rows), ["ses_a", "ses_b"]
+        )
+
+    def test_a_foreign_record_aborts_before_the_matrix_row_is_written(self) -> None:
+        # The matrix row goes first; a record this run cannot append to must not
+        # leave a row beside it that looks like a finished grade.
+        self.seed([("ses_a", "ses_test", "scout", 1000, 5000, 151000)])
+        os.makedirs(os.path.dirname(self.agent_csv), exist_ok=True)
+        with open(self.agent_csv, "w", newline="", encoding="utf-8") as handle:
+            handle.write("session_id,notes\nx,y\n")
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--skill", "git-report=5", "--agent", "scout=4")
+        self.assertEqual(caught.exception.code, 3)
+        tools_csv = os.path.join(self.root, ".agents", "logs", "tools-grades.csv")
+        self.assertFalse(os.path.exists(tools_csv))
+
+    def test_an_explicit_id_pairs_that_delegation_not_the_first(self) -> None:
+        # A delegator grades from finished reports, so its order is completion
+        # order; without the id the grade would attach to the earlier run.
+        self.seed([
+            ("ses_a", "ses_test", "scout", 1000, 2000, 61000),
+            ("ses_b", "ses_test", "scout", 90000, 91000, 151000),
+        ])
+        self.assertEqual(self.run_grade("--agent", "scout=2@ses_b",
+                                        "--notes", "scout: the second run repeated itself"), 0)
+        row = self.agent_rows()[0]
+        self.assertEqual(row["delegation_id"], "ses_b")
+        self.assertEqual(row["duration_s"], "61")
+
+    def test_an_unknown_delegation_id_is_refused_before_anything_is_written(self) -> None:
+        self.seed([("ses_a", "ses_test", "scout", 1000, 2000, 61000)])
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--skill", "git-report=5", "--agent", "scout=4@ses_nope")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertFalse(os.path.exists(self.agent_csv))
+        self.assertFalse(
+            os.path.exists(os.path.join(self.root, ".agents", "logs", "tools-grades.csv"))
+        )
+
+    def test_the_same_delegation_id_twice_is_refused(self) -> None:
+        # The second occurrence fell through to "nothing left to pair" and wrote
+        # a detached row; one delegation must not be graded twice.
+        self.seed([("ses_a", "ses_test", "scout", 1000, 2000, 61000)])
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--skill", "git-report=5",
+                           "--agent", "scout=4@ses_a", "--agent", "scout=5@ses_a")
+        self.assertEqual(caught.exception.code, 2)
+        self.assertFalse(os.path.exists(self.agent_csv))
+
+    def test_a_retry_after_a_lost_matrix_row_converges(self) -> None:
+        # The half-finished state: the delegation row landed, the matrix row did
+        # not. Refusing the retry would leave it unrecoverable forever.
+        self.seed([("ses_a", "ses_test", "scout", 1000, 2000, 61000)])
+        self.assertEqual(self.run_grade("--agent", "scout=4@ses_a"), 0)
+        os.unlink(os.path.join(self.root, ".agents", "logs", "tools-grades.csv"))
+        self.assertEqual(self.run_grade("--agent", "scout=4@ses_a"), 0)
+        self.assertEqual(len(self.agent_rows()), 1)
+        self.assertTrue(
+            os.path.exists(os.path.join(self.root, ".agents", "logs", "tools-grades.csv"))
+        )
+
+    def test_the_same_run_regraded_differently_is_a_conflict(self) -> None:
+        self.seed([("ses_a", "ses_test", "scout", 1000, 2000, 61000)])
+        self.assertEqual(self.run_grade("--agent", "scout=4@ses_a"), 0)
+        with self.assertRaises(SystemExit) as caught:
+            self.run_grade("--agent", "scout=5@ses_a")
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_two_concurrent_runs_of_one_explicit_id_leave_one_row_each(self) -> None:
+        # Both used to pass an unlocked preflight, and the loser then failed on
+        # the delegation write after its matrix row was already committed.
+        self.seed([("ses_a", "ses_test", "scout", 1000, 2000, 61000)])
+        argv = [
+            "python3", str(_MODULE_PATH),
+            "--devbot-root", self.root,
+            "--project-root", self.project_root,
+            "--now", NOW,
+            "--session-id", "ses_test",
+            "--actor", "devbot",
+            "--notes", "scout: fine",
+            "--agent", "scout=4@ses_a",
+            "--silent",
+        ]
+        environment = {**os.environ, **self.environ}
+        runs = [
+            subprocess.Popen(argv, env=environment,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(2)
+        ]
+        self.assertEqual(sorted(run.wait() for run in runs), [0, 0])
+        # One delegation record, however many times it is graded identically.
+        self.assertEqual(len(self.agent_rows()), 1)
+        tools_csv = os.path.join(self.root, ".agents", "logs", "tools-grades.csv")
+        with open(tools_csv, newline="", encoding="utf-8") as handle:
+            # Header plus one matrix row per run: each run is its own slice.
+            self.assertEqual(len(list(csv.reader(handle))), 3)
+
+    def test_no_agent_flag_writes_no_delegation_file(self) -> None:
+        self.assertEqual(self.run_grade("--skill", "git-report=5"), 0)
+        self.assertFalse(os.path.exists(self.agent_csv))
+
+    def test_the_tool_matrix_is_untouched(self) -> None:
+        self.seed([("ses_a", "ses_test", "scout", 1000, 2000, 3000)])
+        self.run_grade("--agent", "scout=4")
+        tools_csv = os.path.join(self.root, ".agents", "logs", "tools-grades.csv")
+        with open(tools_csv, newline="", encoding="utf-8") as fh:
+            header = next(csv.reader(fh))
+        self.assertNotIn("agent:scout", header)
 
 
 if __name__ == "__main__":
