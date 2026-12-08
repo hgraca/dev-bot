@@ -26,6 +26,9 @@ setup() {
   FAKE_ROOT="$(mktemp -d)"
   LAUNCH_LOG="$(mktemp)"
   mkdir -p "${FAKE_HOME}/.opencode/bin"
+  # The resolver reads OPENCODE_BIN first: an operator's pinned binary must not
+  # decide what these fixtures launch.
+  unset OPENCODE_BIN
 
   # A module-free dev-bot root so start.sh's MCP env-var gate scans nothing.
   # Its own _shared/reader copies let harness resolution work against the
@@ -88,10 +91,31 @@ EOF
 }
 
 @test "up.sh is a no-op when the opencode binary is absent" {
-  DEV_BOT_ROOT="${FAKE_ROOT}" HOME="${FAKE_HOME}" \
+  # PATH is narrowed too: the resolver now falls back to `command -v opencode`,
+  # so a host install would otherwise be read as this test's fixture.
+  DEV_BOT_ROOT="${FAKE_ROOT}" HOME="${FAKE_HOME}" PATH="/usr/bin:/bin" \
     run bash "${MODULE_DIR}/up.sh" "${FAKE_PROJECT}"
   assert_success
   refute_output --partial "FATAL"
+}
+
+@test "up.sh refuses a 2.x found only on PATH" {
+  # The guard resolves the same binary the launcher would: a host with no
+  # canonical install but a 2.x on PATH must be refused, not silently allowed.
+  local bin_dir
+  bin_dir="$(mktemp -d)"
+  cat > "${bin_dir}/opencode" <<'STUB'
+#!/usr/bin/env bash
+printf '2.0.30\n'
+STUB
+  chmod +x "${bin_dir}/opencode"
+
+  DEV_BOT_ROOT="${FAKE_ROOT}" HOME="${FAKE_HOME}" PATH="${bin_dir}:/usr/bin:/bin" \
+    run bash "${MODULE_DIR}/up.sh" "${FAKE_PROJECT}"
+  rm -rf "${bin_dir}"
+  local combined="${output}${stderr:-}"
+  assert_failure
+  [[ "${combined}" == *"2.0.30"* ]]
 }
 
 @test "up.sh allows a source-build version (0.0.0--<timestamp>)" {

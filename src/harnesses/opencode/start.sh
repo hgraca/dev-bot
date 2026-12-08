@@ -43,10 +43,10 @@ fi
 gui=false
 [[ "${DEV_BOT_GUI:-0}" == "1" ]] && gui=true
 
-bin="${HOME}/.opencode/bin/opencode"
+bin="$(_devbot_opencode_bin)"
 if [[ "${gui}" == "false" ]]; then
-  if [[ ! -f "${bin}" ]]; then
-    _fatal "opencode binary not found at ${bin}"
+  if [[ -z "${bin}" ]]; then
+    _fatal "opencode binary not found — looked at OPENCODE_BIN, ${HOME}/.opencode/bin/opencode and PATH"
     exit 1
   fi
 
@@ -55,7 +55,7 @@ if [[ "${gui}" == "false" ]]; then
   # boot with none of them loaded. Checked here, not only in up.sh, because
   # _run_service_scripts swallows a module up.sh's non-zero exit — this is the
   # call that actually refuses the launch.
-  if ! _devbot_require_opencode_1x; then
+  if ! _devbot_require_opencode_1x "${bin}"; then
     exit 1
   fi
 fi

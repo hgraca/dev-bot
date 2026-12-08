@@ -5,6 +5,47 @@ MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../_shared/functions.sh
 source "${MODULE_DIR}/../../_shared/functions.sh"
 
+# Print the binary this harness launches, if any.
+#
+# Canonical first: a 2.x on PATH must not shadow 1.x
+# OPENCODE_BIN overrides both. Always absolute.
+_devbot_opencode_bin() {
+  local candidate
+
+  if [[ -n "${OPENCODE_BIN:-}" ]]; then
+    if [[ -f "${OPENCODE_BIN}" && -x "${OPENCODE_BIN}" ]]; then
+      _devbot_opencode_abs "${OPENCODE_BIN}"
+      return 0
+    fi
+    # stderr: this function's stdout IS its return value.
+    _warn "OPENCODE_BIN is not executable (${OPENCODE_BIN}) — resolving another binary" >&2
+  fi
+
+  # -x is true for a directory; require a file too.
+  candidate="${HOME}/.opencode/bin/opencode"
+  if [[ -f "${candidate}" && -x "${candidate}" ]]; then
+    printf '%s\n' "${candidate}"
+    return 0
+  fi
+
+  candidate="$(command -v opencode 2>/dev/null || true)"
+  if [[ -n "${candidate}" && -f "${candidate}" && -x "${candidate}" ]]; then
+    _devbot_opencode_abs "${candidate}"
+  fi
+  return 0
+}
+
+# Print a path in absolute form, resolved from here.
+_devbot_opencode_abs() {
+  local path="$1" dir
+  if [[ "${path}" == /* ]]; then
+    printf '%s\n' "${path}"
+    return 0
+  fi
+  dir="$(cd "$(dirname "${path}")" 2>/dev/null && pwd)" || { printf '%s\n' "${path}"; return 0; }
+  printf '%s/%s\n' "${dir}" "$(basename "${path}")"
+}
+
 # Refuse an opencode 2.x host.
 #
 # dev-bot's whole plugin surface — the server hooks in hooks/on-hooks.ts and the
@@ -22,8 +63,10 @@ source "${MODULE_DIR}/../../_shared/functions.sh"
 # digit) is warned about, never fatal. A source build reporting 0.0.0--<ts>
 # parses to a major of 0 and is allowed silently.
 _devbot_require_opencode_1x() {
-  local bin="${HOME}/.opencode/bin/opencode"
-  [[ -x "${bin}" ]] || return 0
+  # Callers may pass an already-resolved binary.
+  # Skips a second resolution and a duplicate warning.
+  local bin="${1:-$(_devbot_opencode_bin)}"
+  [[ -n "${bin}" ]] || return 0
 
   local version major
   version="$("${bin}" --version 2>/dev/null | head -n1)" || true

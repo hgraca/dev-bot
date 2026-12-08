@@ -99,7 +99,9 @@ _prune_project() {
     source "${DEV_BOT_ROOT}/src/harnesses/opencode-v2/functions.sh"
     opencode_bin="$(_devbot_opencode2_bin)"
   else
-    opencode_bin="${HOME}/.opencode/bin/opencode"
+    # shellcheck source=../src/harnesses/opencode/functions.sh
+    source "${DEV_BOT_ROOT}/src/harnesses/opencode/functions.sh"
+    opencode_bin="$(_devbot_opencode_bin)"
   fi
 
   if [[ -z "${opencode_bin}" || ! -x "${opencode_bin}" ]]; then

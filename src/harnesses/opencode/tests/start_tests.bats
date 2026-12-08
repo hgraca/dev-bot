@@ -18,14 +18,17 @@ setup() {
   # Non-GUI tests must not inherit a --gui switch from the environment the
   # suite runs in (a Claude/OpenCode app opened by `devbot --gui` carries it).
   unset DEV_BOT_GUI
+  # The resolver reads this first, so an operator's pinned binary would
+  # otherwise decide what every test below launches.
+  unset OPENCODE_BIN
 
   TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
 
-  # The script resolves the binary at ${HOME}/.opencode/bin/opencode, so
-  # point HOME at a sandbox holding a fake binary that records its args. It
-  # answers --version like a real opencode (the launch runs the 1.x guard,
-  # which probes the version first).
+  # start.sh resolves the binary as OPENCODE_BIN → ~/.opencode/bin/opencode →
+  # `opencode` on PATH, so point HOME at a sandbox holding a fake binary that
+  # records its args. It answers --version like a real opencode (the launch runs
+  # the 1.x guard, which probes the version first).
   FAKE_HOME="$(mktemp -d)"
   FAKE_PROJECT="$(mktemp -d)"
   FAKE_ROOT="$(mktemp -d)"
@@ -134,9 +137,130 @@ EOF
   refute_output --partial "LAUNCHED"
 }
 
-@test "start.sh fails loudly when opencode binary is missing" {
+@test "start.sh launches an opencode installed on PATH" {
+  # Homebrew, npm -g and ~/.local/bin all land outside ~/.opencode/bin; the
+  # launcher must resolve the binary the way a shell would.
+  _make_minimal_root
+  local bin_dir
+  bin_dir="$(mktemp -d)"
+  cat > "${bin_dir}/opencode" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  printf '1.18.35\n'
+  exit 0
+fi
+printf 'LAUNCHED %s\n' "$*"
+STUB
+  chmod +x "${bin_dir}/opencode"
+
   EMPTY_HOME="$(mktemp -d)"
-  HOME="${EMPTY_HOME}" run "${BASH}" "${MODULE_DIR}/start.sh" "${FAKE_PROJECT}"
+  DEV_BOT_ROOT="${FAKE_ROOT}" HOME="${EMPTY_HOME}" PATH="${bin_dir}:/usr/bin:/bin" \
+    run "${BASH}" "${MODULE_DIR}/start.sh" "${FAKE_PROJECT}"
+  rm -rf "${EMPTY_HOME}" "${bin_dir}"
+  assert_success
+  assert_output --partial "LAUNCHED"
+}
+
+@test "start.sh honours OPENCODE_BIN over the PATH lookup" {
+  _make_minimal_root
+  local bin_dir
+  bin_dir="$(mktemp -d)"
+  cat > "${bin_dir}/custom-oc" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  printf '1.18.35\n'
+  exit 0
+fi
+printf 'CUSTOM %s\n' "$*"
+STUB
+  chmod +x "${bin_dir}/custom-oc"
+  # A decoy on PATH proves the override wins, rather than merely that it works.
+  cat > "${bin_dir}/opencode" <<'STUB'
+#!/usr/bin/env bash
+printf 'DECOY %s\n' "$*"
+STUB
+  chmod +x "${bin_dir}/opencode"
+
+  EMPTY_HOME="$(mktemp -d)"
+  DEV_BOT_ROOT="${FAKE_ROOT}" HOME="${EMPTY_HOME}" PATH="${bin_dir}:/usr/bin:/bin" \
+    OPENCODE_BIN="${bin_dir}/custom-oc" \
+    run "${BASH}" "${MODULE_DIR}/start.sh" "${FAKE_PROJECT}"
+  rm -rf "${EMPTY_HOME}" "${bin_dir}"
+  assert_success
+  assert_output --partial "CUSTOM"
+  refute_output --partial "DECOY"
+}
+
+@test "start.sh prefers the canonical 1.x install over a 2.x opencode on PATH" {
+  # Homebrew ships 2.x; a host with both must still launch its 1.x install
+  # rather than be refused by the guard for the wrong binary.
+  _make_minimal_root
+  cat > "${FAKE_HOME}/.opencode/bin/opencode" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  printf '1.18.35\n'
+  exit 0
+fi
+printf 'CANONICAL %s\n' "$*"
+STUB
+  chmod +x "${FAKE_HOME}/.opencode/bin/opencode"
+
+  local bin_dir
+  bin_dir="$(mktemp -d)"
+  cat > "${bin_dir}/opencode" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  printf '2.0.30\n'
+  exit 0
+fi
+printf 'DECOY %s\n' "$*"
+STUB
+  chmod +x "${bin_dir}/opencode"
+
+  DEV_BOT_ROOT="${FAKE_ROOT}" HOME="${FAKE_HOME}" PATH="${bin_dir}:/usr/bin:/bin" \
+    run "${BASH}" "${MODULE_DIR}/start.sh" "${FAKE_PROJECT}"
+  rm -rf "${bin_dir}"
+  assert_success
+  assert_output --partial "CANONICAL"
+  refute_output --partial "DECOY"
+}
+
+@test "start.sh falls through an unusable OPENCODE_BIN to the PATH binary" {
+  # A typo'd override must not become the launched path: the resolver's stdout
+  # is its answer, so a diagnostic printed there would poison the value.
+  _make_minimal_root
+  local bin_dir
+  bin_dir="$(mktemp -d)"
+  cat > "${bin_dir}/opencode" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  printf '1.18.35\n'
+  exit 0
+fi
+printf 'LAUNCHED %s\n' "$*"
+STUB
+  chmod +x "${bin_dir}/opencode"
+
+  EMPTY_HOME="$(mktemp -d)"
+  DEV_BOT_ROOT="${FAKE_ROOT}" HOME="${EMPTY_HOME}" PATH="${bin_dir}:/usr/bin:/bin" \
+    OPENCODE_BIN="${bin_dir}/missing" \
+    run "${BASH}" "${MODULE_DIR}/start.sh" "${FAKE_PROJECT}"
+  rm -rf "${EMPTY_HOME}" "${bin_dir}"
+  assert_success
+  assert_output --partial "LAUNCHED"
+
+  # Resolved once, so the version guard does not repeat the diagnostic.
+  local warned
+  warned="$(printf '%s\n' "${output}" | grep -c 'OPENCODE_BIN is not executable' || true)"
+  assert_equal "${warned}" "1"
+}
+
+@test "start.sh fails loudly when opencode binary is missing" {
+  # PATH is narrowed too: a machine with opencode installed must not turn this
+  # assertion into a silent success.
+  EMPTY_HOME="$(mktemp -d)"
+  HOME="${EMPTY_HOME}" PATH="/usr/bin:/bin" \
+    run "${BASH}" "${MODULE_DIR}/start.sh" "${FAKE_PROJECT}"
   rm -rf "${EMPTY_HOME}"
   assert_failure
   local combined="${output}${stderr:-}"
