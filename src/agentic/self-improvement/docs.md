@@ -14,7 +14,7 @@ The toolkit's tools for improving itself: everything needed to author or revise 
 - **Retrospectives** — `make-retrospective` assesses a completed task or iteration; `address-retrospective` acts on what it found.
 - **Process improvement** — `improve-planning`, `improve-reviewing` and `improve-implementation` trace a quality gap back to the instruction that caused it; `improve-reviewing` turns the issues a code review loop caught into a pull request against the dev-bot repository, so the reviewer catches them before the next pull request exists.
 - **Automation discovery** — `find-automation-candidates` measures the command chains the agent actually types across its sessions and ranks the ones worth a script; the command runs the analysis for a given number of sessions.
-- **Instruction quality** — `optimize-instructions` rewrites agent instruction files; `grade-tools` records how well each tool performed so a weak tool can be found and fixed.
+- **Instruction quality** — `optimize-instructions` rewrites agent instruction files; `grade-tools` records how well each tool and each delegated subagent performed — with the subagent's own handover of what helped or slowed it — so a weak one can be found and fixed.
 
 ## Configuration
 

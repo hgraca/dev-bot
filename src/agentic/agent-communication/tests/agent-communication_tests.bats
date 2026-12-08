@@ -100,3 +100,25 @@ setup() {
   [ -n "$a" ]
   [ "$a" = "$b" ]
 }
+
+@test "the subagent handover block is defined with all three lines" {
+  # Instruction text: the three labels are the contract the delegator grades from.
+  local skill="$MODULE_DIR/skills/SKILL.md"
+  run grep -F -- '## Handover (subagent)' "$skill"
+  assert_success
+  local field
+  for field in 'worked:' 'friction:' 'needed:'; do
+    run grep -F -- "$field" "$skill"
+    assert_success
+  done
+}
+
+@test "the subagent finish flow forbids grading itself" {
+  run grep -F -- 'You do not grade yourself' "$MODULE_DIR/skills/SKILL.md"
+  assert_success
+}
+
+@test "the finish flow grades subagents and not only tools" {
+  run grep -F -- '(tool and subagent quality)' "$MODULE_DIR/skills/SKILL.md"
+  assert_success
+}

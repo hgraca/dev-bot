@@ -1,6 +1,6 @@
 ---
 name: devbot:grade-tools
-description: "Use when a session or assignment finishes and tool quality must be recorded. Triggers on 'grade tools', 'wrap up'."
+description: "Use when a session or assignment finishes and tool or subagent quality must be recorded. Triggers on 'grade tools', 'wrap up'."
 ---
 
 # Grade Tools
@@ -17,6 +17,13 @@ agent's.
 `devbot stats` reads this matrix back, reporting each tool's average grade, its worst grade and the
 spread across uses, a keep/improve quadrant verdict, and the reasons behind its poor (1–3) ratings.
 
+**The subagents you delegated to are graded too**, in a sibling long-format record at
+`<DEV_BOT_ROOT>/.agents/logs/agent-delegations.csv` — one row per delegation, carrying the grade, the
+duration the harness measured, and the notes. A delegation is graded by the agent that delegated it,
+never by the subagent itself: an agent judging its own work is the one opinion that is worth least.
+That record is what decides whether a subagent earns its cost — `devbot stats` reports its average
+grade, its median duration, and why it was rated poorly.
+
 ## This is a CLI script, not an MCP tool
 
 There is no `grade` entry in the `devbot-tools` MCP catalogue, and searching for one returns nothing:
@@ -28,6 +35,7 @@ read this procedure instead.
 python3 <skill-base-dir>/scripts/record-grades.py --last-row
 python3 <skill-base-dir>/scripts/record-grades.py \
   --mcp signoz=5 --mcp-tool gh-pr-watch=4 --skill devbot:reconcile-work=4 \
+  --agent reviewer=4 --agent scout=5 \
   --notes "$notes"
 ```
 
@@ -39,9 +47,12 @@ text, not about this confirmation.
 
 - **Primary trigger**: the finish flow (see `devbot:agent-communication`), immediately after
   `devbot:remember-session`; before `[FINISHED]`, followed by `devbot:reconcile-work` and, when the
-  session ran a code review loop, `devbot:improve-reviewing`.
+  session ran a code review loop, `devbot:improve-reviewing`. The primary also grades every
+  first-party subagent the session delegated to — the one part of this skill a subagent cannot do for
+  itself.
 - **Subagent trigger**: finishing a delegated assignment, immediately before signalling `[FINISHED]`
-  back to the orchestrator. A subagent runs this skill only — never `devbot:remember-session`.
+  back to the orchestrator. A subagent runs this skill only — never `devbot:remember-session` — and
+  grades the tools it used, never itself.
 - The user says "wrap up", "grade tools", "how did the tools do", or "remember this session".
 - Any time the agent wants to record tool quality for a completed slice of work.
 
@@ -53,9 +64,12 @@ text, not about this confirmation.
 - **Always add a row**, even when the slice used no MCP server or skill (all-zero grades, note says so).
 - **Grade the slice in isolation**: only work since the previous row for _this project_, in this
   session, with your actor. A tool used earlier but not in this slice is `0`.
-- **Explain every `1`, `2` and `3`** in the notes, naming the tool. Those grades mean "used, but
-  something was wrong with it", and that something is the entire signal. The script rejects the row
-  otherwise.
+- **Grade every first-party subagent the slice delegated to**, with `--agent`, one flag per
+  delegation. Skipping the delegation record because the tool matrix was the familiar part is the
+  failure this record exists to prevent.
+- **Explain every `1`, `2` and `3`** in the notes, naming the tool or the subagent. Those grades
+  mean "used, but something was wrong with it", and that something is the entire signal. The script
+  rejects the row otherwise.
 - **Write the notes as several lines, not one long line.** A single line is unreadable once the CSV
   is opened in a spreadsheet. One line per tool, blank line between blocks of related tools.
 - **Close the notes with the tools you did not reach for** — the unused alternative is the one signal a
@@ -98,6 +112,18 @@ work done after that row. Grade that slice only.
 List only tools actually invoked. Built-in tools (`bash`, `edit`, `read`, `grep`, `task`, …) are out
 of scope — this matrix covers MCP servers and skills only.
 
+`--agent <name>=<grade>` is different: it writes to `agent-delegations.csv`, not to the matrix, so it
+takes no column. Give it **once per delegation**: two reviews by `reviewer` are two flags, and each
+is paired with a different delegation so the two durations stay attached to the two grades. Only a
+first-party subagent is accepted — `explore` and `general` are the harness's, and grading them buys
+no lever. The `devteam/` prefix is folded, so `devteam/reviewer` and `reviewer` are one name.
+
+**Add `@<delegation-id>` when the same agent ran more than once.** Without it the pairing is
+positional, and a positional pairing is only sound when you grade in the order the runs started — a
+delegator working from finished reports usually has them in completion order, which is not that
+order. The id is the one the harness gave the run, printed by the script when it records a row:
+`--agent reviewer=3@ses_abc123`.
+
 `project` is not a tool: it is written automatically from the working directory (see Step 5).
 
 ### Step 3 — Grade each tool
@@ -128,6 +154,44 @@ A `1`, `2` or `3` must name its tool in the notes — that is exactly what the s
 them before writing. A session in which every tool was excellent is rare; the likelier cause is that the
 weakest one was never identified. Find it, and give it the grade it earned.
 
+### Step 3b — Grade the subagents you delegated to
+
+Same 0–5 scale, read from the delegating side — you are grading the _contribution_, not the effort:
+
+| Grade | Meaning for a subagent                                                           |
+| ----- | -------------------------------------------------------------------------------- |
+| 0     | Not delegated to in this slice (never write `--agent` for it)                    |
+| 1     | Ran, but its output could not be used for this task                              |
+| 2     | Marginal — redundant with work you did yourself, or rework was substantial       |
+| 3     | Delivered, but a cheaper path existed (doing it inline, a narrower prompt)       |
+| 4     | A real contribution; you would delegate to it again                              |
+| 5     | The outcome depended on it — without it the assignment would be materially wrong |
+
+A `1`–`3` must say why in the notes, naming the agent, exactly as for a tool.
+
+**Write the cause, not the verdict.** A grade says _how much_ a subagent was worth; only the note can
+say _why it was fast or slow_, and that is what makes the next delegation cheaper. Name the concrete
+cause: the prompt was precise, the file paths were given, it re-read the same files because the task
+was under-specified, it lacked a tool for the job.
+
+```
+reviewer: 3 — found the real bug, then re-reviewed the whole diff twice
+          because the prompt named a branch instead of a commit range
+scout:    4 — 2 min, the keyword list was narrow enough to be actionable
+```
+
+**The duration is measured, not judged.** The script reads each delegation's wall-clock time from the
+harness's own record (opencode-v2's session table, claudecode's transcript) and pairs it automatically
+— never type it. It runs from the session's creation to the moment it went idle, falling back to the
+last recorded update when it never did, so a killed run's number is an elapsed-so-far floor rather
+than a promise. When nothing is found to pair with a grade, the row is still written with the grade
+and no duration. Read an empty duration column as a problem with the install, not with the subagent:
+it means the harness could not be identified, and the script warns when that is why.
+
+**The subagent's own handover is the evidence.** Every first-party subagent ends its report with
+`worked:` / `friction:` / `needed:` (see `devbot:agent-communication`); grade from those lines, not
+from an impression you cannot source.
+
 ### Step 4 — Write the notes
 
 The notes column is the point of the matrix, and a human reads it in a spreadsheet — so write several
@@ -142,6 +206,11 @@ the tool's **short name** — the last colon-separated segment — so `skill:dev
 by mentioning `makefile`, and `mcp:devbot-tools:format-md` by mentioning `format-md`. Matching is
 case-insensitive.
 
+**Give the subagents their own block, with the cause.** A line per graded delegation, in the shape
+Step 3b shows: the grade, then what made it fast or slow. Do not fold them into the tool lines — the
+record they land in is separate, and a human reads the notes to learn how to delegate better, not
+only how to pick tools.
+
 **Close the notes with the tools you did NOT reach for.** The matrix carries a grade only for tools that
 were used, so the most useful signal of all has nowhere else to live: "used `bash git` for ~15
 operations and never touched `git-report`" is an improvement or removal candidate that no grade can
@@ -154,10 +223,11 @@ reliable shell form for embedding real line breaks:
 
 ```bash
 python3 <skill-base-dir>/scripts/record-grades.py \
-  --notes $'graphify: marginal, grep covered the same ground\ncodebase-memory: grep substituted\n\nmakefile: its container targets do not apply to this repo; the Makefile itself covered running the suite\n\nsignoz: critical, the only verification path left' \
+  --notes $'graphify: marginal, grep covered the same ground\ncodebase-memory: grep substituted\n\nreviewer: 3 — re-read the whole diff because the prompt named a branch\nmakefile: its container targets do not apply to this repo; the Makefile itself covered running the suite\n\nsignoz: critical, the only verification path left' \
   --mcp graphify=2 \
   --mcp-tool format-md=4 \
-  --skill devbot:makefile=3
+  --skill devbot:makefile=3 \
+  --agent reviewer=3
 ```
 
 The `project` column is derived from the working directory as `<parent folder>/<folder>` — run from
@@ -178,4 +248,6 @@ started before the hook was (re)loaded will not have them — restart opencode t
 
 - Do not narrate on the finish flow — the capture is silent, like `devbot:remember-session`.
 - Do not invent tools that were not used, or grade the whole session when only a slice is new.
-- Do not bypass the script to edit the CSV directly.
+- Do not grade a subagent you did not delegate to, or grade yourself — a self-grade is the one
+  opinion worth least, and the delegator is the only one who saw the work product arrive.
+- Do not bypass the script to edit either CSV directly.

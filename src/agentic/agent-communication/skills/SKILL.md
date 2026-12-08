@@ -152,9 +152,31 @@ The primary agent (devbot or teamlead) must not emit `[FINISHED]` on its own ini
 
 The flow itself is unattended: once the user answers yes, it runs without further questions. `devbot:remember-session` hands the captured notes to `devbot:commit-memories`, which commits them and opens or appends the standing memory pull request, and `devbot:improve-reviewing` pushes and opens or appends its pull request directly.
 
-This replaces the automatic post-commit memory capture — the Jira close, `devbot:remember-session` (memory, published as a standing pull request by `devbot:commit-memories`), `devbot:grade-tools` (tool quality), `devbot:reconcile-work` (work-folder and worktree housekeeping) and, when the session ran a review loop, `devbot:improve-reviewing` (reviewer improvement) run once, at the end, only after the user confirms the work is finished. The Jira close comes first and is not a memory step. This flow applies only to the human-facing primary agent.
+This replaces the automatic post-commit memory capture — the Jira close, `devbot:remember-session` (memory, published as a standing pull request by `devbot:commit-memories`), `devbot:grade-tools` (tool and subagent quality), `devbot:reconcile-work` (work-folder and worktree housekeeping) and, when the session ran a review loop, `devbot:improve-reviewing` (reviewer improvement) run once, at the end, only after the user confirms the work is finished. The Jira close comes first and is not a memory step. This flow applies only to the human-facing primary agent.
 
 **The improvement step is what makes the toolkit learn.** A review loop on the session's pull request — Copilot's, a human's, another tool's; any reviewer that is not our own `@reviewer` — raises exactly the issues our reviewer missed, and that is the only evidence of what it still cannot see. Our own `@reviewer` pass before the pull request exists is not that loop: it has no independent findings, and it does not start this step. `devbot:improve-reviewing` turns those findings into a pull request against the dev-bot repository that improves the reviewer agent and the review skill it works from, so the next changeset catches them before a pull request exists. Write it generically: the gap is a check the reviewer does not perform, not one project's incident — no project, product, customer or consumer-repository name belongs in the instruction change or in the pull-request body. A session with no review loop has no findings, and skips the step.
+
+## Handover (subagent)
+
+The agent that delegated to you grades your work and decides the next delegation from this block, so
+it is part of the report, not a courtesy. Put these three lines at the end of the report, **immediately
+before the terminal status marker** — the marker stays the last line:
+
+```text
+worked: the commit range was in the prompt, so the review started at the diff
+friction: five minutes re-reading files the brief had already covered
+needed: the paths to touch, not just the feature name
+```
+
+- **`worked:`** — what made the assignment fast or straightforward, so the delegator repeats it.
+- **`friction:`** — what slowed it or went wrong: an under-specified brief, a missing tool, a
+  misleading file, a suite that would not run.
+- **`needed:`** — what the brief or the codebase should have given you and did not.
+
+Leave out a line that has nothing to say; never leave out all three, because "nothing to report" is
+itself a useful reading. Write the cause, not a feeling: "the suite took six minutes because it runs
+the full BATS set" is usable, "the task was hard" is not. This is the only evidence the delegator has
+for what made you fast or slow, and it is what the grade is written from.
 
 ## Finish Flow (subagent)
 
@@ -165,4 +187,6 @@ assignment.
 - Grade **the assignment only**, not the session: the slice is the work since the last row whose
   session and actor both match yours, as the skill's Step 1 describes.
 - The row's `actor` is your own name, resolved from `$DEV_BOT_AGENT_NAME`. Do not pass `--actor`.
+- **You do not grade yourself, and you do not grade another subagent.** The delegator grades your
+  delegation from your handover — that is why the handover block is part of the report.
 - Do not run `devbot:remember-session` — memory capture is the orchestrator's.
