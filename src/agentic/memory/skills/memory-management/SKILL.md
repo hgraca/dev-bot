@@ -300,7 +300,7 @@ keywords: ["keyword1", "keyword2"]
 - **Specific, not generic** — "Always pass `--no-interaction` to Artisan" not "Be careful with CLI commands"
 - **Self-contained** — future agents need to understand _why_ without reading other files
 - **No scaffolding** — no `- **Date**: ...`, `- **Status**: ACTIVE`, `- **Scope**: ...` lines in body
-- **No consumer context in a global note** — a model, table, key, alias or path from the project it was learned in identifies that product to every other consumer of the store. Use a neutral placeholder (`tenant_id`, `some.translation.key`, `atlassian-second`) and keep the mechanism. A `learnings/` note may name its project freely: that vault belongs to it.
+- **No consumer context in a global note** — a model, table, key, alias or path from the project it was learned in identifies that product to every other consumer of the store. Use a neutral placeholder (`tenant_id`, `some.translation.key`, `<vendor>-second`) and keep the mechanism. A `learnings/` note may name its project freely: that vault belongs to it.
 
 ### Pruning (when global/<tech>/ or learnings/ exceeds 100 files)
 
