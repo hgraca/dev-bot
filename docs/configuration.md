@@ -28,7 +28,7 @@ Both config files are the source of truth for wiring — changing one (e.g. a `m
 
 Detection is a single per-project content hash over **both** configs, stored at `<project>/.devbot.project.sha` (the project config path with its `.jsonc` extension **replaced** — never committed). `init`/`reinit` clear the baseline _before_ touching the wiring and restore it at the end of a successful run, so an unchanged wiring starts without re-running reinit, while an **interrupted** reinit leaves the baseline missing and the next start repairs the tree. A project with no `.sha` yet (freshly added, or upgraded from before this feature) triggers one reinit to establish it.
 
-Because the baseline is per project, a **global** change (including the `version` bump `devbot update` writes) makes _every_ project reinit on its own next start — there is no global baseline file.
+Because the baseline is per project, a **global** change (including the `version` bump `devbot update` writes) would make _every_ project reinit on its own next start — there is no global baseline file. `update` no longer waits for that: after a clean migrate it rewires every registered project once (see [Auto-update on start](#auto-update-on-start)), and this per-project pass stays the backstop for anything it did not reach.
 
 - If reinit succeeds, the start proceeds normally.
 - If reinit **fails**, dev-bot reports the error and **aborts the start** (non-zero exit) — the harness never launches on half-built wiring. Fix the cause and run `devbot reinit`. (There is no "continue anyway" override.)
@@ -39,7 +39,7 @@ Because the baseline is per project, a **global** change (including the `version
 
 A bare `devbot` start runs `devbot update` first (quietly), so the install is brought to the newest release before wiring. `update` is a clean no-op when already on the newest tag. Set the global `auto_update` to `false` to opt out.
 
-When `update` moves to a new release it writes the tag into the global config's `version`. That changes each project's wiring hash, so every project reinits on its own next start — see [Auto-reinit on config change](#auto-reinit-on-config-change). If the update fails (offline, conflict), dev-bot warns and continues the start on the current version.
+When `update` moves to a new release it writes the tag into the global config's `version`. After a clean migrate, `update` also reinits every registered project once, through `init --all` — width from `DEV_BOT_INIT_JOBS` (default half of `nproc`), per-project logs under `storage/.init-all` for a parallel run (a `DEV_BOT_INIT_JOBS=1` run prints inline and writes no worker logs), and a failure that is reported without aborting the update. Each rewired project records the new hash, so it does not reinit again on start; a project the pass did not reach, or a tag change with no eager pass, still reinits on its own next start — see [Auto-reinit on config change](#auto-reinit-on-config-change). If the update fails (offline, conflict), dev-bot warns and continues the start on the current version.
 
 ## Properties
 
@@ -54,7 +54,7 @@ When `update` moves to a new release it writes the tag into the global config's 
 **Default:** absent (the dist config seeds `""`)
 **Scope:** global
 
-The installed dev-bot release tag. Written by `devbot update` when it moves onto a new release; not meant to be edited by hand. A change here changes each project's combined wiring hash, so every project reinits on its next start.
+The installed dev-bot release tag. Written by `devbot update` when it moves onto a new release; not meant to be edited by hand. A change here changes each project's combined wiring hash, leaving every project with a pending reinit: `update` performs it eagerly after a version move, and each project's next start is the backstop.
 
 ---
 

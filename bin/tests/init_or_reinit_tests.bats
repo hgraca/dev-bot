@@ -18,6 +18,14 @@ setup() {
   FRESH="$(mktemp -d)"
   INITED="$(mktemp -d)"
   OTHER="$(mktemp -d)"
+  # The scheduler canonicalises every project path, and on macOS mktemp hands
+  # back /var/... for a physical /private/var/... tree: a comparison against
+  # the un-resolved spelling silently never matches (and a stub that keys on
+  # the path never fires).
+  local d
+  for d in SANDBOX FRESH INITED OTHER; do
+    printf -v "${d}" '%s' "$(cd "${!d}" && pwd -P)"
+  done
 
   command -v python3 &>/dev/null || skip "python3 not installed"
 

@@ -19,6 +19,10 @@ setup() {
 
   PROJECT_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
   SANDBOX="$(mktemp -d)"
+  # The runner canonicalises project paths; on macOS mktemp hands back /var/...
+  # for a physical /private/var/... tree, so a grep keyed on the un-resolved
+  # spelling never matches.
+  SANDBOX="$(cd "${SANDBOX}" && pwd -P)"
   mkdir -p "${SANDBOX}/bin" "${SANDBOX}/src/_shared"
 
   # Production init.sh with `main "$@"` stripped, so sourcing it only defines

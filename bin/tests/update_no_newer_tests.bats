@@ -134,8 +134,9 @@ EOF
 @test "concurrent update: skips when the update lock is held" {
   _new_sandbox "1.0.0:1.1.0"
   mkdir -p "${INSTALL}/storage/run"
-  # Hold the update lock for the duration (same flock fd the script uses).
-  ( exec 200>"${INSTALL}/storage/run/update.lock"; flock -x 200; sleep 3 ) &
+  # Hold the update lock for the duration (same fd the script uses). flock is
+  # absent on macOS; production falls back to python fcntl, so the holder must.
+  ( exec 200>"${INSTALL}/storage/run/update.lock"; flock -x 200 2>/dev/null || python3 -c 'import fcntl; fcntl.flock(200, fcntl.LOCK_EX)'; sleep 3 ) &
   local holder=$!
   sleep 0.3
 

@@ -520,138 +520,37 @@ _retry_pending_bootstrap() {
 }
 
 # ── Reinitialise the registered projects ─────────────────────────────────────
-# A migration or a version bump only takes full effect once each project is
-# rewired. `devbot init --all` does that sequentially; a migration can touch
-# every registered checkout, so run one init per project in parallel. Each run
-# writes only its own project, and add_project.py is a no-op for an already
-# registered project, so the runs do not race on the global config. Output is
-# captured per project and surfaced only on failure.
-#
-# A nested project needs its ancestor finished first.
+# One implementation: init --all fans out, defers the machine-wide passes.
 _reinit_registered_projects() {
   local global_config="$1"
-  local -a dirs=()
-  local dir name log log_dir index=0 failed=0 i
   REINIT_FAILED=0
+  REINIT_SERIAL=0
 
   if [[ ! -f "${DEV_BOT_ROOT}/bin/init.sh" ]]; then
     _warn "bin/init.sh not found — skipping project reinit"
     return 0
   fi
 
-  while IFS= read -r dir; do
-    if [[ -n "${dir}" && -d "${dir}" ]]; then dirs+=("${dir}"); fi
-  done < <(_migration_project_dirs "${global_config}")
-
-  if (( ${#dirs[@]} == 0 )); then
-    _skip "no registered projects to reinitialise"
-    return 0
-  fi
-
-  # A registry keeps the spelling it was given, so a child listed through a
-  # symlink would not read as nested; work on physical paths.
-  for i in "${!dirs[@]}"; do
-    dir="$(_canonical_project_path "${dirs[$i]}")"
-    if [[ -n "${dir}" ]]; then dirs[i]="${dir}"; fi
-  done
-
-  # One tree, one reinit: two spellings of it would run against each other.
-  if (( ${#dirs[@]} > 1 )); then
-    local -a unique=()
-    local seen dup
-    for i in "${!dirs[@]}"; do
-      dup=0
-      if (( ${#unique[@]} > 0 )); then
-        for seen in "${unique[@]}"; do
-          if [[ "${seen}" == "${dirs[$i]}" ]]; then
-            dup=1
-            break
-          fi
-        done
-      fi
-      if (( dup == 0 )); then unique+=("${dirs[$i]}"); fi
-    done
-    if (( ${#unique[@]} > 0 )); then dirs=("${unique[@]}"); fi
-  fi
-
-  # Ancestors first; only a nested project waits for the one above it.
-  if (( ${#dirs[@]} > 1 )); then
-    local -a ordered=()
-    while IFS= read -r dir; do
-      if [[ -n "${dir}" ]]; then ordered+=("${dir}"); fi
-    done < <(_order_paths_by_depth "${dirs[@]}")
-    if [[ ${#ordered[@]} -gt 0 ]]; then dirs=("${ordered[@]}"); fi
-  fi
-
-  _header_2 "Reinitialising ${#dirs[@]} registered project(s)"
-  log_dir="${DEV_BOT_ROOT}/storage/run/reinit"
-  mkdir -p "${log_dir}"
-
-  # `init --all` defers the env-var dialog; a parallel per-project run must do
-  # the same or every child would block on the same prompt.
-  # update has no -j; the knob init --all honours caps it here too.
   local jobs="${DEV_BOT_INIT_JOBS:-}"
   case "${jobs}" in '' | *[!0-9]*) jobs="$(_default_jobs)" ;; esac
   jobs=$((10#${jobs}))
   if [[ ${jobs} -lt 1 ]]; then jobs=1; fi
+  # -j 1 runs inline: init writes no worker logs to point at.
+  [[ ${jobs} -le 1 ]] && REINIT_SERIAL=1
 
-  export DEV_BOT_DEFER_ENV_DIALOG=1
-  local -a pids=() names=() running=()
-  local next=0 active=0 i k
-  while [[ ${next} -lt ${#dirs[@]} || ${active} -gt 0 ]]; do
-    k=-1
-    while [[ ${next} -lt ${#dirs[@]} && ${active} -lt ${jobs} ]]; do
-      k=-1
-      for i in "${!running[@]}"; do
-        if _path_is_nested_under "${dirs[$next]}" "${running[$i]}"; then
-          k=$i
-          break
-        fi
-      done
-      if [[ ${k} -ge 0 ]]; then break; fi
-      index=$(( index + 1 ))
-      name="$(basename "${dirs[$next]}")"
-      log="${log_dir}/${index}-${name}.log"
-      bash "${DEV_BOT_ROOT}/bin/init.sh" "${dirs[$next]}" </dev/null >"${log}" 2>&1 &
-      pids+=("$!")
-      names+=("${name}")
-      running+=("${dirs[$next]}")
-      active=$(( active + 1 ))
-      next=$(( next + 1 ))
-    done
+  # Non-interactive: the delegated run must not stop on the env-var dialog.
+  if DEV_BOT_GLOBAL_CONFIG="${global_config}" SKIP_CONFIRM=1 \
+    bash "${DEV_BOT_ROOT}/bin/init.sh" --all -j "${jobs}"; then
+    return 0
+  fi
 
-    if [[ ${active} -eq 0 ]]; then break; fi
-    # Reap the ancestor that frees the next project, else the oldest launch.
-    # A full window never evaluated nesting above, so search again here.
-    k=-1
-    if [[ ${next} -lt ${#dirs[@]} ]]; then
-      for i in "${!running[@]}"; do
-        if _path_is_nested_under "${dirs[$next]}" "${running[$i]}"; then
-          k=$i
-          break
-        fi
-      done
-    fi
-    if [[ ${k} -lt 0 ]]; then
-      for i in "${!pids[@]}"; do
-        if [[ -n "${pids[$i]}" ]]; then
-          k=$i
-          break
-        fi
-      done
-    fi
-    if wait "${pids[$k]}"; then
-      _ok "reinitialised ${names[$k]}"
-    else
-      _warn "reinit failed for ${names[$k]} — see ${log_dir}"
-      REINIT_FAILED=$(( REINIT_FAILED + 1 ))
-      failed=1
-    fi
-    pids[k]="" names[k]="" running[k]=""
-    active=$(( active - 1 ))
-  done
-  unset DEV_BOT_DEFER_ENV_DIALOG
-  return "${failed}"
+  REINIT_FAILED=1
+  if [[ ${REINIT_SERIAL} -eq 1 ]]; then
+    _warn "reinit failed — see the output above"
+  else
+    _warn "reinit failed — see ${DEV_BOT_ROOT}/storage/.init-all"
+  fi
+  return 1
 }
 
 # ── Summary ────────────────────────────────────────────────────────────────────
@@ -666,7 +565,13 @@ print_summary() {
   [[ "${FAILED:-0}" -gt 0 ]] && echo -e "  ${TEXT_BOLD}Failed :${TEXT_CLEAR} ${FAILED}"
   echo -e "  ${TEXT_BOLD}Module Updated:${TEXT_CLEAR} ${MODULE_UPDATED:-0}"
   [[ "${MODULE_FAILED:-0}" -gt 0 ]] && echo -e "  ${TEXT_BOLD}Failed :${TEXT_CLEAR} ${MODULE_FAILED}"
-  [[ "${REINIT_FAILED:-0}" -gt 0 ]] && echo -e "  ${TEXT_BOLD}Reinit failures:${TEXT_CLEAR} ${REINIT_FAILED}"
+  if [[ "${REINIT_FAILED:-0}" -gt 0 ]]; then
+    if [[ "${REINIT_SERIAL:-0}" -eq 1 ]]; then
+      echo -e "  ${TEXT_BOLD}Reinit :${TEXT_CLEAR} FAILED"
+    else
+      echo -e "  ${TEXT_BOLD}Reinit :${TEXT_CLEAR} FAILED — see ${DEV_BOT_ROOT}/storage/.init-all"
+    fi
+  fi
   echo -e "  ${TEXT_BOLD}Prereqs:${TEXT_CLEAR} ${MODULE_PREREQ_PASSED:-0} passed, ${MODULE_PREREQ_FAILED:-0} failed, ${MODULE_PREREQ_SKIPPED:-0} without pre-reqs"
   echo
   echo -e "  ${TEXT_BOLD}Verify:${TEXT_CLEAR}"

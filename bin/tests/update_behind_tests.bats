@@ -212,7 +212,7 @@ print('RECONCILED')
     "1.2.0"
 }
 
-@test "a real update reinits every registered project" {
+@test "a real update hands the reinit to one init --all call" {
   _new_sandbox "1.0.0:1.1.0"
   local p1="${SANDBOX}/p1" p2="${SANDBOX}/p2"
   mkdir -p "${p1}" "${p2}"
@@ -223,20 +223,19 @@ print('RECONCILED')
   "projects": ["${p1}", "${p2}"]
 }
 JSONC_EOF
-  # The reinit stub records the project it was handed.
+  # The reinit stub records how it was invoked: the fan-out over the registered
+  # projects belongs to `init --all`, so update hands it over in one call.
   cat > "${INSTALL}/bin/init.sh" <<EOF
 #!/usr/bin/env bash
-printf '%s\n' "\$1" >> "${SANDBOX}/reinited"
+printf '%s\n' "\$*" >> "${SANDBOX}/reinited"
 EOF
   _publish_release "g.txt" "release 1.2.0" "1.2.0"
 
   _run_update
 
   [ "$UPDATE_STATUS" -eq 0 ]
-  [ "$(wc -l < "${SANDBOX}/reinited")" -eq 2 ]
-  run grep -F "${p1}" "${SANDBOX}/reinited"
-  assert_success
-  run grep -F "${p2}" "${SANDBOX}/reinited"
+  [ "$(wc -l < "${SANDBOX}/reinited")" -eq 1 ]
+  run grep -F -- "--all" "${SANDBOX}/reinited"
   assert_success
 }
 
