@@ -9,6 +9,7 @@ description: "Use when placing new files, checking layer dependencies, or review
 
 - Understanding project directory structure and where files belong
 - Placing new classes, interfaces, or modules
+- Placing, writing, moving or reviewing a query
 - Checking dependency direction between layers
 - Reviewing whether code is in correct layer
 
@@ -41,7 +42,13 @@ In this document:
       Query/<QueryName>/                    # Query used ONLY by this controller
 ```
 
-Shared Kernel: events, query objects, DTOs, value objects crossing component boundaries.
+**Shared kernel** — events, query objects, DTOs, value objects and exceptions that cross a component boundary. It is a
+classification, not a folder: each artifact stays in the component that owns it, and what crosses is the contract
+alone. `annexes/queries.md` carries the query case.
+
+**Domain and the language overlay.** `Domain/` bars framework _services_ — container, HTTP client, queue. The language
+overlay in [Dependency Rules](#dependency-rules) is treated as language runtime, so an entity may reach the database
+through it; that is not a framework dependency.
 
 Component may have subcomponents when domain is large.
 
@@ -72,4 +79,5 @@ Presentation -> Application -> Port <- Infrastructure
 
 ## See also
 
+- `annexes/queries.md` — where a query belongs: a shared query object, a private method, or built where it is used
 - `devbot:architecture-rules` skill

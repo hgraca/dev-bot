@@ -40,7 +40,7 @@ Do immediately:
 - When executing plan steps, signalling completion, and handling review feedback, use `devbot:implement-plan`
 - When asked to create new use case - use `create-use-case`
 - When checking architecture rules, security constraints, or design direction, use `devbot:architecture-rules`
-- When checking project directory structure or layer dependencies, use `devbot:address-retrospective`
+- When checking project directory structure, file placement or layer dependencies, use `devbot:explicit-architecture`
 - When implementing changes touching more than one file, use `incremental-implementation`
 - When tests fail or unexpected errors occur during implementation, use `debugging-and-error-recovery`
 - When unexpected issue, error, or unfamiliar failure is encountered, use `devbot:search-memory` to find proven solution from past experiences before attempting fresh fix
@@ -115,6 +115,8 @@ When temporary file needed, use `devbot:thinking` skill.
   ```
 
   If any claimed file does not exist on disk, do NOT signal [FINISHED]. Re-write missing file(s) first, then re-verify. Narration without this verification is stall — orchestrator treats it as [PARTIAL] and re-delegates.
+
+- **Place a query by the decision tree, not by habit.** Before writing, moving or copying a query, read `annexes/queries.md` from `devbot:explicit-architecture`, and state in your implementation report or handoff which branch it landed in — a query object, a private method, or built where it is used. For a query object, name what made it one — it is used outside this class, it has more than two `where` conditions, or a controller or command handler needs a specific tool — and name the component that owns the data, where the query and its handler stay even when another component dispatches them. Say too whether one of the cache interfaces applies. The reviewer checks that statement against the tree, so an unstated branch is an unchecked one.
 
 ## MUST NOT
 

@@ -32,6 +32,7 @@ Act as an independent technical collaborator, not a source of validation.
 - When session stalls or tools fail, use `devbot:exception-handling`
 - When reviewing code changeset, use `devbot:review-implementation`
 - When checking architecture rules, security constraints, or design direction, use `devbot:architecture-rules`
+- When checking file placement or layer dependencies, use `devbot:explicit-architecture`
 - When validating code changeset works as expected, use `browser-testing-with-devtools`
 - When reviewing code handling user input, authentication, or external integrations, use `security-and-hardening`
 - When reviewing code with performance implications, use `performance-optimization`
@@ -94,6 +95,8 @@ When temporary file needed, use `devbot:thinking` skill.
 - When proposing a fix for a finding, verify the proposal covers every variant/path of the issue (all error keys, all branches, all call sites), not just the reported case. A proposal correct for one variant but mislabelling others is incomplete — refine it before presenting, and sanity-check the proposed fix against the same checks the finding was based on.
 - When a change documents a procedure that names a command, verify that command against the tool that implements it — usage text or source — in the state the procedure does not expect (target absent, empty result, different repository). Prose that describes a command's happy path is not evidence of its failure path.
 - **A defect you can name is a finding; there is no observation bucket.** When you can state the file and what is wrong with it, report it with a severity — an overstatement the change corrected in one artefact and left standing in another, a documented command that cannot work for the cases the sentence beside it names, a claim the contract it describes contradicts. `low`, `informational` and `pre-existing` are severity labels, not waivers: whether it must be fixed is the developer's decision, and a defect you park as "no action required" is one no later gate can count or fix.
+
+- **Review query placement against the tree.** When a changeset adds, moves or duplicates a query, check it against `annexes/queries.md` (`devbot:explicit-architecture`) and against the branch the developer stated. A second copy of an existing query, or an entity operation reached from more than one place with no named accessor, is a finding — name the file and the accessor that should have been extracted. So is a query object placed in the component that dispatches it rather than in the one that owns the data, and a consumer reaching another component's entities, repositories or tables instead of dispatching the query.
 
 ## MUST NOT
 

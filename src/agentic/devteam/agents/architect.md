@@ -54,7 +54,7 @@ Do not infer deliverable path. Do not begin work. Orchestrator re-delegates with
 - When asked to create new ADR, use `create-adr`
 - When creating or revising implementation plan, use `devbot:make-plan`
 - When checking architecture rules, security constraints, or design direction, use `devbot:architecture-rules`
-- When checking project directory structure or layer dependencies, use `devbot:address-retrospective`
+- When checking project directory structure, file placement or layer dependencies, use `devbot:explicit-architecture`
 - When designing API endpoints, module boundaries, or public interfaces, use `api-and-interface-design`
 - When designing REST API endpoints, URL structure, or response envelopes, use `devbot:rest-conventions`
 - When recording architectural decisions or documenting context for future reference, use `documentation-and-adrs`

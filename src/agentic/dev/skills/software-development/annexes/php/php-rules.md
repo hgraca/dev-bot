@@ -72,6 +72,14 @@ When adding a PHP dependency to `composer.json`:
 - MUST NOT edit `composer.json` directly to add entries to the `require` or `require-dev` sections
 - `composer require` atomically adds the entry in correct alphabetical position (respecting `sort-packages: true`), updates `composer.lock`, and validates dependency resolution — direct edits risk sort-order errors, stale lock files, and silent constraint violations
 
+## Queries
+
+Where a query lives is a decision, not a style preference: `annexes/queries.md` of
+`devbot:explicit-architecture` is the team's decision tree and it is checked. Before writing, moving or copying a
+query, walk that tree and say which branch it landed in — the annex owns the order, this page does not restate it. A
+second copy of a query is the defect that tree exists to prevent.
+
 ## See also
 
 - `annexes/php/laravel.md`
+- `devbot:explicit-architecture` — `annexes/queries.md`: where a query belongs
