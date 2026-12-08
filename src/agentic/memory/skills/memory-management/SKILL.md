@@ -160,18 +160,19 @@ polyrepo's.
 - **Deduplication check before writing**: Before writing a new latent file, query existing memories using `search-memories` with 2–3 representative keywords from the finding. If an entry already covers the same learning (same topic + same conclusion), skip it — do not create a duplicate.
 - When a PDR has a related ADR (or vice versa), add the related file's path to the `see` frontmatter array in **both** files. Example: a PDR defining a product rule and an ADR specifying how to implement it should each list the other in their `see` arrays.
 - **Supersession is bidirectional**: when a newer note replaces an older one, set `supersedes:` on the newer note **and** `superseded_by:` plus a reader-visible body banner on the older note. The older note is the one a search hit lands on, so its warning must live in the body (frontmatter is stripped from `search-memories` output). Full format in §6 "Supersession and aliases".
+- **A global note names no consumer**: the shared store is a harness, not a project record. State the mechanism with neutral placeholders — a model, table, tenant key, translation key, server alias or file path from the project it was learned in names that product to every other consumer reading the note, and is never part of the lesson. The trap and the fix travel; the nouns do not.
 - Never write: secrets, API keys, passwords
 - Never write: files in vault root (only subfolders)
 - Never write: agent instructions outside `active/` expecting auto-load
 
 ## 5. Latent Note Quality Criteria
 
-| Folder          | Good entry has                                                   |
-| --------------- | ---------------------------------------------------------------- |
-| `PDRs/`         | Decision + rationale (not just decision)                         |
-| `ADRs/`         | Decision + rationale (not just decision)                         |
-| `global/<tech>` | Reusable across projects; tech-specific; actionable with context |
-| `learnings/`    | Project-specific; includes domain/architecture context           |
+| Folder          | Good entry has                                                                      |
+| --------------- | ----------------------------------------------------------------------------------- |
+| `PDRs/`         | Decision + rationale (not just decision)                                            |
+| `ADRs/`         | Decision + rationale (not just decision)                                            |
+| `global/<tech>` | Reusable across projects; tech-specific; actionable with context; no consumer named |
+| `learnings/`    | Project-specific; includes domain/architecture context                              |
 
 ## 6. Latent Item File Format
 
@@ -299,6 +300,7 @@ keywords: ["keyword1", "keyword2"]
 - **Specific, not generic** — "Always pass `--no-interaction` to Artisan" not "Be careful with CLI commands"
 - **Self-contained** — future agents need to understand _why_ without reading other files
 - **No scaffolding** — no `- **Date**: ...`, `- **Status**: ACTIVE`, `- **Scope**: ...` lines in body
+- **No consumer context in a global note** — a model, table, key, alias or path from the project it was learned in identifies that product to every other consumer of the store. Use a neutral placeholder (`tenant_id`, `some.translation.key`, `atlassian-second`) and keep the mechanism. A `learnings/` note may name its project freely: that vault belongs to it.
 
 ### Pruning (when global/<tech>/ or learnings/ exceeds 100 files)
 
