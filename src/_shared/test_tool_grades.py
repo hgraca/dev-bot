@@ -654,5 +654,111 @@ class ToolGradesTest(unittest.TestCase):
         self.assertEqual(json.loads(proc.stdout), {"schema": 1})
 
 
+class AgentGradesTest(unittest.TestCase):
+    """The long-format delegation record: one row per graded delegation."""
+
+    HEADER = [
+        "session_id", "datetime", "project", "delegating_actor",
+        "agent", "started", "duration_s", "grade", "notes",
+    ]
+
+    def row(self, agent: str, grade: int, duration="", notes="", project="Get-e/dev-bot",
+            when: str = "2026-09-18 12:00:00") -> dict:
+        return {
+            "session_id": "s-01",
+            "datetime": when,
+            "project": project,
+            "delegating_actor": "devbot",
+            "agent": agent,
+            "started": when,
+            "duration_s": "" if duration is None else str(duration),
+            "grade": str(grade),
+            "notes": notes,
+        }
+
+    def aggregate(self, rows, **kwargs):
+        return tg.aggregate_agents(rows, **kwargs)
+
+    def test_counts_delegations_not_sessions(self):
+        block = self.aggregate([
+            self.row("reviewer", 4), self.row("reviewer", 4), self.row("reviewer", 3),
+        ])
+        self.assertEqual(block["agents"][0]["uses"], 3)
+        self.assertEqual(block["agents"][0]["avg"], 3.67)
+        self.assertEqual(block["agents"][0]["min"], 3)
+
+    def test_median_duration_ignores_an_untimed_row(self):
+        block = self.aggregate([
+            self.row("reviewer", 4, 100),
+            self.row("reviewer", 4, 300),
+            self.row("reviewer", 4, None),
+        ])
+        agent = block["agents"][0]
+        self.assertEqual(agent["median_duration_s"], 200)
+        self.assertEqual(agent["timed"], 2)
+
+    def test_a_single_slow_run_lands_in_max_not_median(self):
+        block = self.aggregate([
+            self.row("scout", 5, 30), self.row("scout", 5, 40), self.row("scout", 5, 900),
+        ])
+        agent = block["agents"][0]
+        self.assertEqual(agent["median_duration_s"], 40)
+        self.assertEqual(agent["max_duration_s"], 900)
+
+    def test_a_poor_grade_carries_its_reason(self):
+        block = self.aggregate([
+            self.row("reviewer", 2, notes="reviewer: missed the null check"),
+        ])
+        self.assertEqual(block["agents"][0]["reasons"][0]["text"], "missed the null check")
+
+    def test_orders_by_average(self):
+        block = self.aggregate([self.row("reviewer", 3), self.row("scout", 5)])
+        self.assertEqual([a["name"] for a in block["agents"]], ["scout", "reviewer"])
+
+    def test_scope_filters_by_project(self):
+        block = self.aggregate(
+            [self.row("scout", 5), self.row("scout", 1, project="Other/repo")],
+            scope_project="Get-e/dev-bot",
+        )
+        self.assertEqual(block["rows"], 1)
+        self.assertEqual(block["agents"][0]["avg"], 5.0)
+
+    def test_a_poor_grade_with_no_note_carries_no_reason(self):
+        block = self.aggregate([self.row("reviewer", 2, notes="")])
+        self.assertEqual(block["agents"][0]["reasons"], [])
+
+    def test_a_malformed_row_is_skipped_not_fatal(self):
+        block = self.aggregate([
+            {"session_id": "s", "datetime": "", "project": "", "agent": "scout", "grade": ""},
+            self.row("scout", 4),
+        ])
+        self.assertEqual(block["rows"], 1)
+
+    def test_build_degrades_to_none_without_the_file(self):
+        self.assertIsNone(
+            tg.build_agent_grades("/no/such.csv", "all", "/tmp", warn=lambda _: None)
+        )
+
+    def test_build_rejects_a_csv_missing_the_agent_column(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_csv(
+                os.path.join(tmp, "agents.csv"),
+                ["session_id", "datetime", "project", "grade"],
+                [{"session_id": "s", "datetime": "", "project": "", "grade": "4"}],
+            )
+            warnings: list[str] = []
+            self.assertIsNone(tg.build_agent_grades(path, "all", tmp, warn=warnings.append))
+            self.assertTrue(any("agent" in line for line in warnings))
+
+    def test_build_reads_a_full_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = write_csv(
+                os.path.join(tmp, "agents.csv"), self.HEADER, [self.row("scout", 4, 90)]
+            )
+            block = tg.build_agent_grades(path, "all", tmp, warn=lambda _: None)
+            self.assertEqual(block["agents"][0]["median_duration_s"], 90)
+            self.assertEqual(block["scope"], "all")
+
+
 if __name__ == "__main__":
     unittest.main()

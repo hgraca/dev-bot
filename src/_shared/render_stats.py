@@ -32,6 +32,19 @@ def _avg(value) -> str:
     return f"{value:.2f}" if isinstance(value, (int, float)) else _MISSING
 
 
+def _duration(value) -> str:
+    """A wall-clock span as `4m 17s` — seconds under a minute, `h` past sixty."""
+    if not isinstance(value, int) or value < 0:
+        return _MISSING
+    if value < 60:
+        return f"{value}s"
+    minutes, seconds = divmod(value, 60)
+    if minutes < 60:
+        return f"{minutes}m {seconds:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h {minutes:02d}m"
+
+
 def _shares(counts) -> list[str]:
     """Percentage labels (1 decimal) that sum to exactly 100.0%.
 
@@ -320,6 +333,58 @@ def render(data: dict) -> str:
                     f"overall avg {_avg(tool.get('avg'))}) — {_int(tool.get('uses', 0))} use(s)"
                 )
                 for reason in tool["reasons"]:
+                    suffix = f" (×{reason['count']})" if reason.get("count", 1) > 1 else ""
+                    out.append(f"  - {reason.get('text', '')}{suffix}")
+
+    agent_grades = data.get("agent_grades") or {}
+    grade_agents = agent_grades.get("agents") or []
+    if grade_agents:
+        scope_word = "all projects" if agent_grades.get("scope") == "all" else "one project"
+        agent_days = agent_grades.get("days")
+        if isinstance(agent_days, int):
+            day_word = "day" if agent_days == 1 else "days"
+            agent_window = f"the last {_int(agent_days)} {day_word}"
+        else:
+            agent_window = "the whole record"
+        out += [
+            "",
+            "## Agent Grades",
+            "",
+            f"One row is one graded delegation, highest average first. "
+            f"{_int(agent_grades.get('rows'))} delegation(s) in {agent_window} ({scope_word}); "
+            f"{_int(agent_grades.get('total_rows'))} in the record.",
+            "",
+            "`Uses` counts delegations, not sessions — the same subagent may be graded several "
+            "times in one session. `Median` and `Slowest` are the wall-clock time it took, over "
+            "the delegations whose duration the harness recorded; a single stalled run should "
+            "not define an agent, so read the median, not the slowest, as its normal pace.",
+            "",
+        ]
+        out += render_table(
+            ["Agent", "Avg", "Min", "σ", "Uses", "Median", "Slowest"],
+            ["l", "r", "r", "r", "r", "r", "r"],
+            [
+                [
+                    a.get("name", "?"),
+                    _avg(a.get("avg")),
+                    _int(a.get("min")),
+                    _avg(a.get("stdev")),
+                    _int(a.get("uses", 0)),
+                    _duration(a.get("median_duration_s")),
+                    _duration(a.get("max_duration_s")),
+                ]
+                for a in grade_agents
+            ],
+        )
+        poor_agents = [a for a in grade_agents if a.get("reasons")]
+        if poor_agents:
+            out += ["", "### Poor ratings (1–3)", ""]
+            for agent in poor_agents:
+                out.append(
+                    f"- **{agent.get('name', '?')}** (overall avg {_avg(agent.get('avg'))}) — "
+                    f"{_int(agent.get('uses', 0))} delegation(s)"
+                )
+                for reason in agent["reasons"]:
                     suffix = f" (×{reason['count']})" if reason.get("count", 1) > 1 else ""
                     out.append(f"  - {reason.get('text', '')}{suffix}")
 

@@ -31,6 +31,8 @@ BASE_COLUMNS = ("session_id", "datetime", "project", "notes", "actor")
 # so requiring every base column would reject a matrix written before it and drop
 # the whole Tool Grades section on every existing install.
 REQUIRED_COLUMNS = ("session_id", "datetime", "project", "notes")
+# The delegation record is long-format: one row per graded delegation.
+AGENT_REQUIRED_COLUMNS = ("session_id", "datetime", "project", "agent", "grade")
 MCP_PREFIX = "mcp:"
 SKILL_PREFIX = "skill:"
 DEV_TOOLS = "devbot-tools"
@@ -139,6 +141,16 @@ def _label_match(stripped: str, column: str) -> tuple[tuple, re.Match] | None:
         if best is None or score < best[0]:
             best = (score, match)
     return best
+
+
+def mentions(text: str, column: str) -> bool:
+    """Whether `text` names `column` by the rule the reader attributes with.
+
+    The writer's "a 1-3 must be explained" guard uses this, so a row it accepts
+    is one the report can actually attribute a reason to. A bare substring test
+    let `po` be "explained" by the word "support".
+    """
+    return _label_match(text.strip(), column) is not None
 
 
 def attribute_reasons(notes: str, columns: list[str]) -> dict[str, list[str]]:
@@ -412,12 +424,123 @@ def build_tool_grades(
     return block
 
 
+def aggregate_agents(
+    rows: list[dict[str, str]],
+    scope_project: str | None = None,
+    days: int | None = None,
+    now: datetime | None = None,
+) -> dict:
+    """Average per subagent over its graded delegations, with their durations.
+
+    One row is one delegation, so ``uses`` counts delegations rather than
+    sessions — the same agent may be graded five times in one session. Duration
+    is reported as a median: a single stalled run should not define an agent.
+    """
+    total_rows = len(rows)
+    if days is not None:
+        rows = window_rows(rows, days, now)
+    grades: dict[str, list[int]] = {}
+    reasons: dict[str, list[str]] = {}
+    durations: dict[str, list[int]] = {}
+    in_scope = 0
+
+    for row in rows:
+        if scope_project is not None and row.get("project", "") != scope_project:
+            continue
+        name = (row.get("agent") or "").strip().lower()
+        if not name:
+            continue
+        try:
+            grade = int((row.get("grade") or "").strip())
+        except ValueError:
+            continue
+        in_scope += 1
+        grades.setdefault(name, []).append(grade)
+        if grade in POOR_GRADES:
+            attributed = attribute_reasons(row.get("notes", ""), [name])
+            reasons.setdefault(name, []).extend(attributed.get(name, []))
+        try:
+            seconds = int((row.get("duration_s") or "").strip())
+        except ValueError:
+            continue
+        durations.setdefault(name, []).append(seconds)
+
+    agents: list[dict] = []
+    for name, values in grades.items():
+        used = len(values)
+        spans = durations.get(name, [])
+        agents.append(
+            {
+                "name": name,
+                "avg": round(sum(values) / used, 2),
+                "uses": used,
+                "min": min(values),
+                "stdev": (
+                    round(statistics.pstdev(values), 2) if used >= MIN_USES_FOR_STDEV else None
+                ),
+                "median_duration_s": int(statistics.median(spans)) if spans else None,
+                "max_duration_s": max(spans) if spans else None,
+                "timed": len(spans),
+                "reasons": _dedupe_reasons(reasons.get(name, [])),
+            }
+        )
+    agents.sort(key=lambda agent: (-(agent["avg"] or 0), agent["name"]))
+    return {
+        "rows": in_scope,
+        "total_rows": total_rows,
+        "days": days,
+        "agents": agents,
+    }
+
+
+def build_agent_grades(
+    csv_path: str,
+    scope: str,
+    project_root: str,
+    days: int | None = None,
+    now: datetime | None = None,
+    warn=None,
+) -> dict | None:
+    """The ``agent_grades`` block, or ``None`` when there is nothing to report."""
+    warn = warn or _warn_default
+    if not os.path.isfile(csv_path):
+        return None
+    try:
+        header, rows = read_rows(csv_path)
+    except (OSError, csv.Error, UnicodeDecodeError) as exc:
+        warn(f"WARN: cannot read agent delegations CSV {csv_path}: {exc}")
+        return None
+    if not header:
+        return None
+    missing = [column for column in AGENT_REQUIRED_COLUMNS if column not in header]
+    if missing:
+        warn(
+            f"WARN: {csv_path} is not an agent-delegations CSV "
+            f"(missing {', '.join(sorted(missing))})"
+        )
+        return None
+    if not rows:
+        return None
+
+    scope_project = None if scope == SCOPE_ALL else project_name(project_root)
+    block = aggregate_agents(rows, scope_project, days=days, now=now)
+    block["scope"] = scope
+    if block["rows"] == 0 or not block["agents"]:
+        return None
+    return block
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="tool_grades.py",
         description="Attach aggregated tool grades to the canonical devbot stats JSON.",
     )
     parser.add_argument("--csv", required=True, help="path to tools-grades.csv")
+    parser.add_argument(
+        "--agent-csv",
+        default=None,
+        help="path to agent-delegations.csv (omitted when the record does not exist)",
+    )
     parser.add_argument("--scope", choices=(SCOPE_CURRENT, SCOPE_ALL), default=SCOPE_CURRENT)
     parser.add_argument("--project-root", default=os.getcwd())
     parser.add_argument(
@@ -444,6 +567,13 @@ def main(argv: list[str] | None = None) -> int:
     block = build_tool_grades(args.csv, args.scope, args.project_root, days=args.days)
     if block is not None:
         stats["tool_grades"] = block
+
+    if args.agent_csv:
+        agent_block = build_agent_grades(
+            args.agent_csv, args.scope, args.project_root, days=args.days
+        )
+        if agent_block is not None:
+            stats["agent_grades"] = agent_block
 
     json.dump(stats, sys.stdout, separators=(",", ":"))
     sys.stdout.write("\n")

@@ -39,6 +39,7 @@ RENDERER="${DEV_BOT_ROOT}/src/_shared/render_stats.py"
 # folds it into the canonical JSON. The CSV path is overridable for tests /
 # out-of-tree installs.
 GRADES_CSV="${DEV_BOT_STATS_GRADES_CSV:-${DEV_BOT_ROOT}/.agents/logs/tools-grades.csv}"
+AGENT_GRADES_CSV="${DEV_BOT_STATS_AGENT_GRADES_CSV:-${DEV_BOT_ROOT}/.agents/logs/agent-delegations.csv}"
 GRADES_HELPER="${DEV_BOT_ROOT}/src/_shared/tool_grades.py"
 
 _usage() {
@@ -192,7 +193,7 @@ fi
 # The grade matrix is harness-agnostic, so it is folded in here by the parent
 # rather than by an adapter. A missing CSV is silent; a helper failure degrades
 # to the ungraded report instead of aborting it.
-if [[ -f "${GRADES_CSV}" && -f "${GRADES_HELPER}" ]]; then
+if [[ -f "${GRADES_CSV}" || -f "${AGENT_GRADES_CSV}" ]] && [[ -f "${GRADES_HELPER}" ]]; then
   if [[ -n "${PROJECT_DIR}" ]]; then
     grades_scope="current"
     grades_root="${PROJECT_DIR}"
@@ -202,7 +203,8 @@ if [[ -f "${GRADES_CSV}" && -f "${GRADES_HELPER}" ]]; then
   fi
 
   if merged="$(printf '%s' "${json}" | python3 "${GRADES_HELPER}" \
-      --csv "${GRADES_CSV}" --scope "${grades_scope}" --project-root "${grades_root}" \
+      --csv "${GRADES_CSV}" --agent-csv "${AGENT_GRADES_CSV}" \
+      --scope "${grades_scope}" --project-root "${grades_root}" \
       --days "${DAYS}")"; then
     json="${merged}"
   else

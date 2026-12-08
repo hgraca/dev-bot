@@ -25,6 +25,9 @@ setup() {
   ADAPTER_DIR="$(mktemp -d)"
   export DEV_BOT_STATS_HARNESS_DIR="${ADAPTER_DIR}"
   export FAKE_ARGS_FILE="${SANDBOX}/adapter-args.txt"
+  # Pin the delegation record at a path that does not exist, so the developer's
+  # own install-level agent-delegations.csv cannot leak into these assertions.
+  export DEV_BOT_STATS_AGENT_GRADES_CSV="${SANDBOX}/no-agent-delegations.csv"
 }
 
 teardown() {
@@ -100,6 +103,13 @@ write_grades_csv() {
   cat > "${SANDBOX}/tools-grades.csv" <<CSV
 session_id,datetime,project,notes,actor,skill:devbot:makefile
 s-01,$(date '+%Y-%m-%d %H:%M:%S'),$1,"makefile (2): the Makefile covered it.",DevBot,2
+CSV
+}
+
+write_agents_csv() {
+  cat > "${SANDBOX}/agent-delegations.csv" <<CSV
+session_id,datetime,project,delegating_actor,agent,started,duration_s,grade,notes
+s-01,$(date '+%Y-%m-%d %H:%M:%S'),$1,devbot,reviewer,2026-09-18 10:00:00,437,3,"reviewer: missed the null check"
 CSV
 }
 
@@ -600,6 +610,51 @@ CSV
   run bash -c "cd '${SANDBOX}' && bash '${PROJECT_ROOT}/bin/devbot' stats"
   [ "${status}" -eq 0 ]
   refute_output --partial "## Tool Grades"
+}
+
+# ── Agent Grades integration (parent reads the delegation record) ─────────────
+
+@test "devbot stats appends the Agent Grades section from the delegation record" {
+  write_fixture
+  install_fake_adapter "opencode" "${SANDBOX}/fixture.json"
+  make_project "opencode"
+  write_agents_csv "Some-Other/project"
+  export DEV_BOT_STATS_AGENT_GRADES_CSV="${SANDBOX}/agent-delegations.csv"
+
+  run bash -c "cd '${SANDBOX}' && bash '${PROJECT_ROOT}/bin/devbot' stats --all"
+  [ "${status}" -eq 0 ]
+  assert_output --partial "## Agent Grades"
+  assert_output --partial "reviewer"
+  assert_output --partial "missed the null check"
+  assert_output --partial "7m 17s"
+}
+
+@test "devbot stats shows agent grades when the tool matrix is absent" {
+  write_fixture
+  install_fake_adapter "opencode" "${SANDBOX}/fixture.json"
+  make_project "opencode"
+  write_agents_csv "Some-Other/project"
+  export DEV_BOT_STATS_GRADES_CSV="${SANDBOX}/does-not-exist.csv"
+  export DEV_BOT_STATS_AGENT_GRADES_CSV="${SANDBOX}/agent-delegations.csv"
+
+  run bash -c "cd '${SANDBOX}' && bash '${PROJECT_ROOT}/bin/devbot' stats --all"
+  [ "${status}" -eq 0 ]
+  refute_output --partial "## Tool Grades"
+  assert_output --partial "## Agent Grades"
+}
+
+@test "devbot stats omits the Agent Grades section without a delegation record" {
+  write_fixture
+  install_fake_adapter "opencode" "${SANDBOX}/fixture.json"
+  make_project "opencode"
+  write_grades_csv "Some-Other/project"
+  export DEV_BOT_STATS_GRADES_CSV="${SANDBOX}/tools-grades.csv"
+  export DEV_BOT_STATS_AGENT_GRADES_CSV="${SANDBOX}/does-not-exist.csv"
+
+  run bash -c "cd '${SANDBOX}' && bash '${PROJECT_ROOT}/bin/devbot' stats --all"
+  [ "${status}" -eq 0 ]
+  assert_output --partial "## Tool Grades"
+  refute_output --partial "## Agent Grades"
 }
 
 @test "devbot stats includes grades from every project by default" {
