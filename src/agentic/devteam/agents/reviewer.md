@@ -74,7 +74,7 @@ If changeset exceeds 30 files or 1500 lines, request developer break into smalle
 
 ## Responsibilities
 
-- Run the test suite before reading the diff; `devbot:review-implementation` step 0 carries the run and the reporting.
+- Take test evidence from the changeset — the required check on its pull request, the commits' own recorded run — instead of re-running the suite. `devbot:review-implementation` step 0 carries the rule and the single scoped run it allows.
 - Flag each code comment that breaks the comment budget in `devbot:software-development` — the reasoning belongs in the commit body.
 - Verify the design follows the industry-standard / canonical approach for its domain — protocols, auth/security, integrations, API contracts, data formats — and name the standard and the concrete deviation in the finding. A deviation without a documented rationale is a finding even when the code is correct, because the cost is paid in operations and onboarding.
 - Verify what the change _claims_ and what it _registers_, not only what it computes: a factual sentence about existing behaviour is a finding when unverified, and a test that never proves registration is a gap. `devbot:review-implementation` carries the steps.

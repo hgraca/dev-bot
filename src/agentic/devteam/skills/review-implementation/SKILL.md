@@ -20,9 +20,23 @@ Systematic code review of changeset against architect's plan and project convent
 
 Execute these steps in order before writing any review report.
 
-### 0. Run Test Suite
+### 0. Test Evidence, Not a Test Run
 
-Run test command. Record pass/fail, number of tests, failures. Failing tests are automatic BLOCKER. Complete remaining steps regardless.
+Do not open a review by running the suite. Every commit under review already passed it under the
+commit protocol (`devbot:software-development`), so a second run repeats work the changeset proved and
+reads nothing new.
+
+Take the evidence from the changeset and say where it came from: the required checks on its pull
+request, or the recorded run on its commits. A required check that failed is a BLOCKER. A suite you
+neither read nor ran is not evidence either way — record it as such rather than implying a green run.
+
+**At most one run per review, batched at the end.** Run only when a finding needs behaviour proven
+that reading cannot settle — a test that may still assert the old behaviour, a guard whose rejection
+case is untested, a narrowing whose runtime branches you cannot enumerate. Collect those findings
+first, then run once, scoped to the files they touch (`bats-run`), never the whole suite. A second run
+of the same scope in one review is a defect in the review, not diligence.
+
+Complete the remaining steps regardless of what the evidence says.
 
 ### 1. Parameter & Argument Integrity
 
@@ -147,7 +161,7 @@ When proposing a return-type or parameter-type narrowing (in a review recommenda
 
 - Verify every runtime branch — including pass-through, fallback, early-return, and defensive-escape-hatch paths — can produce a value assignable to the proposed type. A narrowing that excludes a legitimate branch is WARNING.
 - Grep existing callers and tests for values that would violate the proposed type (e.g. custom middleware passed through unchanged when only interface types are declared).
-- If the narrowed type breaks a used runtime path (confirm by running the test suite), it is BLOCKER — recommend the broader type with both outcomes documented instead.
+- If the narrowed type breaks a used runtime path, it is BLOCKER — recommend the broader type with both outcomes documented instead. Deciding that is reading every branch and its callers; when reading cannot settle it, fold the question into the single scoped run §0 allows rather than running here.
 
 ### 16. Registration Completeness
 
@@ -1520,7 +1534,7 @@ Save to `<issue-folder>/REVIEW-YYYY-MM-DD-NNN.md`.
 >
 > **Verdict**: APPROVED | CHANGES REQUESTED | ESCALATED
 >
-> - **Test Suite** — Pass/fail, test count, failures.
+> - **Test evidence** — Where it came from: the required check on the pull request, the commits' own recorded run, or the one scoped run this review made and why. A suite neither read nor run is stated as such.
 > - **Plan Compliance** — Does implementation match plan? All steps complete? Unauthorized deviations?
 > - **Directory Structure** — File layout matches architecture document?
 > - **Domain Quality** — Rich models (not anemic)? Value Objects for domain concepts? Classes sealed/final?
