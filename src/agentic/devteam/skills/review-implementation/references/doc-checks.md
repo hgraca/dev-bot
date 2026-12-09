@@ -7,7 +7,7 @@ description: "Review checks: claims, procedures, runbook commands and obligation
 
 Read when the diff touches prose, a skill, an agent or a runbook.
 
-Numbered 1..3 within this file. Report a finding with the check's
+Numbered 1..5 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Documentation must match implementation** — verify docs against the code: failure semantics (what retries vs fails immediately), external endpoint formats (official, not remembered), configuration behaviour. A doc that contradicts the code is a finding.
@@ -36,3 +36,17 @@ own text, not its number, because numbers differ between slices.
 - Ask what a reader who follows only the summary produces against one who follows only the detail — the answer must be the same artifact.
 - The documentation check above is a document against the code; this checks a document against itself, one level inward.
 - WARNING; BLOCKER when the undischarged obligation is a safety, disclosure or gate step.
+
+4. **A rule lifted out of a narrow document drops that audience's particulars** — when a rule moves from a stack-, product- or module-specific document into one that now serves every consumer:
+
+- Re-read every clause for content only the old audience can act on: a named interface, attribute, CLI flag, type marker or framework term the new reader does not have. Either scope the clause to where it applies, or leave it in the narrow document behind a pointer. A clause the new reader cannot act on is read as noise at best and as a requirement at worst, and it produces findings against code that never had the concept.
+- Treat a threshold, count or convention that encoded the old stack's tooling the same way: state the property it protects, then the stack's form of it.
+- Check what the move left behind — the narrow document keeps a pointer to the new home, and the new home claims no route it no longer has.
+- WARNING; BLOCKER when the surviving clause is guidance a reader would follow into a wrong placement or a false finding.
+
+5. **A rule agrees with the rules beside it that share its subject** — when the change states where something belongs, or which of two mechanisms applies:
+
+- Read the document that defines the vocabulary the rule borrows — component, layer, tool, consumer, store — and the rules immediately around it, then state the outcome each gives for the same subject. A rule that sends an artefact one way while the sentence above sends it another leaves the reader picking one at random, and the wrong pick is as likely as the right one.
+- Where the two statements genuinely govern different cases, write the exception into the rule rather than leaving the reader to work out which applies.
+- A rule that contradicts a purity, ownership or boundary statement in the document it lives in is a defect of the rule, not a licence to reinterpret the statement.
+- WARNING; BLOCKER when the contradiction sits on the path a reader follows to place new code.

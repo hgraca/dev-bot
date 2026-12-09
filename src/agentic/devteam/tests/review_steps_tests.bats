@@ -167,17 +167,17 @@ setup() {
 architecture-checks.md 5
 concurrency-checks.md 14
 config-checks.md 22
-doc-checks.md 3
+doc-checks.md 5
 generic-checks.md 26
 io-checks.md 20
 kubernetes.md 5
-laravel.md 14
+laravel.md 15
 make.md 1
 packaging-checks.md 15
 php.md 11
 shell-checks.md 10
 storage-checks.md 17
-test-checks.md 15
+test-checks.md 16
 ui-checks.md 7
 INVENTORY
 

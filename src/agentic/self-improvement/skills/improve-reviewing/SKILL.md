@@ -144,7 +144,9 @@ have caught the finding, in the shape its owner already uses:
 
 - **A new check** — the review skill's `references/`: the slice whose trigger matches the finding,
   as a numbered item stating the property the code must satisfy. A finding no slice covers adds a row
-  to `SKILL.md`'s check index, and a new slice only when it stands on its own.
+  to `SKILL.md`'s check index, and a new slice only when it stands on its own. **Bump that slice's
+  count in `src/agentic/devteam/tests/review_steps_tests.bats`** — the inventory there pins each
+  slice's exact number of checks, so a check added without it fails the suite.
 - **Never a workflow step for a check.** The numbered steps are the procedure a review runs in order;
   a check is a property to verify against the diff. Routing a gap to the step list is what left the
   skill with two overlapping enumerations of the same checks. A gap that genuinely adds a **stage** —

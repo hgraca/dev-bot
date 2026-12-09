@@ -88,3 +88,11 @@ Numbered 1..14 within this file.
 - Prefer the cast attribute off a loaded model (`$model->is_backoffice`); where the scalar route is deliberate, cast explicitly (`(bool) $value`, `(int)`, `CarbonImmutable::parse()`) and say why.
 - Require a test covering the value the cast decides — both sides, not only the one the fixture happens to produce.
 - WARNING; BLOCKER when the value decides authorisation, attribution, a status transition or a destructive action.
+
+15. **A write honours the column's nullability and default, not the model's intent** — when a change assigns attributes to a model from a source where a value can be absent (an optional field of a spec, a partial payload, an inherited row):
+
+- Establish each target column's reality from the schema or migration — `is_nullable`, `column_default`, `data_type` — rather than from the property's type. Assigning `null` to a `NOT NULL` column fails outright under strict SQL mode and is silently coerced to the column default otherwise, so the intent is hidden either way.
+- Write the column's default explicitly (`$spec->value ?? 0`, `?? ''`) and say in the comment that "absent" means the default. Do not pass `null` and let the connection decide.
+- Keep "absent" and "clear" apart. Dropping absent keys with `array_filter(..., fn ($v) => $v !== null)` applies a _gap-fill_ policy silently: a value the source omits then keeps whatever the row already had. Where the policy is "overwrite", write the defaults and filter nothing; where it is "gap-fill", say so — the two must never be one unstated filter.
+- Require a test that starts the row with a different value in every column the change writes, so a cleared column and an inherited one cannot both pass.
+- WARNING; BLOCKER when the column is read later as present — a currency, a rate, a status, an attribution — where one of the two values is wrong rather than merely different.

@@ -119,6 +119,7 @@ own text, not its number, because numbers differ between slices.
 - Find every implementation and run one input through all of them. Each looks correct alone; the defect is the pair disagreeing on an input both accept — one path treats it as a match and the other does not, and the components that disagree are usually on either side of a language or process boundary.
 - Prefer collapsing to one implementation. Where the boundary prevents it (a script beside a module, a host adapter beside a library), require a test that asserts the two agree on an input exercising the rule's edge, and treat an edit to either copy as an edit to both.
 - Name the input shape that splits them before accepting the pair as correct. A disagreement reachable only from a contrived value is a comment; one reachable from ordinary data is the finding.
+- Count the paths that **build** the record, not only the ones that run the rule. Creation, adoption of an existing row, an upsert, a restore, an import and a seeder each construct the same entity, and a policy applied to one leaves the others writing their own defaults — so one input produces two different rows depending on which path took it. Run the same input through every path and compare the resulting values.
 - WARNING; BLOCKER when the two paths make opposite decisions about the same user-visible outcome.
 
 17. **A pattern over names is tested against the sibling it must not match and every spelling it must** — when a change builds a regular expression or prefix match over identifiers (tool names, keys, verbs, file stems):
