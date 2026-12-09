@@ -97,7 +97,7 @@ setup() {
     # elsewhere in the file does not satisfy it, and a rule moved out of the
     # block cannot keep this green.
     local block="$BATS_TEST_TMPDIR/retry-block.md"
-    awk '/^31\. \*\*A retry/ { print; on = 1; next }
+    awk '/^[0-9]+\. \*\*A retry.s guard/ { print; on = 1; next }
          on && /^[0-9]+\. \*\*/ { exit }
          on { print }' "$SKILL" >"$block"
     [ -s "$block" ] || fail "the retry-guard item was not found"
