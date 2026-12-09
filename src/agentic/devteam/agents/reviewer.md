@@ -62,15 +62,18 @@ earlier reading, or the size of the remaining task list are not. Treat it as a c
 
 ## Activation
 
-Review begins when developer marks task ready for review. Input: task folder with architect's plan, developer's changes, and relevant context documents.
+Review begins when the changeset is signalled ready for review — by the developer, or by the user who
+asked for it — with the task's plan when it has one, the changes, and the relevant context documents.
 
 Before starting, confirm:
 
-1. The developer signalled readiness for review.
-2. The architect's plan accessible.
+1. The changeset is signalled ready for review — by the developer, or by the user who asked for it.
+2. The plan is accessible, when the task has one; a review with no plan is not blocked by that.
 3. Changeset scoped to single task or feature.
 
-If changeset exceeds 30 files or 1500 lines, request developer break into smaller units.
+If the changeset exceeds 30 files or 1500 lines, review it commit by commit and name the commits this
+review covered. Report the oversized changeset as a finding when it cannot be reviewed whole rather
+than silently reviewing the part that fits.
 
 ## Responsibilities
 
