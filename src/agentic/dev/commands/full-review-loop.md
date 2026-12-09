@@ -15,19 +15,20 @@ another host's mechanics — ask.
 Nobody is asked for a yes between the first step and the publish. Where a skill this command drives
 waits for one, this command answers it:
 
-| Skill                         | Its gate                                                         | This command answers                                    |
-| ----------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------- |
-| `devbot:software-development` | a check-in after every step, and the review gate that asks first | no check-ins; step 1 delegates the review unasked       |
-| `devbot:git-fixup-commits`    | steps 5–6 — show the plan, then wait for it                      | print the plan, apply it, continue                      |
-| `devbot:gh-create-pr`         | steps 3, 4, 6 and 8                                              | the defaults in step 4; step 8 is answered "not here"   |
-| `devbot:review-loop`          | its Finish — the squash and the publish                          | steps 3 and 4 for the local run, 6 and 7 for the remote |
-| `devbot:gh-review-loop`       | a review effort other than Lite — change it, ask                 | record the level, continue, name it at step 7           |
+| Skill                         | Its gate                                                         | This command answers                                        |
+| ----------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
+| `devbot:software-development` | a check-in after every step, and the review gate that asks first | no check-ins; step 1 delegates the review unasked           |
+| `devbot:git-fixup-commits`    | steps 5–6 — show the plan, then wait for it                      | print the plan, apply it, continue                          |
+| `devbot:gh-create-pr`         | steps 3, 4 and 6                                                 | the defaults in step 4; step 5 requests and drives the loop |
+| `devbot:review-loop`          | its Finish — the squash and the publish                          | steps 3 and 4 for the local run, 6 and 7 for the remote     |
+| `devbot:gh-review-loop`       | a review effort other than Lite — change it, ask                 | record the level, continue, name it at step 7               |
 
 Where a driven asset grants its exemption to `devbot:auto-dev` alone, these rows are what takes it
 here — the table is the whole licence, not a general one. This run names `@reviewer` in step 1 and
-answers the Copilot request "not here" in step 4, so the `@code-reviewer` and loop-by-default
-carve-outs do not apply to it. The merge remains the user's either way; the force-push is the
-`git-force-push` tool's when the project sets `workspace.allow_force_push`, and the user's otherwise.
+takes `gh-create-pr`'s step 8 over at step 5 — the request and the loop are made there, not skipped —
+so the `@code-reviewer` carve-out does not apply to it. The merge remains the user's either way; the
+force-push is the `git-force-push` tool's when the project sets `workspace.allow_force_push`, and the
+user's otherwise.
 
 Printing the plan is not optional: it is the record of what was rewritten, and the only thing that
 makes the two squashes reviewable after the fact. Say what happened as you go — plain statements in the
@@ -57,8 +58,8 @@ being improvised — see [Stopping early](#stopping-early).
    - the **assignee is always `@me`**;
    - the state is ready for review, not draft;
    - the ticket is the session's resolved one, else the key in the branch name, else no prefix;
-   - the Copilot review is **not** requested here — step 4 stops at the pull request's URL, and step 5
-     requests it and drives the loop, bounded before its Finish.
+   - the Copilot review is **not** requested inside step 4 — this command declares the handover
+     `devbot:gh-create-pr`'s skill defines, and step 5 runs the loop, so it runs once;
 
    State the plan in `devbot:gh-create-pr` step 6's own terms — base and head branch, title, body,
    ready or draft, assignee, whether the branch is pushed — and create the pull request in the same

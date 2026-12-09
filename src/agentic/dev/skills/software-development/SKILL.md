@@ -68,13 +68,16 @@ request; nothing is merged.
    first as `devbot:git-fixup-commits` requires — the branch is still local, so this rewrites only
    your own commits. The branch that gets pushed carries no fixup! commits.
 6. **Open the pull request and run the review loop** — only once step 5 is clean, push the branch and
-   open the pull request with `devbot:gh-create-pr`, which owns the gate: it opens without a reviewer
-   and asks whether to run the remote loop, running it by default in an automatic run. When the loop
-   runs, drive it with `devbot:review-loop` — the reviewer-agnostic loop — through
+   open the pull request with `devbot:gh-create-pr`, which owns the local-review question and opens
+   without a reviewer; it runs the remote review loop by default — skipped only when the human said so
+   for that pull request, and taken over by `devbot:full-review-loop`, which owns both squashes. On
+   GitHub that loop is `devbot:review-loop` — the reviewer-agnostic loop — driven through
    `devbot:gh-review-loop`, the Copilot adapter, until a round introduces no new findings **and**
-   every required check is green with the pull request mergeable. `devbot:review-loop` carries the
-   loop's mechanics — convergence, the fixup discipline, the answer rule and the finish;
-   `devbot:gh-review-loop` adds Copilot's request, wait, review effort and CI gate.
+   every required check is green with the pull request mergeable. On another host it is the same loop
+   with that host's reviewer: its mechanics are the host's, so ask rather than invent them.
+   `devbot:review-loop` carries the loop's mechanics — convergence, the fixup discipline, the answer
+   rule and the finish; `devbot:gh-review-loop` adds Copilot's request, wait, review effort and CI
+   gate.
 7. **Hand back** — stop and report the pull request and its URL (`devbot:gh-create-pr`). Publishing the
    pre-merge squash needs a force-push: use the `git-force-push` tool when the project sets
    `workspace.allow_force_push` to `true`, otherwise hand the user the exact command. You never merge

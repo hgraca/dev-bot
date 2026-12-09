@@ -30,13 +30,16 @@ If no branch is given, use the current branch.
    - **Assignee** — set the user as the PR assignee?
    - **State** — ready for review, or draft?
 
-   Do not ask about the Copilot review here: the PR opens without one, and that question comes after
-   it exists (step 8). Use the harness's question tool when it has one; otherwise ask in plain text.
+   Do not ask about the Copilot review as its own question: it runs by default once the PR exists
+   (step 8), and the plan in step 6 states it — that approval is where the human may say to skip it.
+   Use the harness's question tool when it has one; otherwise ask in plain text.
 
 5. Compose the title and body per the `devbot:gh-create-pr` skill.
 6. Show the user exactly what will happen — base branch, head branch, title, body, ready/draft,
-   assignee, whether the branch will be pushed, and whether the local review will run first — and
-   **wait for explicit approval**. In an automatic run (`devbot:auto-dev`, `devbot:full-review-loop`)
+   assignee, whether the branch will be pushed, whether the local review will run first, and that the
+   Copilot review loop will run once the PR exists — and **wait for explicit approval**. That approval
+   is the remote loop's only opt-out: it runs unless the approval says to skip it. Carry the answer
+   into step 8. In an automatic run (`devbot:auto-dev`, `devbot:full-review-loop`)
    there is nobody to wait for: state the plan and continue.
 7. On approval: run the local review when step 3 answered yes — the review pass
    `devbot:software-development` step 5 defines — addressing every finding as a fixup and squashing
@@ -57,9 +60,12 @@ If no branch is given, use the current branch.
 
    Fall back to `gh pr create --base <default> --head <branch> --title '<title>' --body '<body>' [--draft]` when the tool is unavailable, then assign it with `gh pr edit <url> --add-assignee @me` — never `--assignee` on the create itself, which aborts the whole creation on a host that validates the login first.
 
-8. Ask the user whether to run the Copilot review loop now (`devbot:gh-review-loop`). Only on a
-   yes, request the review through the GraphQL mutation — it is the only path that registers a bot
-   reviewer; `gh pr edit --add-reviewer @copilot` exits 0 while requesting nobody:
+8. Request the Copilot review and run the loop — it runs **by default**, in an interactive session
+   and an automatic run alike; skip it only when the human said so for this pull request, and stop at
+   the URL only when the opening caller took the loop over (the skill's One handover paragraph).
+   Request the
+   review through the GraphQL mutation — it is the only path that registers a bot reviewer;
+   `gh pr edit --add-reviewer @copilot` exits 0 while requesting nobody:
 
    ```bash
    bot_id="$(gh api 'users/copilot-pull-request-reviewer%5Bbot%5D' --jq .node_id)"
@@ -70,9 +76,8 @@ If no branch is given, use the current branch.
 
    Confirm it registered before looping — the mutation's exit code is not proof, so wait one second
    (`sleep 1`) and check the PR timeline for a `review_requested` event (see the skill's Copilot
-   review section). On a yes, run `devbot:gh-review-loop` until a review introduces no new findings
-   and the required checks are green. On a no, stop at the URL. In an automatic run
-   (`devbot:auto-dev`) nobody is asked: request the review and run the loop by default.
+   review section). Then run `devbot:gh-review-loop` until a review introduces no new findings and
+   the required checks are green. When the human said to skip it, stop at the URL.
 
 9. Print the PR URL.
 
@@ -87,4 +92,5 @@ If no branch is given, use the current branch.
 - Do not pass `--reviewer` to `gh pr create` — a rejected reviewer aborts creation.
 - Do not use `gh pr edit --add-reviewer @copilot` — it registers nobody; use the GraphQL mutation.
 - Do not request a Copilot review at creation: the PR opens without a reviewer, and the loop is
-  requested only after the user asks for it — always, in an automatic run.
+  requested immediately after it exists — unless the human said to skip it, or it is a finish-flow
+  publisher's pull request.

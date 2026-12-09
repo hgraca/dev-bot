@@ -77,13 +77,15 @@ setup() {
   printf '%s\n' "$LOCAL" | grep -qF 'devbot:software-development'
 }
 
-@test "skill opens the PR without a Copilot review and asks afterwards" {
+@test "skill runs the Copilot loop by default and skips it only on an instruction" {
   COPILOT="$(section_flat "$SKILL" 'Copilot review')"
   printf '%s\n' "$COPILOT" | grep -qiF 'without a reviewer'
-  printf '%s\n' "$COPILOT" | grep -qiF 'ask the user'
+  # Default on: no question gates the request.
+  printf '%s\n' "$COPILOT" | grep -qiF 'by default'
+  printf '%s\n' "$COPILOT" | grep -qiF 'the human said so'
   printf '%s\n' "$COPILOT" | grep -qF 'devbot:gh-review-loop'
-  # A pull request no longer queues a review nobody asked for.
-  ! printf '%s\n' "$COPILOT" | grep -qF 'default for every pull request'
+  run bash -c 'printf "%s\n" "$1" | grep -qiE "ask the user|on a yes"' _ "$COPILOT"
+  [ "$status" -ne 0 ]
 }
 
 @test "every loop runs by default in an automatic run" {
@@ -133,9 +135,12 @@ setup() {
   printf '%s\n' "$step6" | grep -qF 'devbot:auto-dev'
   printf '%s\n' "$step6" | grep -qF 'devbot:full-review-loop'
 
-  # Step 8 stays keyed to auto-dev: "run the loop by default" is not an
-  # exemption full-review-loop takes — it answers "not here" itself.
-  run bash -c 'awk "/^8\. Ask the user/{on=1} on && /^9\./{exit} on" "$1" | grep -q full-review-loop' _ "$cmd"
+  # Step 8 runs by default for every caller, so no driver-specific clause
+  # follows the request: full-review-loop answers it itself, in its own table.
+  local step8
+  step8="$(awk '/^8\. Request the Copilot review/{on=1} on && /^9\./{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
+  [ -n "$step8" ]
+  run grep -qF 'full-review-loop' <<< "$step8"
   [ "$status" -ne 0 ]
 }
 
@@ -184,7 +189,9 @@ setup() {
   local cmd="$MODULE_DIR/commands/gh-create-pr.md"
   local step6 step7 review_at create_at
   step6="$(awk '/^6\. Show the user/{on=1} on && /^7\. On approval/{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
-  step7="$(awk '/^7\. On approval/{on=1} on && /^8\. Ask the user/{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
+  step7="$(awk '/^7\. On approval/{on=1} on && /^8\. Request the Copilot review/{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
+  [ -n "$step6" ]
+  [ -n "$step7" ]
 
   # The approval gate comes first, and an automatic run is the stated exception.
   printf '%s\n' "$step6" | grep -qF 'wait for explicit approval'
@@ -203,19 +210,45 @@ setup() {
   [ "${review_at:-0}" -lt "${create_at:-0}" ]
 }
 
-@test "command gates on the local review and asks about Copilot after the PR" {
+@test "skill defines the one handover that takes the loop over" {
+  COPILOT="$(section_flat "$SKILL" 'Copilot review')"
+  # The driver that owns the squashes is named, and the handover is not a skip.
+  printf '%s\n' "$COPILOT" | grep -qF 'One handover'
+  printf '%s\n' "$COPILOT" | grep -qF 'devbot:full-review-loop'
+  printf '%s\n' "$COPILOT" | grep -qiF 'handover, not a skip'
+  printf '%s\n' "$COPILOT" | grep -qiF 'runs once'
+}
+
+@test "command captures the remote-loop opt-out in the plan approval" {
+  local cmd="$MODULE_DIR/commands/gh-create-pr.md" step6 step8
+  step6="$(awk '/^6\. Show the user/{on=1} on && /^7\. On approval/{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
+  step8="$(awk '/^8\. Request the Copilot review/{on=1} on && /^9\./{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
+  [ -n "$step6" ]
+
+  # The plan states the loop, so its approval is where it can be skipped.
+  printf '%s\n' "$step6" | grep -qiF 'Copilot review loop will run'
+  printf '%s\n' "$step6" | grep -qiF 'skip'
+  # Step 8 carries that answer and asks nothing of its own.
+  printf '%s\n' "$step8" | grep -qiF 'the human said so'
+  # ...and the one handover, so a driver owning the loop is not a silent skip.
+  printf '%s\n' "$step8" | grep -qF 'One handover'
+}
+
+@test "command requests the Copilot review and runs the loop by default" {
   local cmd="$MODULE_DIR/commands/gh-create-pr.md"
-  # Step 7 flattened: creation, the ask, and every loop instruction inside it.
-  local step7
-  step7="$(awk '/^7\. On approval/{on=1} on && /^8\. Print/{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
+  # Step 8 flattened: the default request, its verification, and the loop.
+  local step8
+  step8="$(awk '/^8\. Request the Copilot review/{on=1} on && /^9\./{exit} on' "$cmd" | tr '\n' ' ' | tr -s ' ')"
 
   grep -qiF 'local review' "$cmd"
-  printf '%s\n' "$step7" | grep -qF 'without a reviewer'
-  # One matcher carries the ordering: the ask, then the conditional request.
-  printf '%s\n' "$step7" | grep -qF 'Copilot review loop now (`devbot:gh-review-loop`). Only on a yes, request the review'
-  # The loop is reachable only through the yes.
-  printf '%s\n' "$step7" | grep -qF 'On a yes, run `devbot:gh-review-loop`'
-  printf '%s\n' "$step7" | grep -qF 'On a no, stop at the URL'
+  grep -qF 'without a reviewer' "$cmd"
+  printf '%s\n' "$step8" | grep -qiF 'by default'
+  printf '%s\n' "$step8" | grep -qiF 'the human said so'
+  printf '%s\n' "$step8" | grep -qF 'devbot:gh-review-loop'
+  printf '%s\n' "$step8" | grep -qF 'review_requested'
+  # Nothing gates the request on an answer.
+  run bash -c 'printf "%s\n" "$1" | grep -qiE "only on a yes|on a no, stop"' _ "$step8"
+  [ "$status" -ne 0 ]
   # Never-passed flag: no reviewer at creation.
   run grep -qF -- '--reviewer @copilot' "$cmd"
   [ "$status" -ne 0 ]

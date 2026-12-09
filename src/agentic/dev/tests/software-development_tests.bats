@@ -163,6 +163,24 @@ setup() {
   assert_failure
 }
 
+@test "worktrees step 6 runs the remote loop by default and names the other-host rule" {
+  local step6
+  step6="$(awk '/^6\. \*\*Open the pull request/{on=1} on && /^7\. \*\*Hand back/{exit} on' "$SKILL" \
+    | tr '\n' ' ' | tr -s ' ')"
+  [ -n "$step6" ]
+
+  printf '%s\n' "$step6" | grep -qiF 'by default'
+  printf '%s\n' "$step6" | grep -qiF 'the human said so'
+  printf '%s\n' "$step6" | grep -qF 'devbot:gh-review-loop'
+  # Another host keeps the loop and changes only the mechanics — ask, never invent.
+  printf '%s\n' "$step6" | grep -qiF 'another host'
+  printf '%s\n' "$step6" | grep -qiF 'ask rather than invent'
+
+  # The loop is no longer gated on an answer.
+  run bash -c 'printf "%s\n" "$1" | grep -qiF "asks whether"' _ "$step6"
+  [ "$status" -ne 0 ]
+}
+
 @test "commit protocol mandates git-commits before any message is worded" {
   local protocol load cadence checks
   protocol="$(grep -n '^## Commit Protocol' "$SKILL" | cut -d: -f1)"

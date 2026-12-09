@@ -168,8 +168,12 @@ table_cell() {
 
   gate="$(table_cell devbot:gh-create-pr 2)"
   answer="$(table_cell devbot:gh-create-pr 3)"
-  printf '%s\n' "$gate" | grep -qi '8'
-  printf '%s\n' "$answer" | grep -Eqi 'not here|stops at the URL|at the URL'
+  # Step 8 is no longer a gate: it runs by default for every caller.
+  run grep -q '8' <<< "$gate"
+  [ "$status" -ne 0 ]
+  # The default is taken over by step 5 — requested and driven there, not skipped.
+  printf '%s\n' "$answer" | grep -Eqi 'step 5'
+  printf '%s\n' "$answer" | grep -Eqi 'request'
 
   gate="$(table_cell devbot:review-loop 2)"
   answer="$(table_cell devbot:review-loop 3)"
@@ -230,8 +234,8 @@ table_cell() {
 }
 
 @test "step 4 stops at the URL and starts no Copilot loop" {
-  # gh-create-pr's step 8 has two answers: request-and-run-now, or stop at the
-  # URL. Only the second keeps the squash and the publish in this command.
+  # gh-create-pr's step 8 runs by default; this command takes it over at step 5,
+  # so the request and the loop happen once and the squash order holds.
   run grep -Eqi 'URL' "$STEP4"
   assert_success
   run grep -q 'step 5' "$STEP4"

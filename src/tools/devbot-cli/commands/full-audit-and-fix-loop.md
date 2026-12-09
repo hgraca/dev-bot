@@ -43,9 +43,8 @@ condition below.
       then re-reviewing — until a review introduces no new findings.
 
 4. **Open the pull request** with `devbot:gh-create-pr` once the loop is clean — in its automatic
-   form: take yes at its local-review gate, state the plan instead of waiting for approval, and let
-   it request the Copilot review and start the loop. This command may not ask, and that is the one
-   place the loop starts. Never push the default branch, never merge.
+   form: the local review is behind us (step 3.4 made it), state the plan instead of waiting for
+   approval, and let it request the Copilot review and start the loop. This command may not ask. Never push the default branch, never merge.
 
 5. **Carry the loop that step 4 started to its gate.** Do not start a second one:
    `devbot:gh-review-loop`, through `devbot:review-loop`, owns the request/wait/read cycle, the

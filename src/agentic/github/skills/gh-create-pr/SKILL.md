@@ -189,16 +189,23 @@ that does not exist yet has no URL — name the branch instead.
 
 ## Copilot review
 
-The pull request is opened **without a reviewer**. Once it exists, ask the user whether to run the
-Copilot review loop (`devbot:gh-review-loop`) — request the review only on a yes, then run that loop.
-`gh-pr-watch <number>` requests and waits in one call, so the shorter path is: on a yes, hand the loop to
-`devbot:gh-review-loop`, whose [Wait](../gh-review-loop/SKILL.md#wait) step is that tool.
-In an automatic run (`devbot:auto-dev`) there is nobody to ask: request it and run the loop by
-default.
+The pull request is opened **without a reviewer**. Once it exists, the Copilot review loop
+(`devbot:gh-review-loop`) runs **by default** — request the review, then run the loop, in an
+interactive session and an automatic run (`devbot:auto-dev`) alike. It is skipped only when the
+human said so for this pull request — the plan approval before creation is where they say it — or for
+a finish-flow publisher, whose typed publish never
+requests a review; nothing else is a reason to skip it. `gh-pr-watch <number>`
+requests and waits in one call, so the shorter path is to hand the loop to `devbot:gh-review-loop`,
+whose [Wait](../gh-review-loop/SKILL.md#wait) step is that tool.
 
 Request it **after** the PR exists — never as a `gh pr create` flag, because a rejected reviewer
 makes `gh` abort creation (`could not request reviewer: '@copilot' not found`) and leaves no PR to
 repair.
+
+**One handover.** A caller that owns the squashes runs the loop as its own next step and says so when
+it opens the pull request — `devbot:full-review-loop` is the only one today, taking it over at its
+step 5. For that caller this step stops at the URL. It is a handover, not a skip: the loop runs once
+either way, and nothing else may claim it.
 
 **Use the GraphQL mutation. That is the only way.** `gh pr edit --add-reviewer @copilot` reports
 success while requesting nobody — it never registers a bot reviewer — so it is not an option and
@@ -245,4 +252,5 @@ should run at that level. Iterating on the review is not this skill's job; the l
 - Except the finish-flow publishers above, do not open a pull request while a local review of the
   changeset has neither been made nor offered, or while fixups are still unsquashed.
 - Do not request a Copilot review at creation: the pull request opens without a reviewer, and the
-  loop is requested only after the user asks for it — always, in an automatic run.
+  loop is requested immediately after it exists — unless the human said to skip it, or it is a
+  finish-flow publisher's pull request.
