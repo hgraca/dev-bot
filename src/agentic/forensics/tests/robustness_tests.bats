@@ -33,3 +33,59 @@ setup() {
   [ "$status" -eq 0 ]
   [[ "$output" == *'"ok": true'* ]]
 }
+
+@test "mine reports failure when unit extraction failed for every file" {
+  local repo="${BATS_TEST_TMPDIR}/ts-repo"
+  mkdir -p "${repo}/src"
+  git -C "${repo}" init -q
+  git -C "${repo}" config user.email t@example.com
+  git -C "${repo}" config user.name t
+  echo 'export const a = 1;' >"${repo}/src/a.ts"
+  git -C "${repo}" add -A
+  git -C "${repo}" commit -qm "feat: seed"
+
+  run env FORENSICS_STORAGE_DIR="${BATS_TEST_TMPDIR}/no-engines" bash "${TOOL}" mine "${repo}" \
+    --since 2026-01-01 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/a.sqlite" \
+    --granularity unit --format json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok": false'* ]]
+  [[ "$output" == *"unit extraction failed for every file"* ]]
+}
+
+@test "mine succeeds when a repo simply has no supported language" {
+  local repo="${BATS_TEST_TMPDIR}/docs-repo"
+  mkdir -p "${repo}"
+  git -C "${repo}" init -q
+  git -C "${repo}" config user.email t@example.com
+  git -C "${repo}" config user.name t
+  echo hi >"${repo}/README.md"
+  git -C "${repo}" add -A
+  git -C "${repo}" commit -qm "docs: seed"
+
+  run env FORENSICS_STORAGE_DIR="${BATS_TEST_TMPDIR}/no-engines" bash "${TOOL}" mine "${repo}" \
+    --since 2026-01-01 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/b.sqlite" \
+    --granularity unit --format json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok": true'* ]]
+  [[ "$output" == *"no units extracted"* ]]
+}
+
+# run calls cmd_mine in-process, so the ERROR line cmd_mine prints is what run
+# surfaces — there is no second channel, and this asserts that one.
+@test "run surfaces a mine that extracted no units instead of hiding it" {
+  local repo
+  repo="${BATS_TEST_TMPDIR}/ts-run-repo"
+  mkdir -p "${repo}/src"
+  git -C "${repo}" init -q
+  git -C "${repo}" config user.email t@example.com
+  git -C "${repo}" config user.name t
+  echo 'export const a = 1;' >"${repo}/src/a.ts"
+  git -C "${repo}" add -A
+  git -C "${repo}" commit -qm "feat: seed"
+
+  run env FORENSICS_STORAGE_DIR="${BATS_TEST_TMPDIR}/no-engines" bash "${TOOL}" run "${repo}" \
+    --since 2026-01-01 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/run.sqlite" \
+    --out "${BATS_TEST_TMPDIR}/run.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"unit extraction failed for every file"* ]]
+}

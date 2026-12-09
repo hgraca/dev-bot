@@ -529,6 +529,7 @@ def cmd_mine(args: list) -> int:
     try:
         store.reset(conn)
         warnings = []
+        failures = []
         store.write_meta(
             conn,
             {
@@ -549,6 +550,7 @@ def cmd_mine(args: list) -> int:
         store.derive_files(conn)
         conn.commit()
         granularity = opts.get("granularity") if isinstance(opts.get("granularity"), str) else "unit"
+        extraction_errors = []
         if granularity != "file":
             file_types = {}
             for row in conn.execute("SELECT path, type FROM files").fetchall():
@@ -556,6 +558,7 @@ def cmd_mine(args: list) -> int:
                     continue
                 file_types.setdefault((row["type"] or "").lower(), []).append(row["path"])
             units, errors = _extract_units(data["repo"], file_types, langs)
+            extraction_errors = errors
             warnings += ["unit extraction skipped (%s)" % error for error in errors]
             if units:
                 store.write_units(conn, units)
@@ -607,7 +610,14 @@ def cmd_mine(args: list) -> int:
         result_counts = store.counts(conn)
 
         if granularity != "file" and not result_counts["units"]:
-            warnings.append("no units extracted — hotspots, priority and unit ownership will be empty")
+            if extraction_errors:
+                failures.append(
+                    "unit extraction failed for every file (%d error(s)) — hotspots, priority and "
+                    "unit ownership are unusable; provision the engine and re-mine"
+                    % len(extraction_errors)
+                )
+            else:
+                warnings.append("no units extracted — hotspots, priority and unit ownership will be empty")
         fix_commits = sum(1 for commit in enriched if commitparse.is_fix(commit.get("type", "")))
         if not opts.get("no-defects") and fix_commits and not result_counts["defect_links"]:
             warnings.append(
@@ -617,10 +627,11 @@ def cmd_mine(args: list) -> int:
         conn.close()
 
     doc = {
-        "ok": True,
+        "ok": not failures,
         "db": os.path.abspath(db_path),
         "repo": data["repo"],
         "counts": result_counts,
+        "errors": failures,
         "warnings": warnings,
     }
     if fmt == "json":
@@ -630,6 +641,8 @@ def cmd_mine(args: list) -> int:
         print("- db: %s" % doc["db"])
         for name in ("commits", "changes", "files", "units"):
             print("- %s: %d" % (name, result_counts[name]))
+        for failure in failures:
+            print("ERROR: %s" % failure)
         for warning in warnings:
             print("WARN: %s" % warning)
     return 0
@@ -1163,6 +1176,8 @@ def cmd_run(args: list) -> int:
     if code != 0:
         return code
 
+    # A mine that extracted no units exits 0 and prints ERROR: lines itself; run
+    # calls it in-process, so that failure is already on stdout here.
     report_args = [db_path, "--format", fmt, "--with-analysis", "--with-prs"]
     out = opts.get("out")
     if isinstance(out, str):
