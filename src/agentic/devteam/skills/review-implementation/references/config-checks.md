@@ -1,0 +1,150 @@
+---
+name: review-config-checks
+description: "Review checks: settings, defaults, precedence, rollout and reconciliation."
+---
+
+# Config Checks
+
+Read when the diff adds or changes configuration, a manifest or a deployment.
+
+Numbered 1..22 within this file. Report a finding with the check's
+own text, not its number, because numbers differ between slices.
+
+1. **Security/availability invariants for config-like entities** — an entity must not be routable/usable before it is fully valid; when old credentials are kept during a migration, block routing if the **security context changed**; represent "ready" as persisted derived state, not just an `enabled` flag; clearing valid fields must not take a working system offline.
+
+2. **Configuration & rollout** — only non-default config values should be specified (do not replicate package defaults); env switches/flags must be safe for fresh environments (provisioning must be part of the rollout, or the switch stays off).
+
+3. **Deployment/queue rollout compatibility** — deleting a queued job class breaks payloads already waiting/retrying in the queue (they must unserialize the old FQCN): keep a **compatibility shim** class delegating to the new implementation until the queue retention window elapses (note the removal date in the class), or document an explicit drain/migration rollout.
+
+4. **Bootstrap path for newly-gated admin capabilities** — when a new privilege flag/role (defaulting to false) gates an admin or CRUD capability:
+
+- Verify an operator bootstrap path exists (CLI command, seed/backfill of known accounts, or documented deployment step). A flag that ships false for every existing user and gates the only API that can create initial state (e.g. the first SAML config) locks out the first admin.
+- Do not rely on a migration backfill unless it can name the trusted accounts; an explicit CLI command is the safe default.
+
+5. **A narrowed allowlist admits every host the configuration itself declares** — when the change restricts which origins, hosts, addresses or identifiers may reach something (CORS origins, an IP allowlist, an authentication pattern, a redirect list):
+
+- Enumerate every value the configuration declares legitimate — the URL another config key defaults to, the hosts the deployment manifests route, the addresses an environment template ships — and test the new rule against each one. A rule that drops one is a finding: the configuration now contradicts itself, and the dropped host fails closed in production while every test that builds its own value passes.
+- Ask the inverse question the tightening invites: after this change, can the product's own declared entry point still reach what it is meant to reach? A rule narrower than the product's own published URLs is not hardening, it is an outage carrying a security rationale.
+- WARNING; BLOCKER when the dropped host is the one the deployment tells clients to use.
+
+6. **A configuration fixed at creation is reconciled, in full** — when the change adds or edits a resource whose configuration is applied once and then left alone (a container, a schema, a generated file, a provisioned object), and the tool in use will not reapply it:
+
+- Establish **what defeats reapplication** — a `--no-recreate`, a skip-if-exists, an immutable attribute — and require an explicit reconcile step. "The file is correct" is not evidence the running resource is.
+- Require the reconcile to be a whole-configuration comparison, not a hand-picked set of fields. A comparison of the two properties that happened to drift last time misses the next one added — a probe, a command flag, an environment value — and every future field joins the same blind spot.
+- Check the reconcile's own two edges: it must not churn on a clean start (a resource created moments ago is already current), and a failed reconcile must not be reported as success — an old resource that still answers its readiness check will otherwise read as reconciled, and the caller records a start that never applied the change.
+- WARNING; BLOCKER when the stale configuration is the one being tested, or when the resource serves other consumers during the window.
+
+7. **A layered source must not resurrect what the authoritative one rejected** — when two or more sources (config files, manifests, overlays) fill one resolved map and one of them is the authority per entry:
+
+- Confirm a lower-precedence source cannot supply a value for an entry the authoritative one **rejected** — a parse error or an unreadable flag drops the entry from the resolved map, and a "fill in the gaps" pass (`setdefault`, `??`, `merge` with the secondary as the target) then reports the entry as valid while the error list says otherwise.
+- Require the negative case in the tests: authoritative entry malformed **and** a duplicate in the secondary source, asserting the resolved state still reports the error.
+- WARNING; BLOCKER when the resolved answer is `enabled`/`valid` and something acts on it while the error list contradicts it.
+
+8. **A runtime configuration value is validated against its domain, not just its type** — when the change reads a value at runtime (feature flag, environment variable, remote config, a persisted payload) and applies it to a computation:
+
+- Check the value against what the computation assumes, not only its type: a tolerance is non-negative, a ratio stays within bounds, a count is positive, a unit is one the code handles. A type test (`is_numeric`, an integer cast, an enum from string) admits values the arithmetic cannot survive.
+- Verify an out-of-domain value fails loudly and attributably, naming the key and the value, instead of falling back to a default or quietly distorting every result it touches.
+- Ask what a wrong-but-valid value does to results already stored, and whether the value is recorded alongside them so a later reader can tell what each record was computed with.
+- WARNING; BLOCKER when the value silently changes every computed result.
+
+9. **A layered configuration keeps the derived value authoritative and an explicit empty value is an override** — when the change derives a value from an input (an account id, a host, a tenant, a resource path) and also accepts that same key from configuration:
+
+- Verify the derived side wins. A derived value usually exists because deriving it avoids a known failure, so a merge that lets configuration replace it reinstates that failure silently. Read the merge direction (`derived + config` versus `config + derived`) rather than the surrounding intent, and ask why the derived value exists before deciding which side may override.
+- Treat an explicitly present empty value as a value. When the higher-precedence layer carries `{}`, `[]` or `""`, a truthiness or length test — `if value:`, `[ -n "$value" ]` — reads it as missing and falls through to the inherited layer, so an operator can never clear inherited settings; only an absent or wrongly typed value may fall back.
+- Ask which layer wins for every key the change touches, including the one the derivation owns, and test each decision with both the empty and the wrong-value case.
+- WARNING; BLOCKER when the fallback reinstates the failure the change exists to prevent, or applies another project's or account's credentials.
+
+10. **A rule that names destinations names the address the client really dials** — when a change adds an allow/deny rule that enumerates destinations (network policy, firewall, proxy allowlist, CSP, CORS):
+
+- Check the transport's rewriting: a service address becomes a node address and port before the packet leaves the process, so a rule naming only the service address refuses the call it was written for.
+- Prefer the narrowest selector the platform offers (pods by label) to a whole namespace, and ask what else lives in that namespace — "everything in the system namespace" includes every credential-bearing component.
+- Verify against the running system, because a wrong rule usually fails silently or reports the pre-rewrite address and reads as "the service is down".
+- WARNING; BLOCKER when the rule is what fences a credential-bearing process.
+
+11. **A behaviour gate is defined for every process that reads it** — when a change introduces a setting that switches a component's behaviour (a mode, a ref, a tenant, a read-only flag):
+
+- Enumerate every workload, process and entry point that reads the setting, and verify each one is given it. A setting added to the controller's environment but not to the server's is read as "unset" by the server, which then takes the default branch — the gate exists, the code tests it, and nothing it guards is in force.
+- Check the default is the safe side, because the unset case is the one that ships: an absent value must fall back to the old, restricted behaviour, never to the mode the flag was added to leave.
+- Verify the setting survives the path that renders or overrides the deployment (a template, an overlay, a per-environment rewrite) for the workloads it was added to, not only for the one it was tested against.
+- WARNING; BLOCKER when the flag is what keeps a preview, a sandbox or a tenant from writing shared state.
+
+12. **An edit to a file changes nothing outside the region it targets** — when the change rewrites a file somebody else also owns (a shell init file, a generated config, a lockfile, a file with user content), it removes or renders one marked region:
+
+- Establish the property as **bytes**: everything outside the region comes back identical, and the tests assert it by comparing the whole file, not by searching for expected substrings. A rewrite that reads correct line by line still differs byte for byte.
+- Check the ends the middle tests never reach: a last line with **no trailing newline**, blank lines immediately before or after the region, and repeated trailing blank lines. Streaming tools that print records terminate each one — a `print`-per-line pass silently adds the newline the file never had, and a pass that buffers blank lines to preserve interior spacing drops the ones at EOF.
+- Check the no-op path as well as the edit: a file that carries none of the region's markers must come back byte-identical and unwritten, because that is the case every user without the feature hits.
+- Require a test per edge: no-final-newline, trailing blanks, and a file with no region at all. A single round-trip test against a fixture the code itself wrote proves only self-consistency.
+- WARNING; BLOCKER when the file is the user's own configuration and the edit runs unattended, because nothing else will notice the damage.
+
+13. **An additive reconciler builds the container it inserts into** — when the change adds an entry to an object, array or map that the target file may not carry yet:
+
+- Treat absence as a case to handle, not a no-op. A reconciler that inserts into `agents` and returns early when `agents` is missing leaves the file without the entry it exists to add, and reports success — every file seeded before that key existed never converges.
+- Verify the path for each container depth: the top-level key, the nested map, and the leaf. Each is a separate branch, each needs its own construction.
+- Require a case for a file that predates the container, not only one that already has it.
+- WARNING; BLOCKER when the un-reconciled file is the one the feature depends on.
+
+14. **A path from configuration reaches a destructive operation before the existing validation** — when new code derives a filesystem path from user or project configuration and then reads, writes, moves or removes through it:
+
+- Trace the order. When the validation that rejects absolute paths and `..` components lives in another function, a call placed above it bypasses it — validate in the function that acts, or move the action below the validated boundary.
+- Distinguish the managed tree from the user's own. An operation that is safe in a disposable checkout is not safe in a working copy the caller owns, so gate it on the ownership the code actually has rather than on the path being non-empty.
+- Test both refusals — a path that escapes its base, and a tree outside the managed one — and confirm nothing outside moved.
+- BLOCKER: a traversal, or a rewrite of a user-owned tree, cannot be undone after the fact.
+
+15. **A change that changes which location wins must audit every writer of it** — when the change makes one path, file or value authoritative over another (a new precedence, a fallback reordered, a generated file promoted to the source of truth):
+
+- Find **every writer** of each candidate, not only the reader the change edits: a copy step, a generator, an install/update hook, a deploy script. A writer that still writes the newly-preferred location — with defaults or a template — silently overwrites the authority the change just gave it, and the reader that now prefers it reads the wrong thing.
+- Name the writer per location in the review, and say which one the change leaves writing. A preferred path with a live writer is a finding even when the reader is correct.
+- Require a test that pins the precedence with **both** locations populated, not only the one the happy path creates.
+- WARNING; BLOCKER when the writer overwrites content the project owns.
+
+16. **A guard runs after every extension point that can change what it guards** — when the change adds a check on a value that a configurable or extensible mechanism can also set (a version probe, a path, a flag, an environment value):
+
+- Identify what runs later in the same load — included fragments, local override files, environment files sourced below it, plugins registered after it — and verify the checked value is the one still in force afterwards, or that the guard re-runs on it.
+- Prefer resolving the value once at the top and asserting it after the last extension point, so the thing checked is exactly the thing used.
+- Require a case that sets the override and proves the guard still refuses: a guard tested with no override present does not show the ordering.
+- WARNING; BLOCKER when the override is documented for exactly this kind of change and the guard is the only thing standing between it and an unsupported state.
+
+17. **A global switch is evaluated outside the caller's identity** — when a change reads a flag, toggle or kill switch that gates what is persisted, processed or reported, rather than behaviour that is genuinely per session:
+
+- Verify the evaluation context, not just the call: a read with no explicit user may still resolve a contextual, authenticated or request-scoped one, so the same background command answers differently depending on who triggered it.
+- Require an explicit system or anonymous evaluation path for a global switch, and check that the decorator or per-request override layer is skipped on that path.
+- Check the default and the type: an absent flag falls to the caller's stated default, and a value of the wrong type fails rather than being coerced.
+- BLOCKER when the value changes persisted state, so two executions of the same command disagree.
+
+18. **A configuration key's spelling is verified against the vendor's documentation, not recalled** — when the change sets a setting, environment variable, option or flag:
+
+- Check the exact key name, its units and allowed values against the official documentation for the version in use. A name recalled from an earlier release, or carried over from a sibling product with similar configuration, is not evidence.
+- Treat a guessed key as a silent no-op rather than a near miss: an unrecognized environment variable or setting is accepted by the runtime and ignored, so the intended behaviour never activates and nothing raises. The diff looks right and only the behaviour is wrong.
+- The same check governs a claim made about a key during review. Asserting that a setting name is correct closes the question the author asked, so it is a finding when the documentation was not consulted — verify, or say the check was not made.
+- WARNING; BLOCKER when the ignored key is what makes the feature work.
+
+19. **A user-supplied configuration value is resolved as a set of unset forms, and missing configuration is not a broken artifact** — when the change reads a value the user provides (an endpoint, a path, a credential reference) and substitutes a default:
+
+- Enumerate every form that means "unset" for the reader the code actually uses — absent, `null`, the empty string, a whitespace-only string — and treat them together. A truthiness test (`value or default`) silently converts a supplied `false`, `0` or empty list into the default too, hiding a typo; only the unset forms may fall through, and every other type must fail loudly.
+- Check the **classification** of a missing value: configuration the user still has to supply is not a defect in the manifest. Skip that consumer with a notice naming the exact key and keep the rest running, and keep a malformed declaration an error — a run that aborts because one optional module is unconfigured, or a typo reported as "unconfigured", are the same defect seen from either side.
+- Verify **every consumer** of the resolver receives the same context (precedence chain, section/namespace, working directory). A caller that omits it resolves the default instead, so an overridden value is replaced by the default on the next run — the feature works from one entry point and silently reverts from another.
+- Require the precedence to be stated and tested in both directions: a project value wins, and only **unset** falls through to the wider scope.
+- WARNING; BLOCKER when a wrong classification aborts a run or ships a value that dials the wrong target.
+
+20. **A configuration rewrite is atomic, mode-preserving, and edits only the member it owns** — when the change rewrites a user's configuration file (a migration, a reconciler, an in-place edit):
+
+- Write a candidate beside the original and rename it into place; never open the live file for writing. A truncated write during an interrupted run leaves the user with an empty configuration and no way back. Copy the original's mode, validate the candidate before the swap, and leave no temporary file behind.
+- Locate the structure being edited with the file's own parser or scanner, never `text.index("{"` or a regex against raw text: the first brace may sit inside a comment, and the insertion then produces a document nothing can parse.
+- Line-wise surgery is valid only on pretty-printed input. Refuse a document whose target member shares its line with other content rather than cutting it, and account for the separator comma the removal leaves behind.
+- Replace every value that reads as **unset** (`""`, `null`, `false`, a number, whitespace) and never overwrite a value that differs from the shipped default; the down half retires only the value the up half seeded. Check the post-condition against the parsed result, not the intent.
+- WARNING; BLOCKER when the rewrite can empty, corrupt or silently revert a live configuration.
+
+21. **A property applied to a class of resources is applied to every member, and the skipped members are named** — when a change sets the same field, label, tier or guard on a group of resources that share a purpose:
+
+- **Enumerate the class before trusting the edit.** A file holding several resources is not one resource: the first document a pattern matched is not the set, and the manifest that declares two schedulers or two workloads needs the change on both. The same service may appear as a Deployment, a Job, a scaled job and a CronJob, each with its own template.
+
+- Read the group from the repository, not from the diff: list every file the same service or component owns and check which of them carry the field. A change that lands on the parent and misses a sibling leaves the siblings on the old behaviour, and the omission is invisible because nothing looks wrong in the files it did touch.
+- When a member is deliberately skipped, the change says so and says why — a different image, a vendor component, a decommissioned workload. Silence is a finding, because the next reader cannot tell a decision from an oversight.
+- WARNING; BLOCKER when the skipped member is the one the change exists for, or when the class is the fleet and the skip is discovered by a metric that silently reports nothing.
+
+22. **A value that only takes effect alongside another field is inert without it** — when the change adds or edits a configuration value a consumer reads together with something else (a label beside a selector, a tag beside a filter, a threshold beside the attribute that carries it, an annotation beside the template it decorates):
+
+- Verify the companion exists on the same object, and that the object reaches the consumer at all: a selector that filters on the companion excludes the object before the value is ever read, so the value is dead while every file looks correct.
+- Check the two ends agree. When the value is meant to mirror one already present elsewhere — a per-workload tier matching its service's, a name matching the deployment's, a default matching the parent — compare them, and prefer deriving the second from the first over copying it.
+- Ask what would show the value had no effect, and whether anything would. A dead setting is the quietest defect in a configuration change: nothing errors, the field is present, and the behaviour it was supposed to switch on simply never happens.
+- WARNING; BLOCKER when enabling that behaviour is the change's stated purpose.

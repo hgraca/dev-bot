@@ -11,5 +11,6 @@ other reviewer's).
   caught but does not already cover
 - generalize each into an issue type with the check that would have caught it
 - land the change in the dev-bot repository — `reviewer.md` for behaviour,
-  `review-implementation/SKILL.md` for what the reviewer inspects — in a linked worktree of its own
+  `review-implementation/references/` for the check itself and `SKILL.md` for the procedure — in a
+  linked worktree of its own
 - open a pull request describing each gap, so the next changeset is caught before its pull request

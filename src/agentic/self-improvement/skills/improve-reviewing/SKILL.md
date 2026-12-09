@@ -25,11 +25,15 @@ better.
 
 Each rule has one owner:
 
-| Gap                                                                    | Owner                                                       |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------- |
-| what the reviewer **inspects and flags** — checks, issue types, report | `src/agentic/devteam/skills/review-implementation/SKILL.md` |
-| reviewer **behaviour** — how it works or reports, its skill references | `src/agentic/devteam/agents/reviewer.md`                    |
-| how a review **loop** runs                                             | `review-loop`, `gh-review-loop` or `gh-create-pr`           |
+| Gap                                                                    | Owner                                               |
+| ---------------------------------------------------------------------- | --------------------------------------------------- |
+| what the reviewer **inspects and flags** — steps, checks, report       | `src/agentic/devteam/skills/review-implementation/` |
+| reviewer **behaviour** — how it works or reports, its skill references | `src/agentic/devteam/agents/reviewer.md`            |
+| how a review **loop** runs                                             | `review-loop`, `gh-review-loop` or `gh-create-pr`   |
+
+Inside the first owner the two halves are separate: the procedure — the numbered steps, the check
+index and the report template — lives in `SKILL.md`, and the checks themselves live in
+`references/<surface>.md`, opened by the trigger the diff meets.
 
 Paths are relative to the dev-bot repository root. A gap belonging to any other skill or agent is
 raised as a follow-up, not landed here. No change touches production code or a file with `no-vcs` in
@@ -138,9 +142,16 @@ already reviews differently.
 Read every target file the table names before drafting, then write the smallest change that would
 have caught the finding, in the shape its owner already uses:
 
-- **A new check** — the review skill's `## Recurring issue types`: `### Generic` when it applies to
-  any stack, `### Technology-specific → #### <technology>` when it does not. A numbered heading, the
-  checks, and the property the code must satisfy.
+- **A new check** — the review skill's `references/`: the slice whose trigger matches the finding,
+  as a numbered item stating the property the code must satisfy. A finding no slice covers adds a row
+  to `SKILL.md`'s check index, and a new slice only when it stands on its own.
+- **Never a workflow step for a check.** The numbered steps are the procedure a review runs in order;
+  a check is a property to verify against the diff. Routing a gap to the step list is what left the
+  skill with two overlapping enumerations of the same checks. A gap that genuinely adds a **stage** —
+  the review now runs a step it did not before — may be a step, but only by moving the depth it brings
+  into the slice that covers it, so the body stays inside its budget. A property that is already an
+  ordered step stays one: put its depth in the slice and leave the step where it is, never listing the
+  same property twice.
 - **A strengthened check** — extend the existing section with the verification step that was missing.
 - **A behaviour rule** — a bullet in the reviewer's `Responsibilities` or `MUST`, for how it works or
   reports rather than what it inspects.
@@ -162,6 +173,13 @@ accumulation left behind:
   is defined.
 
 Renumber whatever moved and keep the numbering contiguous: a list with a gap reads as a lost rule.
+
+**Keep the body inside its budget.** `SKILL.md` stays under 500 lines — the ceiling
+`devbot:create-skill` sets. That skill also recommends under 5,000 tokens and this file runs higher,
+because the numbered procedure has to be read whole; the line ceiling is the rule enforced here, not a
+licence to grow. A step list that grows means checks are landing in the wrong owner: move them to a
+slice rather than editing the ceiling.
+
 **Keep every property** — a pass that deletes a check to tidy the file has broken the skill, and that
 is worse than the repetition it removed.
 

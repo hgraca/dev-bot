@@ -117,7 +117,7 @@ setup() {
   # mere presence check over the whole file would not notice.
   local row
   row="$(grep -E '^\|.*inspects and flags.*\|' "$SKILL")"
-  printf '%s\n' "$row" | grep -qF 'src/agentic/devteam/skills/review-implementation/SKILL.md'
+  printf '%s\n' "$row" | grep -qF 'src/agentic/devteam/skills/review-implementation/'
   row="$(grep -E '^\|.*behaviour.*\|' "$SKILL")"
   printf '%s\n' "$row" | grep -qF 'src/agentic/devteam/agents/reviewer.md'
   row="$(grep -E '^\|.*loop.*runs.*\|' "$SKILL")"
@@ -128,7 +128,7 @@ setup() {
   while IFS= read -r row; do
     owner="$(printf '%s' "$row" | awk -F'|' '{print $3}' | sed 's/`//g; s/^ *//; s/ *$//')"
     case "$owner" in
-      'src/agentic/devteam/skills/review-implementation/SKILL.md' \
+      'src/agentic/devteam/skills/review-implementation/' \
         | 'src/agentic/devteam/agents/reviewer.md' \
         | 'review-loop, gh-review-loop or gh-create-pr') ;;
       *) echo "row has no known owner: $owner" >&2; bad=1 ;;

@@ -1,0 +1,188 @@
+---
+name: review-generic-checks
+description: "Review checks: guards, ordering, quantifiers and refusal paths."
+---
+
+# Generic Checks
+
+Always read: these hold for any diff.
+
+Numbered 1..26 within this file. Report a finding with the check's
+own text, not its number, because numbers differ between slices.
+
+1. **A lookup that returns the first match is verified against a document holding several** — when the change adds a helper that locates a section, entry, row or span in a text or markup file, and a guard or check is then built on it:
+
+- Ask how many matches the input can hold, and verify the helper's answer for each. Returning the **first** match reads as correct on a file with one occurrence and silently narrows every rule built on it: the guard validates the first section, leaves the rest unexamined, and reports green. A category that appears three times is two-thirds unguarded.
+- Prove the helper discriminates before trusting the guard — one match, no match, several matches — and check that **every** match is reported, not only the first. A guard that passes all three is doing its job; one that answers the same regardless of input is not reading the input at all.
+- Apply the same question to the parse boundary: a stop condition that never fires reads the remainder of the file, so a ten-line section reports seventy and clears any minimum-count threshold. Verify the extractor's count on a known section before relying on a guard that counts.
+- WARNING; BLOCKER when the guard is the only evidence that the artifact is covered.
+
+2. **A later blanket filter does not defeat an earlier always/never guarantee** — when the change states that one class of item is always (or never) handled, and a later step skips or stages items through a general filter:
+
+- Verify the general filter cannot silently drop the guaranteed item. An "always published" rule followed by a blanket "skip anything ignored" check is two policies in one flow; the exception must be explicit, and a guaranteed item the filter rejects must be reported as an error, not skipped.
+- Ask what a conservative filter — an ignore rule, an allowlist, a `check-ignore` probe — does to the guaranteed class, and test that case. A guarantee that holds only while the filter stays permissive is not a guarantee.
+- WARNING; BLOCKER when the dropped item is the feature's headline behaviour or leaves user data unhandled.
+
+3. **A guard's scope equals the operation's scope** — when a step proves a property before acting on a range, a set or a collection (a rewrite range, a batch, an inventory), and the action then touches every element of it:
+
+- Compare the proof's subject against the action's subject **element by element**. Proving the named target safe while the action replays the whole range leaves every other element unproven — and the named target is the one a reviewer checks.
+- Re-prove against the state the action reads, immediately before the action runs. Elements added between proof and action — commits, entries, files — sit outside the proof, and a proof taken before a fetch describes the ref as it was, not as it is.
+- Require the proof to fail closed. A proof whose own failure reads as "nothing found" — a filter's non-zero status taken as no-match, an enumeration that errored — reports a clean result it never computed.
+- WARNING; BLOCKER when the action rewrites history, deletes, or is otherwise not recoverable from its own result.
+
+4. **An irreversible effect follows every refusal that can precede it** — when the change performs an effect it cannot undo (a push, a publish, a deploy, a delete, a send) and also refuses the call for one or more reasons:
+
+- Verify the refusal paths return **before** the effect, not after it. A helper that pushes first and then finds the branch belongs to another purpose has already changed the remote it then refuses to touch, and every later refusal shares that ordering.
+- Enumerate the refusals and the effect as one sequence, in the order the code runs them. "The check exists" is not the property; "no refusal can observe an effect it did not prevent" is.
+- Require the guard to pin the ordering, not just the outcome: assert the effect is absent on at least one refusal path, because a test that only reads the error message passes either way.
+- WARNING; BLOCKER when the effect publishes, deletes or rewrites something the caller cannot recover.
+
+5. **A guard reads the value that takes effect, and every component of the identity** — when the change compares two things as equivalent before acting on one of them (a repository and a remote, an environment and a target, a directory and its link):
+
+- Read the value the operation will actually use. A push writes to a remote's **push** URL, not its fetch URL, and a symlinked path acts on its target: a guard that inspects the convenient one of the pair approves the wrong destination.
+- Compare every component that distinguishes the two. Owner and name are not an identity when the host may differ, and a path is not a target until it is resolved — an equality that drops a component admits a lookalike.
+- Refuse configurations the comparison cannot represent as one value (several push destinations, several roots) instead of silently validating one of them.
+- Ask the tool to resolve the target, and refuse when it will not. A spelled value is not the one the tool uses: a push applies `pushInsteadOf`/`insteadOf` to a URL argument and `pushurl` to a named remote, those rules differ by argument kind and do not chain, and the query that reports a resolved URL answers only part of them — so establish the destination by resolution, and refuse a target whose effective value cannot be read back rather than validating the spelling.
+- WARNING; BLOCKER when the approved destination receives an irreversible write.
+
+6. **A hazard documented once is applied everywhere it occurs** — when a change documents a non-obvious trap and how it is avoided in one place (a helper's comment, a wrapper, a lint exemption):
+
+- Search the change for the same pattern and verify each occurrence carries the avoidance. A second copy of the hazard is a finding even when the file explains the trap a few lines above — the comment is evidence that the property is known, never that it holds.
+- The same applies to a convention the change introduces ("quote paths before they enter a `bash -c` string", "never `writer | grep -q` under `pipefail`"): the review checks the whole file, not the site where the convention is described.
+- WARNING; BLOCKER when the sibling occurrence silently yields a wrong answer — a probe that reports everything missing, a guard that approves the wrong target.
+
+7. **A quantifier in the contract is honoured by every case it names** — when the change documents "every", "each", "all" or "always" about what it reports, returns, validates or preserves:
+
+- Enumerate the cases the quantifier covers and verify the code enumerates them. A field documented as "every ignored check" but populated only from the failing subset is a finding even though each line is correct — the contract is the union, not the interesting half.
+- Do not resolve the mismatch by narrowing the wording and leaving the code: the contract may be what a caller depends on, and the review names which side is wrong rather than picking the cheaper repair.
+- Require a test per case class (passing, failing, absent), not one representative: a quantifier proven on the failing case is the one that was certainly implemented.
+- WARNING; BLOCKER when a caller's decision depends on an omitted case.
+
+8. **A tolerance is scoped to the case that needs it** — when the change adds an exception, comparison tolerance or ignore rule to a shared helper (a field dropped before comparing, a value normalised away, a key exempted from a check):
+
+- Name the writer that creates the tolerated value and the condition under which it appears, then verify the tolerance fires only there. A tolerance keyed on "the value looks familiar" rather than "this writer produced it" accepts that value from every caller and every shape the helper serves.
+- Enumerate the helper's callers and the shapes it accepts, and ask of each whether the tolerated value can legitimately appear there. A tolerance wider than its producer compares a divergent record equal, so the helper reports it current — silently, and for good.
+- Prefer the narrowest predicate that still covers the producer: the format, record type or option that writes the value. Widen it only with a stated reason, in the code and in the test.
+- WARNING; BLOCKER when the widened tolerance masks the divergence the helper exists to detect.
+
+9. **One input parsed twice is parsed identically** — when a change makes two components derive their values from the same input (a display name split into profile fields, a header re-parsed downstream, a value re-split by a shell step), or adds a parser beside one the repository already has for the same commit subjects, log lines, config or manifest syntax:
+
+- Compare the two parsers by rule, not by happy-path output: the whitespace class each splits on, empty and repeated separators, casing, and what each does past the first line. A `\s+` split and a `${value%% *}` disagree on a tab; a `read` consumes a single line and silently drops the rest.
+- Where one of the two already existed, it is the authority: read its pattern, its case rules and every optional token it allows, and require the new matcher to accept each form it accepts. The usual miss is an optional token in the middle — a ticket key, a prefix, an annotation — which moves where the delimiter sits; anchored on the old position, the new matcher files that form under its default, and the special case is lost silently because the fallback value is valid.
+- Pin the two together with a test on the input shapes the outermost one can carry — a newline, a repeated separator, a leading space — not the value the generator emits. When one parser already existed, take one case per form it accepts rather than the shapes the new pattern was written against.
+- WARNING; BLOCKER when the divergence changes a persisted or user-visible value.
+
+10. **A rule extracted into one place leaves no inline copy behind** — when the change introduces a shared helper to replace logic that was inlined, the new helper is evidence of intent, not of completion:
+
+- Enumerate by the **expression the helper replaced**, not by the files the diff touched: search the tree for the predicate, comparison or arithmetic the helper now owns. The copy left behind is exactly the one the author did not have open, so a diff-shaped reading never finds it.
+- Check the copies that survive agree with the helper. Two sites holding the same rule with different bounds, a different default, or a different treatment of a malformed input are a defect the extraction was meant to end — and the new helper's own tests will not see them.
+- Pin it where it can regress: when the rule has a single owner, a test asserting the other sites ask it is what stops the next inline copy appearing.
+- WARNING; BLOCKER when the surviving copy disagrees with the helper, or when the helper is what a security or correctness decision depends on.
+
+11. **A gate on "where this goes" validates the resolved destination, not the name it was handed** — when code refuses an operation based on its target (a remote, a branch, a host, an endpoint, a bucket):
+
+- Enumerate the layers that can rewrite the target between the name and the operation: an override of the same setting under another key, a rewrite rule on the value, a mirror or fan-out to several destinations, an alias, an environment-scoped default. Validate what the operation actually reaches; a check that passes on the name proves nothing when the name resolves elsewhere.
+- Treat an unresolvable target as a refusal, never as a default: no answer, more than one destination, or a destination outside the expected class is "undetermined", and an undetermined target is not a safe one. Falling back to a cached or local copy of the fact turns the gate into a formality.
+- Ask whether the fact being read is a **snapshot** of something the source can be asked directly — a locally cached default branch, HEAD, tag, or version. A cache is written once and not refreshed by ordinary traffic, so a rename upstream leaves it answering the old value forever; require the live read, and require the code to fail closed when the live read is unavailable.
+- WARNING; BLOCKER when the operation is destructive or irreversible and the gate can be satisfied by a target it never touches.
+
+12. **Widening which inputs a step runs over is a behaviour change, not a selection change** — when the change makes a step run for a different, larger or broader set (one project instead of many, every target instead of the selected one, all tenants, an unset filter):
+
+- Ask what the step **writes**, not only whether it runs. Read the script or handler it invokes for its side effects on the received argument: priming an index, recording a verification, writing a state file. A loop that now visits more callers multiplies every write it performs, including into the ones that had opted out.
+- Separate the shared from the scoped resource before widening: a machine-level artifact (a container, a volume, a daemon) can be selected by the broadest set, while anything that lands in a caller's own tree has to keep the caller's own set. One change that moves both is the finding.
+- Check that every input still gets what it needs from someone: if the narrowed set skips preparation a widened set used to guarantee, name the other path that now provides it — a later run, a probe, a reconciliation loop — or the gap is real.
+- Require a test for each direction: an entity only the widened set includes, and one the scoping still excludes on purpose.
+- WARNING; BLOCKER when the step writes into a caller that excluded itself, or when the widened selection starts a service nothing prepares.
+
+13. **A narrowed contract is checked against every caller it already had** — when the change restricts what may pass (an allowlist, a permission, a route table, a matcher, a policy):
+
+- Enumerate every caller the system already serves before calling it done: other routes, background jobs, scripts, and **the test suites**, which are callers too. An end-to-end probe that exercises the narrowed path is exactly the caller a hand-written table forgets.
+- Distinguish the operations the table admits from the operations the flow performs. A batch endpoint and a per-item endpoint are different contracts, and admitting one does not admit the other; the same holds for read versus write on a single resource.
+- Keep the narrowing where it belongs: refuse what the flow demonstrably does not use, but never widen the whole table to whatever makes the failing case pass. The property is "every existing caller still passes, and nothing else does".
+
+14. **A guard that can fail open is not a guard** — when the change adds a check, a gate or a predicate loaded from a file, a module or a shared library:
+
+- Verify success is tested, not mere presence. `[[ -f "$lib" ]] && source "$lib"` leaves the predicate undefined when the library is unparseable, and the caller then reads "no findings" where it should read "cannot run" — the same for an import that returns empty, a config that parses to nothing, or a helper that throws and is swallowed.
+- Require the failure to be fatal and distinguishable: a non-zero exit naming the missing piece, never an empty result. Check the caller's error mapping too — a code path that treats "could not load" as "nothing matched" is the fail-open.
+- Require a case per failure shape: absent, unparseable, and present-but-wrong. A guard whose failing cases are untested is a claim.
+- WARNING; BLOCKER when the guard protects a gate whose wrong answer is reported as success.
+
+15. **A value copied out of an untyped container is validated, not cast** — when the change moves values from a loosely typed container (a decoded payload, a mapper's array return, an `array<string, mixed>`) into typed properties or parameters:
+
+- Treat a cast as a guess rather than a conversion. It compiles on `mixed` and silently coerces whatever the producer actually put there: a collection object becomes an array of its internal state, `null` becomes `""` or `0`, an object with a string representation becomes the leading digits of that string.
+- Establish each value's real runtime type at the producer instead — declare the container's shape (an array-shape annotation, a typed DTO) and let the types flow. Where a field genuinely cannot be narrowed, accept the types the producer really emits and validate at the boundary, failing loudly on anything else rather than picking one and casting the rest away.
+- Require a test that compares the **serialised output** with the producer's own output, not the intermediate values: object-versus-array and null-versus-empty differences are invisible to an equality check on the values but change the payload every consumer parses.
+- WARNING; BLOCKER when the value crosses a service or storage boundary, where the coercion is silent and permanent.
+
+16. **One rule with several implementations is compared against them all** — when the change implements, copies or restates a normalisation, predicate, matcher or threshold that another path also implements (a text flattener, a claim detector, a parser, a limit):
+
+- Find every implementation and run one input through all of them. Each looks correct alone; the defect is the pair disagreeing on an input both accept — one path treats it as a match and the other does not, and the components that disagree are usually on either side of a language or process boundary.
+- Prefer collapsing to one implementation. Where the boundary prevents it (a script beside a module, a host adapter beside a library), require a test that asserts the two agree on an input exercising the rule's edge, and treat an edit to either copy as an edit to both.
+- Name the input shape that splits them before accepting the pair as correct. A disagreement reachable only from a contrived value is a comment; one reachable from ordinary data is the finding.
+- WARNING; BLOCKER when the two paths make opposite decisions about the same user-visible outcome.
+
+17. **A pattern over names is tested against the sibling it must not match and every spelling it must** — when a change builds a regular expression or prefix match over identifiers (tool names, keys, verbs, file stems):
+
+- Test the near miss as well as the hit. A word boundary matches before a hyphen or an underscore, so a short name matches a longer sibling and the rule silently widens.
+- Enumerate every form the system documents for the same name — a palette prefix, a transport spelling, an alias — and accept each explicitly, rather than only the form the author was using.
+- Require a case for the sibling that must not match and for each documented spelling that must.
+- WARNING; BLOCKER when the widened match lets a check pass on something it never verified.
+
+18. **A branch added ahead of an existing dispatch chain is scoped to the inputs it means** — when the change inserts an early return or branch into a choke point that runs before other handlers, resolvers, middleware or exit paths (an exception renderer, a request router, a message dispatcher):
+
+- Enumerate what else reaches that choke point, and name the inputs the new behaviour is meant to cover. A match on the exception or payload type alone widens it to every caller of every sibling handler, whose own contract then disappears silently.
+- Scope the branch to the narrowest discriminator available — the route, the command, the message type — and leave the sibling handlers reachable for everything else.
+- Require a case that drives the same input through a sibling path and asserts the new behaviour does not apply there.
+- WARNING; BLOCKER when a sibling's documented response or exit code would change for callers outside the change's intent.
+
+19. **Independent verdicts do not share an exception boundary** — when one input produces several independent results (one row per rule, one check per facet):
+
+- A shared try/catch couples them: a fault only one result needs — an ambiguous source, an unreadable section — also discards the results that could still be produced.
+- Check each result has its own boundary, and that a fault removes only its own result rather than the whole group.
+- Check the inverse too: a fault that genuinely invalidates the whole input must skip the group, not half of it.
+- WARNING; BLOCKER when a silent discard leaves the report looking complete while a verdict is missing.
+
+20. **A verification the change adds can fail in the case it claims to catch** — when the change adds a check that must prove a property (a squash dropped nothing, a copy is byte-identical, a deploy matched the tree):
+
+- Read the snippet's control flow before its prose: `a && b` stops at the first false, so a two-case check written that way never reaches its fallback, and an `if` with no reachable `else` is the same defect. Branch on the condition explicitly.
+- Compare the identity against its blind spots, and state them where the check lives: a tree hash is exact only while the base is unmoved, a patch-id ignores whitespace and line numbers, a hash of a diff moves with the file it is diffed against. A sentence promising more than the comparison can prove is the finding.
+- Require a case that makes the check fail for the reason it exists — a dropped hunk, one changed byte, a missing row — and a case for each precondition the text asserts.
+- WARNING; BLOCKER when an irreversible step (a force-push, a publish, a reset) is authorised by that check's verdict.
+
+21. **A safety precondition is satisfied by evidence, never by the absence of an answer** — when a change gates a destructive or irreversible step on a query whose result decides whether to proceed (is it in use, is it mounted, does anything still reference it):
+
+- Separate "could not ask" from "nothing there". A query whose stderr is discarded and whose exit status is ignored returns an empty answer on failure, and the caller reads that empty answer as permission — the failure and the all-clear are then the same value.
+- Model three states explicitly — present, absent, unanswerable — and let only "absent" authorize the step; "unanswerable" keeps the resource and reports it.
+- Require a case per state, including the failed query, and assert the destructive step did not run.
+- WARNING; BLOCKER when the step deletes or overwrites state that cannot be recreated.
+
+22. **An actionable verdict is a proof obligation — every input it depends on must be proven read** — when the change adds or alters something that tells a caller to **act** on state it did not write (publish this, delete this, retry this, request this):
+
+- Enumerate every input the verdict depends on — a ref, an index, a filesystem path, a remote listing, a cached pointer — and require three answers from each, not two: **present**, **absent**, **unreadable**. Only a complete set of proven answers may produce the actionable result; anything unreadable is "unknown", which the caller must treat as do-not-act and report.
+- **A cached pointer is not authority.** A symbolic ref, a previously fetched ref or a stored default survives the change it describes. Refresh from the authority and verify the target it names resolves, or the verdict is computed against a branch that no longer exists.
+- **A failed read is not an absence, and an absence is not a removal.** Require the probe that separates the three — a tree listing rather than a `--verify` exit code, a stat that does not follow a symlink, a parser that reports malformed rows instead of coercing them — and a negative-path fixture per case class: missing binary, missing object, truncated page, stale ref, unresolved conflict, link in place of a file.
+- **A bounds cap is a completion claim.** A page or sample limit that comes back full means the read is incomplete, so it yields unknown rather than the actionable answer.
+- WARNING; BLOCKER when the actionable result can republish, resurrect or delete state another store already holds.
+
+23. **A guard that throws is proven against every caller, not the one the author edited** — when the change adds a runtime precondition that raises (an invariant check, a `LogicException` on a state, level or flag the callee requires):
+
+- Enumerate **every** production path that reaches the guarded call — handled synchronously and from a queue/consumer, CLI, listener, scheduler, another handler — and show the invariant holds on each. Cite the mechanism that supplies it (the framework/package configuration, the boot sequence, an enclosing middleware) or a trace of the real path; the edited call site alone is not the set.
+- A test that passes because the **harness** supplies the precondition — a wrapper transaction, a pre-bound request context, an initialized singleton — evidences nothing about production. Say which mechanism the test relies on, and require the evidence to name the mechanism production uses instead.
+- Require that evidence in the change's own description. A reviewer without it will raise the guard as a total failure; one who accepts it on belief ships exactly that.
+- WARNING; BLOCKER when every execution of the affected job, request or command passes through the guard, because the failure mode is total rather than partial.
+
+24. **A rule applied by two readers is fed by one normaliser, and every field it filters on is set** — when the change makes a decision that more than one caller reaches (a validator and a runtime guard, a CLI and a hook, a check and a repair). The declared-interface check (`io-checks.md`) is this property for a declaration and the parser that reads it; this is the same property for a decision rule with two callers:
+
+- Verify both callers consume the **same normalised output**, not each its own source: one reading the message and the other reading a host's running-work list will disagree about the same item, and whichever is narrower then rejects a legitimate case or stays silent on an illegitimate one. A shared predicate is only shared when its inputs are.
+- Verify the normaliser handles **every shape that reaches it — including its own output**. A pipeline may feed an already-normalised value back in, so a field read only from the nested host shape (`state.status`, `input.background`) defaults on the flattened one: the error case reads as success and the async case as blocking, while the predicate looks correct.
+- Verify each field the decision filters on is **populated by every producer**. A status or error flag that one adapter never sets makes the filter vacuous — `(.status // "ok") != "error"` passes everything — and the guard is decorative. Read the producer of each field, not only its consumer.
+- WARNING; BLOCKER when the miss lets a claim, check or recovery pass that the other reader rejects: the two readers disagreeing on one item is the defect itself.
+
+25. **A name-keyed dispatch enumerates every producer's spelling** — when the change branches on a name it did not author — a tool name, a command, a capability, an event, a field — and more than one component emits that name (per-platform adapters, harness versions, an alias retained for compatibility):
+
+- Verify the predicate against what each producer actually emits: casing differs, a platform carries its own name for the same operation, and a legacy alias reaches the branch unmodified unless a single site normalises them. A branch matching one spelling silently falls through for the others.
+- Normalise at the site that assembles the value, not at each comparison; two normalisation sites are two chances to disagree.
+- Check the negation too. A name that must **not** match — a blocking call beside an asynchronous one, a dry run beside a real one — is a second spelling to pin, and the shared prefix is what makes a loose match pass.
+- WARNING; BLOCKER when a real call takes the wrong branch: the async path is judged blocking, or a live operation is refused as unstarted.
+
+26. **Atomic commit structure** — one logical change per commit; migration-only commits; related cleanup grouped with its change; unrelated changes not bundled.

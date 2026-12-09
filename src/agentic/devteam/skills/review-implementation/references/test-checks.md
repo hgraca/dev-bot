@@ -1,0 +1,91 @@
+---
+name: review-test-checks
+description: "Review checks: assertions, fixtures, doubles, coverage and resource lifetime."
+---
+
+# Test Checks
+
+Read when the diff touches tests, fixtures or snapshots.
+
+Numbered 1..15 within this file. Report a finding with the check's
+own text, not its number, because numbers differ between slices.
+
+1. **A test fixture reproduces the production artifact's real shape** — when a test builds the input a production path consumes (a record file, a config, a generated fixture, a captured payload): compare the fixture against the producer for the properties the code depends on — permissions, encoding, format, and the type each value carries — substituting stable test values for environment-specific ones such as temp paths, timestamps and versions. A fixture **more permissive than reality** — an execute bit set on a file the producer writes with ordinary permissions, a hand-built mapping where the runtime passes a model object — hides exactly the defect the test exists to catch, and keeps the suite green while the real path is broken. Ask what the test would do if the fixture carried production's shape and access semantics: when the answer is "fail", the fixture is the defect. Reserve literal-content equality for deterministic records. Check the fixture's **controls** as well as its content: a knob that cannot express a state the test names — an empty value a `${VAR:-default}` expansion silently turns into the default, a flag with two positions for a three-state input — makes the test a second copy of its neighbour, asserting a different case than the one its name claims while passing either way. Check the double's **declared type** as well as its values: a widened input type — `Partial<HostPayload>`, `any`, or a cast — erases requiredness the producer enforces, so the double can emit a shape reality never produces while every assertion still passes; tie the double and its emitter to the producer's own type. WARNING; BLOCKER when the test is the only evidence for a behaviour change.
+
+2. **A test releases every long-lived resource it starts** — when the change adds or modifies a test that starts a timer, a subscription, a watcher, a server or a background task:
+
+- Require the test to call the disposer before it returns, inside a `finally`. A test that starts a resource and asserts on it without releasing it leaves that resource running into every later test in the same process, and a leaked interval or subscription can keep the run alive after the last assertion.
+- Check that the production code **offers** a release path, and that the test uses the same one the runtime does. A test that cannot dispose is evidence the API has no cleanup, which is the real finding.
+- A fixture that hands back a disposer and a test that ignores it is the commonest shape of this defect, and it survives review because the test passes and the suite stays green.
+- WARNING; BLOCKER when the leaked work reaches shared state — spawning processes, writing files, mutating the fixture other tests read.
+
+3. **Several entries that share one resource are each exercised on a first run** — when a declaration lists more than one entry over the same underlying resource (one clone, one cache, one connection, one output directory):
+
+- Run the first-run path, not just the update path. The first entry provisions the shared resource; a later entry that finds it present can skip its own provisioning entirely, leaving its slice materialised nowhere while every update path stays green.
+- Compare how every consumer groups those entries. When one caller collects all of them by the shared key and another passes only its own, that asymmetry is the defect — name both call sites.
+- Assert the post-condition of each entry independently after a fresh run: every declared path exists, and the test that proves it does not start from an already-provisioned fixture.
+- WARNING.
+
+4. **A new test file merges with existing coverage instead of replacing it** — when the change adds tests where a test file may already exist: read the file before writing it, because replacing it deletes every regression it carried and the deletion is invisible in review — the new file reads as an addition and the remaining cases stay green. Keep the existing cases and add the new ones; removing a test is a deliberate, separately justified act. WARNING; BLOCKER when the deleted coverage was the only guard on a behaviour the change does not otherwise test.
+
+5. **Cleanup restores the state it found, from a snapshot, and proves it** — when a change makes something outlive the scope that was supposed to contain it (a test that commits the transaction around it, a fixture that writes outside the sandbox, a job that must undo its own side effects):
+
+- Derive the restore from the state captured before the change ran, not from the rows, files or keys the author remembered creating. A factory, ORM or install step creates more than the code names, and every name omitted from the hand-written list survives.
+- Delete by identity — the set difference against the snapshot — rather than by count or by "delete everything that was there", so pre-existing records in a non-empty store are left alone.
+- Assert the restore against that same snapshot, covering the whole scope rather than the entries the cleanup knows about: a store that still differs names itself, and a source that starts writing somewhere new fails loudly instead of leaking.
+- Never skip what the mechanism cannot handle. A case it cannot restore is reported by the assertion, not passed over — silence is the same defect as the leak.
+- WARNING; BLOCKER when the leftover state is visible to later runs, later requests or another tenant.
+
+6. **A change that edits parallel implementations must prove each one is exercised** — when the same logic is duplicated across several implementations (one per language, per workflow variant, per adapter) and the change edits more than one:
+
+- Name every implementation the change touches, and check the tests actually drive each. A harness written for one shape leaves the others unverified, and their diffs look identical to the covered one.
+- Treat a harness that cannot drive an implementation as an untested change, not a covered one: extend the harness, or add a check that pins the shared contract for the ones it cannot run.
+- Require evidence per implementation, not per change.
+- WARNING; BLOCKER when the untested implementation is the one the change was made for.
+
+7. **A value shared by several producers is pinned for every producer, not a sample** — when a change alters a constant, a config default or a bucket set that several instruments, handlers or emitters read:
+
+- Enumerate every consumer of the value and require the pin to assert each one. A test that checks a single consumer passes while its siblings keep the old behaviour, and the shared constant makes that divergence invisible in the diff — the changed line looks like it covers all of them.
+- Read the pin as coverage of an example unless it names the whole set: a single-entry assertion under a plural test name is the shape that hides the gap.
+- Require the enumeration to come from something that fails when a consumer is added — one assertion per consumer, or a whole-array comparison across all of them — rather than a list the author maintained by hand.
+- WARNING; BLOCKER when the unpinned consumer is the one the change exists to fix.
+
+8. **A payload shape change breaks the tests you did not touch.** When the changeset adds, removes or renames a field on a value the code emits or accepts — a response payload, a DTO, a serialized array, an event — search the whole suite for assertions on the **old** shape (exact-array comparisons, literal JSON, snapshot files) and require each updated in the same changeset. A new key is not additive to a test that compares the whole array: it turns an untouched, green test red, and a scoped run of only the changed files will not show it. WARNING; BLOCKER when that stale assertion is the only coverage of the shape the change shipped.
+
+9. **A test class does not re-declare what its base class provides** — when a test class imports traits or mixins the base test class already supplies:
+
+- Flag the redundant import: a trait applied twice can change behaviour subtly, and the duplicate reads as intent.
+- WARNING.
+
+10. **A prose pin asserts the property in one matcher** — when a test pins documented behaviour with a `grep` over a skill or doc file:
+
+- Require the property in **one** matcher. Two independent greps each pass while the sentence between them is gone, so the promise in the test name — order, gating, adjacency — silently stops being asserted.
+- WARNING.
+
+11. **A set documented twice is asserted as one list against both** — when a set of items is documented in two artefacts that must agree, a skill and a tool's output, or a table and the file generated from it:
+
+- Require **one** list asserted against both. A test asserting a representative sample passes while the two artefacts diverge on the rest, and the divergence is what a reader acts on: name the check for the agreement, not for an example of it.
+- WARNING.
+
+12. **A test that pins prose must assert its clauses, not its vocabulary.** Enumerate what the pinned passage _requires_ — a threshold, a path, a single retry, one verdict per case, every named variant — and require one assertion per clause. A test naming every tool the passage mentions, while asserting the condition attached to none of them, stays green as those conditions are deleted, and it reads as coverage. Scope the assertions to the passage itself — extract it, assert the extraction is non-empty, and assert where it stops — so a rule moved elsewhere in the file cannot satisfy them; a whole-file matcher accepts the deletion of the block it was named for. WARNING; BLOCKER when the test is the only guard on the behaviour.
+
+13. **Prove the new check can fail** — break the input it guards deliberately (delete the block, reword one bullet, remove the anchor) and confirm the test reports it. A test whose failing case has never been exercised is a claim, not a check. Three shapes pass while asserting nothing, and all three look correct when read: a scan whose path or glob resolves wrong, so its loop runs zero times; a matcher loose enough to accept a different input (a heading found anywhere above, rather than the one adjacent to what it labels); and a comparison that relates only the copies to each other, which a synchronized rewrite in all of them satisfies. Require a mutation check for each new guard, and a scan that asserts what it scanned — an **exact** count, never a floor, because a floor also passes when the reader starts and then dies part-way. WARNING; BLOCKER when the test is the only evidence for a behaviour change.
+
+14. A Test Double Satisfies the Contract It Replaces
+
+When a change adds or edits a stub, fake or mock — of a binary, an HTTP client, an engine — the double is now the specification the test runs against, and a double that misreads its input makes the test pass over a path production never takes:
+
+- List the arguments the production code passes to the stubbed call, then read how the stub reads them. A loop that shifts through `"$@"` and then reads `"$2"` sees an empty value; a `-o`/`--output` flag read by position breaks the moment the argument order changes. Require the stub to capture each value it needs in the branch that matches it, and to write the path it was actually given.
+- When the production code validates the artefact after the call — parses it, checks its shape, resolves a path it records — the stub must emit something that passes that validation. A stub that writes nothing, or writes a payload the validator rejects, silently tests a failure path while the test's name claims success.
+- When the production code publishes, renames or moves the artefact, the stub must produce it at the path the code will move, or the row under test never completes and the assertion is about the double, not the behaviour.
+- Check the assertion's target: a test that only counts invocations is satisfied by a stub that models nothing. Where the test's name claims an artefact, a state or a root, require the assertion to read the artefact back.
+- WARNING; BLOCKER when that double is the only coverage of the contract.
+
+15. An Assertion Only the Subject Can Satisfy
+
+When a test asserts a side effect — a log line, a marker file, a counter, a row — verify nothing else in the test can produce the same evidence:
+
+- Name every path in the test that reaches the assertion: the harness (a `timeout`, a retry wrapper, a fixture's teardown, a sibling process, a scheduler), the system under test, and the fixture. An assertion the harness can satisfy passes while the subject does nothing — the harness's own trigger produces the log, the marker or the exit, and the test reports success for behaviour it never exercised.
+- Where the harness can manufacture the evidence, require a bound it cannot fake: an elapsed-time window shorter than its own trigger, an ordering assertion, an absence assertion on the trigger path, or a marker only the subject writes and the harness never touches.
+- Verify the assertion fails when the subject's behaviour is removed — the cheapest proof. A test whose assertion survives stubbing out the behaviour is asserting the harness, not the change.
+- WARNING; BLOCKER when that assertion is the only evidence for the behaviour the change ships.
