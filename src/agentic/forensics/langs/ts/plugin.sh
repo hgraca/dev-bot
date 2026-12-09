@@ -55,6 +55,16 @@ _version_major() {
   echo "${version%%.*}"
 }
 
+# A project-pinned engine must be fixed in the project; the scratch one is
+# replaceable by provision. Both rejections give the same advice.
+_unsupported_hint() {
+  if [[ "$1" == "project" ]]; then
+    echo "pin the project's typescript to ^5, or remove it so the scratch engine is used"
+  else
+    echo "run: plugin.sh provision"
+  fi
+}
+
 _resolve_image() {
   local explicit="${1:-}"
   if [[ -n "${explicit}" ]]; then echo "${explicit}"; return 0; fi
@@ -110,6 +120,22 @@ PY
   fi
   via="${resolved%%$'\t'*}"
   root="${resolved#*$'\t'}"
+
+  # The units path refuses a >= 6 engine. Reporting that engine as `ok` here
+  # sends a caller into a mine that extracts nothing and exits 0.
+  local major
+  major="$(_version_major "${root}")"
+  if [[ "${major}" =~ ^[0-9]+$ ]] && ((major >= 6)); then
+    python3 - "${project}" "${major}" "$(_unsupported_hint "${via}")" "${via}" "${root}" <<'PY'
+import json, sys
+project, major, hint, via, root = sys.argv[1:6]
+print(json.dumps({"ok": False, "lang": "ts", "project": project,
+                  "error": "typescript %s.x is not supported (the compiler API was removed)" % major,
+                  "hint": hint, "engine": {"via": via, "path": root}}))
+PY
+    exit 1
+  fi
+
   python3 - "${project}" "$(_resolve_image "${image}")" "${via}" "${root}" "$(_version_from_package "${root}")" <<'PY'
 import json, sys
 project, image, via, root, version = sys.argv[1:6]
@@ -214,7 +240,7 @@ except Exception:
   local major
   major="$(_version_major "${root}")"
   if [[ "${major}" =~ ^[0-9]+$ ]] && ((major >= 6)); then
-    echo "ERROR: typescript ${major}.x is not supported (the compiler API was removed) — run: plugin.sh provision" >&2
+    echo "ERROR: typescript ${major}.x is not supported (the compiler API was removed) — $(_unsupported_hint "${via}")" >&2
     exit 1
   fi
 
