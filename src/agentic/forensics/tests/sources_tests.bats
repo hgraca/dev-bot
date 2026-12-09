@@ -185,3 +185,58 @@ assert doc["ok"] is False, doc
   assert_output --partial "MISSING"
   rm -rf "$missing"
 }
+
+# ── Transient failures (retry) ────────────────────────────────────────────────
+
+# A stub `gh` that fails its first N `api` calls, so the retry is exercised
+# offline. The counter file records how many attempts were made.
+_write_failing_gh() {
+  local bin="$1" outcome="$2" failures="$3"
+  mkdir -p "${bin}"
+  cat >"${bin}/gh" <<EOF
+#!/usr/bin/env bash
+case "\${1:-}" in
+  --version) echo "gh version 2.86.0"; exit 0 ;;
+  auth) exit 0 ;;
+esac
+n=\$(cat "${bin}/count" 2>/dev/null || echo 0)
+n=\$((n+1)); echo "\$n" > "${bin}/count"
+if [ "\$n" -le ${failures} ]; then
+  echo "gh: ${outcome}" >&2
+  exit 1
+fi
+cat <<'JSON'
+{"data":{"repository":{"nameWithOwner":"GET-E/core"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}
+JSON
+EOF
+  chmod +x "${bin}/gh"
+  rm -f "${bin}/count"
+}
+
+@test "prs: retries a transient 5xx instead of losing the repo's PR history" {
+  local repo bin
+  repo="$(mktemp -d)"
+  bin="$(mktemp -d)"
+  _init_repo_with_remote "${repo}"
+  _write_failing_gh "${bin}" "HTTP 502" 2
+
+  run env FORENSICS_GH="${bin}/gh" bash "${TOOL}" prs "${repo}" \
+    --since 2026-09-09 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/pr.sqlite" --format json
+  assert_success
+  [ "$(cat "${bin}/count")" -eq 3 ]
+  rm -rf "${repo}" "${bin}"
+}
+
+@test "prs: does not retry an error waiting cannot fix" {
+  local repo bin
+  repo="$(mktemp -d)"
+  bin="$(mktemp -d)"
+  _init_repo_with_remote "${repo}"
+  _write_failing_gh "${bin}" "Not Found (HTTP 404)" 1
+
+  run env FORENSICS_GH="${bin}/gh" bash "${TOOL}" prs "${repo}" \
+    --since 2026-09-09 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/pr2.sqlite" --format json
+  assert_failure
+  [ "$(cat "${bin}/count")" -eq 1 ]
+  rm -rf "${repo}" "${bin}"
+}

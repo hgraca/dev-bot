@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 SOURCE = "github"
 CAPABILITIES = ["pull-requests"]
@@ -52,6 +53,23 @@ def _gh() -> str:
 
 def _run(args: list) -> subprocess.CompletedProcess:
     return subprocess.run(args, capture_output=True, text=True)
+
+
+# A paginated GraphQL search is answered with a 5xx often enough that a single
+# attempt loses a whole repository's PR history. Auth and not-found errors are
+# not retried: they do not get better by waiting.
+_TRANSIENT = re.compile(r"HTTP (?:429|500|502|503|504)\b")
+
+
+def _run_retry(args: list, attempts: int = 4) -> subprocess.CompletedProcess:
+    for attempt in range(attempts):
+        proc = _run(args)
+        if proc.returncode == 0:
+            return proc
+        if not _TRANSIENT.search(proc.stderr or "") or attempt + 1 == attempts:
+            return proc
+        time.sleep(2 * (attempt + 1))
+    return proc
 
 
 def repo_slug(project: str) -> str:
@@ -125,7 +143,7 @@ def search_merged(slug: str, since: str, until: str) -> list:
         if cursor:
             args += ["-f", "cursor=" + cursor]
         try:
-            proc = _run(args)
+            proc = _run_retry(args)
         except OSError as exc:
             raise RuntimeError("cannot run %s: %s" % (_gh(), exc))
         if proc.returncode != 0:
