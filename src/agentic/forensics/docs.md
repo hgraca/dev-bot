@@ -1,7 +1,7 @@
 ---
 title: "Forensics"
 description: "Behavioral code analysis over version-control history — hotspots, temporal coupling, ownership, trends and commit-history intelligence, after Tornhill's Code as a Crime Scene."
-commands: ["forensics-report"]
+commands: ["forensics-report", "forensics-team-report"]
 skills: ["forensics"]
 tools: ["forensics"]
 ---
