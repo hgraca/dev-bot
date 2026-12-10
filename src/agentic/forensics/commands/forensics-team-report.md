@@ -21,6 +21,14 @@ Match repos to tracked projects by directory name, then present **one table** �
 tracked or not — and ask which to include. Offer every non-archived, non-fork repo as the default,
 and never proceed on a repo set the user has not named.
 
+Ask one more question before the run starts, in the same round:
+
+> Do you have any other adjustments — for example, exclude certain contributors?
+
+An answer naming people, addresses or logins is honoured by the collector's `--exclude` (step 5),
+and it applies to the per-developer tables only: their commits still count as repository activity.
+An answer of none is a normal answer — do not invent an exclusion, and do not ask again later.
+
 ## 2. Clone and register the untracked ones they chose
 
 Clone into the workspace root — the parent directory the tracked projects share. Register the path in
@@ -62,6 +70,9 @@ python3 "$DEV_BOT_ROOT/src/agentic/forensics/lib/team_report.py" \
 Re-run the same command with `--identities <out>.identities.json`. It writes the report plus the
 mined views (`--mine-top N`, default 3, `--no-mine` to skip); missing language engines are
 provisioned per project before mining.
+
+Add `--exclude <alias,...>` for anyone the user chose to leave out — a canonical name, an address or a
+login each resolve to the same person, and they move from the human tables to an *Excluded* line.
 
 ## 6. Fill in `## Analysis & recommendations`
 

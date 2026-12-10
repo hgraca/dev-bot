@@ -183,3 +183,19 @@ assert totals['added'] == 1, totals
 "
   [ "$status" -eq 0 ]
 }
+
+@test "an excluded contributor is resolved from any alias and left out of the tables" {
+  run env PYTHONPATH="${MODULE}/lib" python3 -c '
+import team_report as t
+folded = {
+  "Ada Lovelace": {"emails": {"ada@example.com"}, "logins": {"alovelace"}},
+  "Grace Hopper": {"emails": {"grace@example.com"}, "logins": {"ghopper"}},
+}
+# a name, an address and a login all name the same person
+assert t.resolve_exclusions(["Ada Lovelace"], folded) == {"Ada Lovelace"}
+assert t.resolve_exclusions(["ada@example.com"], folded) == {"Ada Lovelace"}
+assert t.resolve_exclusions(["alovelace"], folded) == {"alovelace", "Ada Lovelace"}
+all_three = t.resolve_exclusions(["Ada Lovelace", "grace@example.com", " "], folded)
+assert all_three == {"Ada Lovelace", "Grace Hopper"}, all_three'
+  [ "$status" -eq 0 ]
+}

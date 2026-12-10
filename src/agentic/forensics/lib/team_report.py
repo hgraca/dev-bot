@@ -242,6 +242,26 @@ def owner_of(kind, value, folded):
     return value
 
 
+def resolve_exclusions(raw, folded):
+    """Map names, addresses and logins onto the identity keys they name.
+
+    A user names a person the way they know them; the report keys on the folded
+    identity, so an address or login has to be resolved through the same fold
+    before it can match.
+    """
+    out = set()
+    for item in raw:
+        value = (item or "").strip()
+        if not value:
+            continue
+        if "@" in value:
+            out.add(owner_of("email", value.lower(), folded))
+        else:
+            out.add(value)
+            out.add(owner_of("login", value, folded))
+    return out
+
+
 def is_automation(who, extra=()):
     return who in extra or who in BOT_LABELS or who.endswith("(bot)")
 
@@ -338,6 +358,7 @@ def suggest(people):
 def build(args):
     repos = [r.strip() for r in args.repos.split(",") if r.strip()]
     folded, automation = load_identities(args.identities)
+    excluded = resolve_exclusions((args.exclude or "").split(","), folded)
 
     tool = Forensics(args.forensics)
     people, seen = {}, {"emails": set(), "logins": set()}
@@ -406,12 +427,14 @@ def build(args):
         if who in folded:
             people[who]["canonical"] = True
     return people, {"seen": seen, "repos": repo_stats, "tool": tool,
-                    "automation": automation}
+                    "automation": automation, "excluded": excluded}
 
 
 def render(args, people, ctx):
     repo_stats, seen = ctx["repos"], ctx["seen"]
-    humans = {w: v for w, v in people.items() if not is_automation(w, ctx["automation"])}
+    excluded = ctx.get("excluded") or set()
+    humans = {w: v for w, v in people.items()
+              if not is_automation(w, ctx["automation"]) and w not in excluded}
     hc = sum(v["commits"] for v in humans.values())
     hp = sum(v["prs"] for v in humans.values())
     tc = sum(v["commits"] for v in people.values())
@@ -454,6 +477,12 @@ def render(args, people, ctx):
         out += [f"| {w} | {v['commits']} | {v['prs']} |"
                 for w, v in sorted(bots, key=lambda kv: -kv[1]["commits"])]
         out += [""]
+    left_out = [(w, v) for w, v in people.items()
+                if w in excluded and not is_automation(w, ctx["automation"])]
+    if left_out:
+        out += ["Excluded at the user's request: " + "; ".join(
+            "%s (%d commits, %d PRs)" % (label(v, w), v["commits"], v["prs"])
+            for w, v in sorted(left_out, key=lambda kv: -kv[1]["commits"])) + ".", ""]
     out += ["## Lines changed", "",
             "Raw `git --numstat`, merges excluded, binaries counted as zero.", "",
             "| Developer | Added | Removed | Net | File changes |",
@@ -551,6 +580,8 @@ def main(argv):
     parser.add_argument("--mine-top", type=int, default=3)
     parser.add_argument("--no-mine", action="store_true")
     parser.add_argument("--identities", help="identity fold JSON")
+    parser.add_argument("--exclude",
+                        help="comma-separated names, addresses or logins to leave out")
     parser.add_argument("--dbdir", help="where the mine stores go (default: <out>.dbs)")
     parser.add_argument("--forensics", default=os.path.join(
         os.path.dirname(os.path.abspath(__file__)), "..", "tools", "forensics.sh"))
