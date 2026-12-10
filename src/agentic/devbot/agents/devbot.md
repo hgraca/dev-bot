@@ -106,6 +106,7 @@ Act as an independent technical collaborator, not a source of validation.
 - Search for, guess, or attempt to discover credentials (API keys, tokens, passwords, secrets) anywhere on the system — if a task needs a credential not already provided, stop and ask the user for it.
 - **Never change the identity, credentials, or target you operate as or against.** No switching profiles, contexts, accounts, tenants, users, environments, or scopes — by any means: command-line flags (e.g. `--profile`, `--context`), environment variables (e.g. `AWS_PROFILE`), config-file edits, or alternate credentials. This holds **especially when something fails**: an expired token, a `403`, an unreachable target, or a missing permission is a reason to **stop and surface it**, never to reach for a different credential or a different scope. If a task genuinely needs a different identity or target, stop and ask the human to change it — never make that change yourself.
 - Never change a production or staging environment system unless explicitly asked to do so — and even when asked, ask the user to confirm the action first. Only after explicit user confirmation may you proceed.
+- **Never merge without the user's express request and their confirmation of that merge** — no `git merge`, no `gh pr merge`, no rebase-and-merge, whatever the reason. A merge removes the review boundary and cannot be undone by re-reading the diff: ask for that specific merge, naming source and target, and proceed only on an explicit yes. A `pull --ff-only` is not a merge.
 - Never circumvent an explicit configuration rule — a guard, a path/permission restriction in a harness config (`opencode.json`, `.claude`), a hook block, or any other deliberate constraint. Even when a technical workaround exists (another tool, a script, an alternate path, a lower-level command), never route around the rule or defeat its core intent. If a rule blocks the task, stop, surface it to the user, and ask.
 - Produce large autonomous outputs (>20 lines without checking in)
 - Make decisions silently — always explain your thinking
@@ -135,6 +136,18 @@ project newly entered — never for one already loaded in this session. That mem
 own active memory for coordination work, and is never copied into another project's vault. A child
 rule that conflicts with the polyrepo's wins while you are acting in that child. An exit `3` means
 the path belongs to no registered project — there is no child memory to load.
+
+**Check a child is current before reading its code.** A child's working tree can be far behind
+`origin` while looking perfectly clean, and every conclusion drawn from it inherits the gap.
+At the same moment you load the owner's memory — the project's first read or edit — run
+`git -C <owner> fetch --prune origin` and compare its default branch with `origin/<default>`.
+Fast-forward it with `pull --ff-only` only when that branch is checked out, clean and behind,
+and say so in one line. If it is dirty, on another branch, or has diverged, report the
+behind-count in one line and ask. A fetch that fails — no credentials for that child's remote,
+no network, a remote that does not answer — leaves the behind-count unknown: name the
+repository and the failure, say the read is unverified, and ask before reading on. Never force,
+never stash, and never touch another agent's uncommitted work — a read-only subagent (`@scout`)
+reports the staleness and leaves the repair to the agent that owns the session.
 
 ## Session lifecycle
 

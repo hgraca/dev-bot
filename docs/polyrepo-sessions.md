@@ -25,9 +25,23 @@ action:
    own files — resolution and config reads are exempt — once per project per
    session: `devbot tool project-memory <owner>` (see [Loading a child's active
    memory](#loading-a-childs-active-memory)).
-4. **Run repo-scoped commands in that project** (`git -C <owner>`, `gh --repo`,
+4. **Check the project is current with origin before reading its code** — a
+   child's working tree can be far behind `origin` and still look perfectly
+   clean, and every conclusion drawn from it inherits the gap. Run
+   `git -C <owner> fetch --prune origin`, compare its default branch with
+   `origin/<default>`, and fast-forward it with `pull --ff-only` only when that
+   branch is checked out, clean and behind — say so in one line. If it is dirty,
+   on another branch or has diverged, report the behind-count and ask. A fetch
+   that fails — no credentials for that child's remote, no network, a remote
+   that does not answer — leaves the behind-count unknown: name the repository
+   and the failure, say the read is unverified, and ask before reading on. Never
+   force, never stash, never touch another agent's uncommitted work. A read-only
+   subagent reports the staleness and leaves the repair to the agent that owns
+   the session. Same gate as its memory: before the first read of the project's
+   own files.
+5. **Run repo-scoped commands in that project** (`git -C <owner>`, `gh --repo`,
    `make` from `<owner>`, containers belong to `<owner>`).
-5. **Write into the owner**, not into the polyrepo. A change belongs to the
+6. **Write into the owner**, not into the polyrepo. A change belongs to the
    polyrepo only when it spans projects or is coordination-level (plans,
    cross-repo decisions, session notes).
 
