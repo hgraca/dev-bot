@@ -17,11 +17,11 @@ Hotels Portal status enum (as stored): `DRAFT`, `UNDER_REVIEW`, `READY_FOR_APPRO
 
 ## Time on a page — three events
 
-| Event                             | Fires                                                                                           | Carries                                                                                          |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `<Screen> <Surface>`              | Once per arrival, including in-app prev/next arrows without a page load. Never again on submit. | Shared properties, entry source                                                                  |
-| `<Signal> <Surface>: Visit ended` | Once on every way of leaving, sent on `pagehide` with a beacon so a closing tab still sends it  | `activeMinutes`, `idleMinutes`, `exitReason`                                                     |
-| `<Signal> <Surface>: Activity`    | Every 5 active minutes                                                                          | Running totals `activeMinutesSoFar`, `idleMinutesSoFar`, so a crashed tab doesn't lose the visit |
+| Event                             | Fires                                                                                                                                                                                             | Carries                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `<Screen> <Surface>`              | Once per arrival, including in-app prev/next arrows without a page load. Never again on submit.                                                                                                   | Shared properties, entry source                                                                  |
+| `<Signal> <Surface>: Visit ended` | Once on every way of leaving, sent on `pagehide` with a beacon so a closing tab still sends it; also at each confirmed status change on the page, with `exitReason` = `status_change` (see below) | `activeMinutes`, `idleMinutes`, `exitReason`                                                     |
+| `<Signal> <Surface>: Activity`    | Every 5 active minutes                                                                                                                                                                            | Running totals `activeMinutesSoFar`, `idleMinutesSoFar`, so a crashed tab doesn't lose the visit |
 
 Idle rules:
 
@@ -30,9 +30,9 @@ Idle rules:
 - A window `blur` while the page stays visible means the user is reading the embedded PDF: count it as active. Gaps under 5 seconds are menus and dropdowns, not reading.
 - The 2 minutes before the idle timer runs out count as active.
 
-Time per status: the visit-end and activity events carry the status and stage from the **start** of the visit, so minutes count against the status the work was done in.
+Time per status: a status change the server confirms on the page **closes a time segment**. The visit-end event fires with `exitReason` = `status_change`, the minutes since the segment started and the status and stage _during_ that segment; the counters and the activity clock reset, and the visit goes on under the new status with no new screen event. The activity event reports the current segment. So minutes always count against the status they were spent in, even when one visit moves a record through several statuses. (Carrying the status from the start of the visit was tried first and booked a draft-then-review visit entirely to the draft.)
 
-Time on task = the **sum** of active minutes over visits, never wall-clock elapsed time. Balance check: one visit-end per screen event.
+Time on task = the **sum** of active minutes over visit-ends, never wall-clock elapsed time. Time per status = that sum split by status. Count visits, and run the balance check (one final visit-end per screen event), without `exitReason` = `status_change`.
 
 ## Funnels come from the server
 

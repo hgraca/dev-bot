@@ -117,7 +117,7 @@ Pattern: `<Prefix> Surface: Element`, or `<Prefix> Surface: Area: Element` when 
    - **Owner:** set yourself as the owner — the person you are working with, who makes the change. Leave Amplitude's autocapture and session events without an owner.
    - **Category** by portal area: Invoices, Bookings, Requests, Accounts, Users, Autocapture, Session.
    - **Description:** when it fires, who sends it (front end or back end), any non-obvious rule. If it stopped arriving: "Not received since <date>".
-4. **Write the rules into property descriptions** (e.g. "on the visit-end event this is the status at the start of the visit"). That's the one place every chart-builder sees them.
+4. **Write the rules into property descriptions** (e.g. "on the visit-end event this is the status during the time segment the event reports"). That's the one place every chart-builder sees them.
 5. **Review before merging:** every name passes both conventions, no drift from `main`, no conflicts. Summarise the change count for the person you work with.
 6. **Merge only with their go-ahead**, then note the new `main` version id.
 7. **Deprecate in place:** `deprecated` tag plus a dated description note naming the replacement.
