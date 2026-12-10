@@ -80,8 +80,10 @@ push --force-with-lease=<branch>:<expected-sha> origin <new-head>:<branch>` comm
    URL, the new head, and the review effort Copilot recorded in its review body
    (`**Review effort:**`) — that level is the one thing an unattended run cannot set for itself. The
    user merges; the squash keeps the checks green because it rewrites commits without changing the
-   tree. Every run ends here — a branch whose step-3 squash was published already took this hand-over
-   once, without a pull request to name.
+   tree. Before reporting, run `devbot:git-fixup-commits`'s hand-back gate against the published head;
+   when the user is still to publish the rewrite, the pull request is not ready — say so and give the
+   command. Every run ends here — a branch whose step-3 squash was published already took this
+   hand-over once, without a pull request to name.
 
 When an **open** pull request already exists for the branch **and** the local loop and its squash are
 done, start at step 5 — but only while `origin/<branch>` is absent or equal to the local head. An

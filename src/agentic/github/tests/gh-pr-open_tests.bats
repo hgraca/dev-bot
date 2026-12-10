@@ -28,6 +28,10 @@ echo "git \$*" >>"$CALLS"
 case "\$*" in
   "branch --show-current") [ "\${DETACHED:-}" = "1" ] || echo "feat/x" ;;
   "rev-parse HEAD") echo "\${HEAD_SHA:-aaa111}" ;;
+  "rev-parse --verify --quiet refs/remotes/"*)
+      [ "\${BASE_READABLE:-1}" = "1" ] && echo "\${HEAD_SHA:-aaa111}" || exit 1 ;;
+  "log --format=%s "*)
+      printf '%s\n' "\${COMMIT_SUBJECTS:-feat: a thing}" ;;
   "rev-parse --verify --quiet "*)
       [ "\${UP_TO_DATE:-}" = "1" ] && echo "\${HEAD_SHA:-aaa111}" || exit 1 ;;
   "remote get-url "*"--push"*) echo "\${PUSH_URL:-\${REMOTE_URL:-git@github.com:GET-E/dev-bot.git}}" ;;
@@ -130,6 +134,26 @@ make_dev_bot_root() {
     run cat "$CALLS"
     assert_output --partial "git push -u origin feat/x"
     assert_output --partial "gh pr create"
+}
+
+@test "a fixup-bearing head is refused before the pull request is created" {
+    export COMMIT_SUBJECTS=$'feat: a thing\nfixup! feat: a thing'
+    run bash "$TOOL" --title "t" --body-file "$BODY"
+    assert_equal "$status" 1
+    assert_output --partial 'fixup commit(s)'
+    assert_output --partial 'devbot:git-fixup-commits'
+    # The published branch head is what gets read, never the local HEAD.
+    grep -q 'log --format=%s refs/remotes/origin/main..refs/remotes/origin/feat/x' "$CALLS"
+    ! grep -q 'gh pr create' "$CALLS"
+}
+
+@test "an unreadable base ref stops the open instead of guessing" {
+    export BASE_READABLE=0
+    run bash "$TOOL" --title "t" --body-file "$BODY"
+    assert_equal "$status" 1
+    assert_output --partial 'cannot verify'
+    run cat "$CALLS"
+    refute_output --partial "gh pr create"
 }
 
 @test "an already open PR is reused, not recreated" {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---
-# description: Push the current branch, open the pull request from a body file, assign it when asked, and request the Copilot review — the commands that always happen together, in one call. `--type` publishes a finish-flow stream (memories or review improvement) under its standing title and repository, appending to its open pull request and refusing a twin.
+# description: Push the current branch, open the pull request from a body file, assign it when asked, and request the Copilot review — the commands that always happen together, in one call. Refuses a branch still carrying fixup/squash/amend commits. `--type` publishes a finish-flow stream (memories or review improvement) under its standing title and repository, appending to its open pull request and refusing a twin.
 # ---
 # =============================================================================
 # src/agentic/github/tools/gh-pr-open.mcp.sh
@@ -26,7 +26,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"gh-pr-open","description":"Push the current branch, open the pull request from a title and body file, assign it when an assignee is given, and request the Copilot review — the commands a PR session always runs — in one call. Reports the URL and skips the push, the create or the assignment when they are already done. --type publishes a finish-flow stream (review-improvement, global-memories, proj-memories) under its standing title, repository and body: it acts on the checkout given to --cwd, appends to the branch's open pull request, refuses a second standing one, and reports a twin found after creating.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: --title <text> | --type <review-improvement|global-memories|proj-memories>, [--body-file <path>] [--base <branch>] [--draft] [--assignee <login>] [--no-review] [--remote <name>] [--repo <owner/name>] [--branch <name>] [--cwd <dir>, required with --type]."}},"required":["args"]}}
+{"name":"gh-pr-open","description":"Push the current branch, open the pull request from a title and body file, assign it when an assignee is given, and request the Copilot review — the commands a PR session always runs — in one call. Refuses to open a pull request whose branch still carries fixup/squash/amend commits. Reports the URL and skips the push, the create or the assignment when they are already done. --type publishes a finish-flow stream (review-improvement, global-memories, proj-memories) under its standing title, repository and body: it acts on the checkout given to --cwd, appends to the branch's open pull request, refuses a second standing one, and reports a twin found after creating.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: --title <text> | --type <review-improvement|global-memories|proj-memories>, [--body-file <path>] [--base <branch>] [--draft] [--assignee <login>] [--no-review] [--remote <name>] [--repo <owner/name>] [--branch <name>] [--cwd <dir>, required with --type]."}},"required":["args"]}}
 JSON
     exit 0
     ;;

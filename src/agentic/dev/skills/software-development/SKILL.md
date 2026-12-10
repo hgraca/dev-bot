@@ -78,10 +78,13 @@ request; nothing is merged.
    `devbot:review-loop` carries the loop's mechanics — convergence, the fixup discipline, the answer
    rule and the finish; `devbot:gh-review-loop` adds Copilot's request, wait, review effort and CI
    gate.
-7. **Hand back** — stop and report the pull request and its URL (`devbot:gh-create-pr`). Publishing the
-   pre-merge squash needs a force-push: use the `git-force-push` tool when the project sets
-   `workspace.allow_force_push` to `true`, otherwise hand the user the exact command. You never merge
-   it.
+7. **Hand back** — run the hand-back gate in `devbot:git-fixup-commits` against the published head,
+   and hand back only when it reports no offenders: a branch whose
+   local squash was never pushed still fails it. Then stop and report the pull request and its URL
+   (`devbot:gh-create-pr`). Publishing the pre-merge squash needs a force-push: use the
+   `git-force-push` tool when the project sets `workspace.allow_force_push` to `true`, otherwise
+   hand the user the exact command and report the pull request as not ready until it lands. You
+   never merge it.
 
 ### Branch-fallback-worktrees workflow
 

@@ -68,8 +68,9 @@ Task: $ARGUMENTS
    the trunk workflow, the reviewed commits with the push still pending. Never merge a pull request,
    never push the default branch, and never open a pull request the workflow does not call for.
 
-6. **Hand back** — stop and report what the workflow's last step leaves for the user; a pull request
-   is always reported with its URL (`devbot:gh-create-pr`).
+6. **Hand back** — run `devbot:git-fixup-commits`'s hand-back gate against the published head, then
+   stop and report what the workflow's last step leaves for the user; a pull request is always
+   reported with its URL (`devbot:gh-create-pr`), and only once that gate reports no offenders.
 
 ## Review loop (when the workflow opens a pull request)
 

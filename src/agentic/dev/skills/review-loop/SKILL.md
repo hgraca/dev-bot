@@ -102,4 +102,8 @@ approval first. Then the branch's state decides the rest:
   way; the tool is the only route the agent has, and the human publishes it when the switch is off.
   A squash rewrites commits without changing the tree, so the checks stay green.
 
+The hand-back waits for the publish. Run `devbot:git-fixup-commits`'s hand-back gate against the new
+head and hand back only when it reports no offenders. While the human is still to push the rewrite,
+the pull request is not ready — say so, give the command, and never present it as the hand-back.
+
 Never merge. Never type a force-push — the tool or the human publishes it.

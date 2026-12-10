@@ -319,7 +319,8 @@ out, or otherwise changed locally:
 bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" push <branch> "${project[@]}"   # push + set upstream
 ```
 
-Then open the PR against `<default>` with `devbot:gh-create-pr`, and report its URL. `push` only
+Then open the PR against `<default>` with `devbot:gh-create-pr`, and report its URL once
+`devbot:git-fixup-commits`'s hand-back gate reports no offenders. `push` only
 pushes the worktree branch to `origin` and sets its upstream; it does not touch the main checkout, so
 the whole flow is independent of the local situation. Under `branch-fallback-worktrees`, with the task
 branch in the main checkout, `push` publishes it from there — and refuses the default branch.

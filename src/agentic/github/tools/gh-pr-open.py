@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -45,6 +46,7 @@ EXIT_USAGE = 2
 
 COPILOT_USER = "copilot-pull-request-reviewer%5Bbot%5D"
 COPILOT_LOGIN = "Copilot"
+FIXUP_SUBJECT = re.compile(r"^(fixup|squash|amend)!")
 MUTATION = (
     "mutation($pr: ID!, $bot: ID!) { requestReviews(input: "
     "{pullRequestId: $pr, botIds: [$bot]}) { clientMutationId } }"
@@ -178,6 +180,39 @@ def ensure_pushed(branch: str, remote: str, publishing_head: bool) -> str:
     if rc != 0:
         raise SystemExit(f"FATAL: push failed: {err or out}")
     return "pushed"
+
+
+def assert_fixup_free(remote: str, base: str, branch: str) -> None:
+    """Refuse a pull request whose *published* head still carries unfolded corrections."""
+    base_ref = f"refs/remotes/{remote}/{base}"
+    head_ref = f"refs/remotes/{remote}/{branch}"
+    # The tracking refs may predate a rewrite; refresh both before reading them.
+    _, rc, err = run(
+        [
+            "git",
+            "fetch",
+            remote,
+            f"+refs/heads/{base}:{base_ref}",
+            f"+refs/heads/{branch}:{head_ref}",
+        ]
+    )
+    if rc != 0:
+        raise SystemExit(f"FATAL: cannot verify {branch}: the fetch failed: {err or 'unknown error'}")
+    for ref in (base_ref, head_ref):
+        _, rc, _ = run(["git", "rev-parse", "--verify", "--quiet", ref])
+        if rc != 0:
+            raise SystemExit(
+                f"FATAL: cannot verify {branch} against {base}: {ref} is unreadable"
+            )
+    subjects, rc, err = run(["git", "log", "--format=%s", f"{base_ref}..{head_ref}"])
+    if rc != 0:
+        raise SystemExit(f"FATAL: cannot read {branch}'s commits: {err}")
+    offenders = [line for line in subjects.splitlines() if FIXUP_SUBJECT.match(line)]
+    if offenders:
+        raise SystemExit(
+            f"FATAL: {len(offenders)} fixup commit(s) on {branch} — fold them before "
+            f"opening the pull request ({offenders[0]}); see devbot:git-fixup-commits"
+        )
 
 
 def open_prs_for_branch(repo: str | None, branch: str) -> list[dict[str, str]]:
@@ -404,6 +439,7 @@ def publish_typed(args: argparse.Namespace, branch: str, publishing_head: bool) 
         if args.body_file:
             print("WARN: the standing pull request keeps its own body", file=sys.stderr)
     else:
+        assert_fixup_free(args.remote, args.base or default_branch(repo), branch)
         url = create_pr(
             title,
             args.body_file,
@@ -511,6 +547,9 @@ def main(argv: list[str]) -> int:
         url = current["url"]
         note = "already open"
     else:
+        assert_fixup_free(
+            args.remote, args.base or default_branch(args.repo or repo_slug()), branch
+        )
         url = create_pr(
             args.title,
             args.body_file,

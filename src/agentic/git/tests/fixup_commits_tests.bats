@@ -55,6 +55,11 @@ setup() {
   REMEMBER="$AGENTIC_DIR/memory/skills/remember-session/SKILL.md"
   MEMORY_MGMT="$AGENTIC_DIR/memory/skills/memory-management/SKILL.md"
   COMMIT_MEMORIES="$AGENTIC_DIR/memory/skills/commit-memories/SKILL.md"
+  REVIEW_LOOP="$AGENTIC_DIR/dev/skills/review-loop/SKILL.md"
+  TEAMLEAD="$AGENTIC_DIR/devteam/agents/teamlead.md"
+  AUTOBOT="$AGENTIC_DIR/autobot/skills/autobot-mode/SKILL.md"
+  FULL_LOOP_CMD="$AGENTIC_DIR/dev/commands/full-review-loop.md"
+  AUTO_DEV="$AGENTIC_DIR/devbot/commands/auto-dev.md"
 
   FIXUP_FLAT="$BATS_TEST_TMPDIR/fixup-flat.md"
   COMMITS_FLAT="$BATS_TEST_TMPDIR/commits-flat.md"
@@ -79,6 +84,19 @@ setup() {
   REMEMBER_FLAT="$BATS_TEST_TMPDIR/remember-flat.md"
   MEMORY_MGMT_FLAT="$BATS_TEST_TMPDIR/memory-mgmt-flat.md"
   COMMIT_MEMORIES_FLAT="$BATS_TEST_TMPDIR/commit-memories-flat.md"
+
+  DEV_AGENT_FLAT="$BATS_TEST_TMPDIR/dev-agent-flat.md"
+  REVIEW_LOOP_FLAT="$BATS_TEST_TMPDIR/review-loop-flat.md"
+  TEAMLEAD_FLAT="$BATS_TEST_TMPDIR/teamlead-flat.md"
+  AUTOBOT_FLAT="$BATS_TEST_TMPDIR/autobot-flat.md"
+  FULL_LOOP_FLAT="$BATS_TEST_TMPDIR/full-loop-flat.md"
+  AUTO_DEV_FLAT="$BATS_TEST_TMPDIR/auto-dev-flat.md"
+  flatten "$DEV_AGENT" > "$DEV_AGENT_FLAT"
+  flatten "$REVIEW_LOOP" > "$REVIEW_LOOP_FLAT"
+  flatten "$TEAMLEAD" > "$TEAMLEAD_FLAT"
+  flatten "$AUTOBOT" > "$AUTOBOT_FLAT"
+  flatten "$FULL_LOOP_CMD" > "$FULL_LOOP_FLAT"
+  flatten "$AUTO_DEV" > "$AUTO_DEV_FLAT"
 }
 
 @test "git-fixup-commits frontmatter names devbot:git-fixup-commits" {
@@ -113,6 +131,59 @@ setup() {
   [ -n "$fold" ] && [ -n "$verify" ] && [ -n "$push" ]
   [ "$fold" -lt "$verify" ]
   [ "$verify" -lt "$push" ]
+}
+
+@test "the hand-back gate checks the published head, not the local commit list" {
+  gate="$(section "$FIXUP" 'Hand-back gate (MUST)')"
+  [ -n "$gate" ]
+  printf '%s\n' "$gate" | grep -q 'origin/<default>..origin/<branch>'
+  printf '%s\n' "$gate" | grep -qF "grep -E '^(fixup|squash|amend)!'"
+  printf '%s\n' "$gate" | grep -qi 'published'
+  # A local squash nobody pushed is still a PR full of fixups.
+  printf '%s\n' "$gate" | grep -qi 'never the local commit list'
+}
+
+@test "the hand-back gate fails closed on an unreadable ref or range" {
+  gate="$(section "$FIXUP" 'Hand-back gate (MUST)')"
+  # A failed fetch/log must never read as "no offenders" — that would hand back.
+  printf '%s\n' "$gate" | grep -q 'rev-parse --verify --quiet'
+  printf '%s\n' "$gate" | grep -qi 'cannot verify'
+  # Scoped to the checkout that holds the branch, like every other publish step.
+  printf '%s\n' "$gate" | grep -q 'git -C "\$W"'
+}
+
+@test "the hand-back gate fetches explicit tracking refs and aborts on failure" {
+  gate="$(section "$FIXUP" 'Hand-back gate (MUST)')"
+  # Bare branch names fill FETCH_HEAD only: the tracking refs would stay stale.
+  printf '%s\n' "$gate" | grep -qF '+refs/heads/<default>:refs/remotes/origin/<default>'
+  printf '%s\n' "$gate" | grep -qF '+refs/heads/<branch>:refs/remotes/origin/<branch>'
+  # A published squash is non-fast-forward, hence the forcing `+` on each ref.
+  printf '%s\n' "$gate" | grep -q 'fetch failed — cannot verify'
+}
+
+@test "an offender is folded and published before the hand-back" {
+  gate="$(section "$FIXUP" 'Hand-back gate (MUST)')"
+  printf '%s\n' "$gate" | grep -qi 'Any offender'
+  printf '%s\n' "$gate" | grep -qi 'publish the rewrite'
+  printf '%s\n' "$gate" | grep -qi 'not ready'
+  # An unattended run has no user to publish: it parks, it does not hand back.
+  printf '%s\n' "$gate" | grep -qi 'parks'
+}
+
+@test "every pull-request hand-back sends the agent through the gate" {
+  local file
+  for file in "$SOFTWARE_DEV_FLAT" "$DEV_AGENT_FLAT" "$REVIEW_LOOP_FLAT" \
+    "$TEAMLEAD_FLAT" "$AUTOBOT_FLAT" "$FULL_LOOP_FLAT" "$AUTO_DEV_FLAT" \
+    "$WORKTREES_FLAT"; do
+    grep -qi 'hand-back gate' "$file" \
+      || { echo "no hand-back gate in $file"; false; }
+  done
+}
+
+@test "opening a PR refuses a fixup-bearing head" {
+  grep -qF 'carries no fixup!, squash! or amend! commit' "$CREATE_PR_FLAT"
+  grep -qi 'hand-back of unfolded history' "$CREATE_PR_FLAT"
+  grep -qi 'hand-back gate' "$CREATE_PR_FLAT"
 }
 
 @test "every force-push in the flow is a leased push" {

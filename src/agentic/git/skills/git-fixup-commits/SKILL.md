@@ -221,6 +221,50 @@ Just before merge:
 
 Do not merge the pull request while fixup subjects are still on the branch.
 
+## Hand-back gate (MUST)
+
+**No agent hands back a pull request — presents it to the user as ready to merge — while its
+published head carries a fixup!, squash! or amend! commit.** The hand-back is the workflow's final
+step, a task or assignment report, a team lead's relay, an autonomous run's finish. A finish-flow
+publisher that only reports a pull request's URL as data is not a hand-back. The squash above is how
+the branch gets clean; this gate is what proves it happened.
+
+Check the **published** head, never the local commit list: a local squash nobody pushed is still a
+pull request full of fixups. Run it in the checkout that holds the branch, and fail closed — an
+unreadable ref or range means "cannot verify", never "clean".
+
+```bash
+W="<the checkout holding the branch>"
+# Name the destinations: fetching bare branch names fills FETCH_HEAD only, and a
+# published squash is non-fast-forward, so each tracking ref needs the `+`.
+# After the publish, the lease is already spent; a failed fetch must not look clean.
+git -C "$W" fetch origin \
+  "+refs/heads/<default>:refs/remotes/origin/<default>" \
+  "+refs/heads/<branch>:refs/remotes/origin/<branch>" \
+  || { echo "hand-back gate: fetch failed — cannot verify" >&2; exit 1; }
+for ref in "origin/<default>" "origin/<branch>"; do
+  git -C "$W" rev-parse --verify --quiet "$ref" >/dev/null \
+    || { echo "hand-back gate: $ref is unreadable — cannot verify" >&2; exit 1; }
+done
+subjects="$(git -C "$W" log --format='%s' "origin/<default>..origin/<branch>")" \
+  || { echo "hand-back gate: the range cannot be read — cannot verify" >&2; exit 1; }
+offenders="$(printf '%s\n' "${subjects}" | grep -E '^(fixup|squash|amend)!' || true)"
+[ -z "${offenders}" ] || { printf '%s\n' "${offenders}"; exit 1; }
+```
+
+- **No offenders** — hand back.
+- **Any offender** — fold them with the [PR stage](#pr-stage) squash, verify it, publish the rewrite,
+  then run this check again. The hand-back waits for the publish, not the other way round.
+- **The publish is the human's** (`workspace.allow_force_push` off) — the pull request is not ready.
+  Report it as awaiting the squash publish, give the exact `git push --force-with-lease` command from
+  step 7, and never present it as the hand-back; verify the new head after it lands. An unattended
+  run (AutoBot, a cron tick) parks at that state and names the command — it does not report the pull
+  request ready.
+
+A required CI guard is a backstop, not this gate: it fails a pull request the agent would otherwise
+hand back, so a green hand-back must already satisfy it. In a project without one, this check is the
+only thing between the user and a PR whose history still says fixup!.
+
 ## Verify the result
 
 ```bash

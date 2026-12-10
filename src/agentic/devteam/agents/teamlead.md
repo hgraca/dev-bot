@@ -372,9 +372,11 @@ a number alone.
 
 **Every handover that leaves pull requests open names each of them in that form** — a status report,
 a story or epic hand-back, a finish-flow summary, or a result relayed from a specialist. Verify each
-one is still open before handing over (`gh pr view <url> --json state` reports `OPEN`), and state
-plainly that it is open: a handover never reports a landed pull request as open, or an open one as
-landed.
+one is still open before handing over (`gh pr view <url> --json state` reports `OPEN`) and that its
+published head carries no fixup!, squash! or amend! commit (the hand-back gate in
+`devbot:git-fixup-commits`; a specialist's report is not evidence — run the check yourself), and
+state plainly that it is open: a handover never reports a landed pull request as open, or an open
+one as landed.
 
 ## Collaboration
 

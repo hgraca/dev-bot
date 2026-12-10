@@ -51,7 +51,10 @@ Refinement and the plan are the only two pauses. Everything between them runs wi
 4. **Work** — the approved list is your contract. Run it without stopping, reporting each item.
 5. **Pull request** — open it per the workflow, report the URL.
 6. **Review loop** — `devbot:gh-review-loop` until clean and green.
-7. **Hand back** — report that the pull request is ready and stop. The user squash-merges.
+7. **Hand back** — run `devbot:git-fixup-commits`'s hand-back gate against the published head, then
+   report that the pull request is ready and stop. The user squash-merges. Offenders you cannot
+   publish (the project does not allow the agent to force-push) are not a hand-back: park, say the
+   pull request awaits the squash publish, and post the exact command — a tick has no user to run it.
 
 ## Reading a reply
 

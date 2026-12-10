@@ -18,6 +18,10 @@ PR description follows the same rules as a commit message — see `devbot:git-co
 - `gh` is installed and authenticated (`gh auth status`). If it is not, stop and say so — do not
   guess at credentials.
 - The head branch exists and holds the commits the PR is for.
+- The head branch carries no fixup!, squash! or amend! commit. A pull request opened from one is a
+  hand-back of unfolded history: fold them first (`devbot:git-fixup-commits`, its PR stage) and open
+  the pull request from the fixed head. The hand-back gate in that skill owns the check, and
+  `gh-pr-open` enforces it before creating the pull request — a raw `gh pr create` does not.
 - In a polyrepo project, resolve the **owning project** of the changeset
   (`devbot tool project-for-path <file>`) and run every command below in it. `cd "$owner"` once
   covers git and `gh`; if you stay in the polyrepo root, pass `git -C "$owner"` to every git
@@ -165,7 +169,8 @@ The finish-flow streams use `--type` in place of `--title` — see
   its exit code — the whole sequence, push to review request, in one call.
 - `--draft` when the PR is not ready for review. It takes no `--repo`: it acts on the checkout.
 - Its CLI form is `devbot tool gh-pr-open …` — the same script, for a harness that has not reloaded its
-  tools. Fall back to the raw command when neither is available:
+  tools. Fall back to the raw command when neither is available, and only from a head the hand-back
+  gate reports clean (`origin/<default>..origin/<branch>`) — the raw path enforces nothing:
 
 ```bash
 gh pr create --base <default-branch> --head <branch> \
