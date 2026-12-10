@@ -91,6 +91,40 @@ describe("register", () => {
     expect(sent).toHaveLength(0)
   })
 
+  test("a delegation in an earlier message of the same turn backs the claim", async () => {
+    // A host writes one message per step, so the call and the closing text are
+    // never in the same message. Reading only the last one calls a real
+    // delegation unbacked and steers the agent back for nothing.
+    const call = { type: "tool", name: "subagent", state: { status: "completed" } }
+    const { ctx, handlers, sent } = fakeCtx(() => [
+      { type: "user", id: "u1", content: [{ type: "text", text: "gather context" }] },
+      { type: "assistant", id: "a1", content: [call] },
+      {
+        type: "assistant",
+        id: "a2",
+        content: [{ type: "text", text: "Scout is gathering.\n[WAITING_FOR_SUBAGENT]" }],
+      },
+    ])
+    await idle(ctx, handlers, [])
+    expect(sent).toHaveLength(0)
+  })
+
+  test("a delegation from an earlier turn backs nothing", async () => {
+    const call = { type: "tool", name: "subagent", state: { status: "completed" } }
+    const { ctx, handlers, sent } = fakeCtx(() => [
+      { type: "user", id: "u1", content: [{ type: "text", text: "gather context" }] },
+      { type: "assistant", id: "a1", content: [call] },
+      { type: "user", id: "u2", content: [{ type: "text", text: "now something else" }] },
+      {
+        type: "assistant",
+        id: "a2",
+        content: [{ type: "text", text: "Scout is gathering.\n[WAITING_FOR_SUBAGENT]" }],
+      },
+    ])
+    await idle(ctx, handlers, [])
+    expect(sent).toHaveLength(1)
+  })
+
   test("stays quiet when the session has no messages", async () => {
     const { ctx, handlers, sent } = fakeCtx(() => [])
     await idle(ctx, handlers, [])

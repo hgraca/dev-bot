@@ -600,6 +600,21 @@ with open('$tmpfile', 'w') as f:
   printf '%s' "$tmpfile"
 }
 
+# A whole turn: one entry per message, the shape the hook writes when a host
+# splits a turn across steps.
+turn_fixture() {
+  local messages="$1"
+  local tmpfile
+  tmpfile="$(mktemp "$FIXTURES/tmp.XXXXXX.json")"
+  python3 -c "
+import json, sys
+msgs = $messages
+with open('$tmpfile', 'w') as f:
+    json.dump(msgs, f)
+"
+  printf '%s' "$tmpfile"
+}
+
 @test "wait evidence: a completed pty_spawn backs the marker" {
   local f; f="$(wait_fixture "[{'type':'text','text':'Spawned it.\n\n[WAITING_FOR_PTY]'},{'type':'tool','tool':'pty_spawn','status':'completed'}]")"
 
@@ -736,6 +751,131 @@ with open('$tmpfile', 'w') as f:
   run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
 
   assert_equal "$status" 3
+  rm -f "$f"
+}
+
+# ── Turn-wide evidence ───────────────────────────────────────────────────────
+# A host writes one message per step, so the call and the closing text are never
+# in the same message. Judging the last message alone calls a real delegation
+# unbacked and reports a legitimate pause as a stall.
+
+@test "turn evidence: a delegation in an earlier message backs the marker" {
+  local f; f="$(turn_fixture "[
+    {'info': {'role': 'user'}, 'parts': [{'type': 'text', 'text': 'gather context'}]},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'tool', 'tool': 'subagent', 'status': 'completed'}]},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Scout is gathering.\n\n[WAITING_FOR_SUBAGENT]'}]}
+  ]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
+  [[ "$output" == *"terminal marker found: WAITING_FOR_SUBAGENT"* ]] || fail "expected the marker named (got: ${output:0:300})"
+  rm -f "$f"
+}
+
+@test "turn evidence: a delegation from an earlier turn backs nothing" {
+  local f; f="$(turn_fixture "[
+    {'info': {'role': 'user'}, 'parts': []},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'tool', 'tool': 'subagent', 'status': 'completed'}]},
+    {'info': {'role': 'user'}, 'parts': []},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Waiting.\n\n[WAITING_FOR_SUBAGENT]'}]}
+  ]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 3
+  [[ "$output" == *"delegated nothing"* ]] || fail "expected 'delegated nothing' (got: ${output:0:300})"
+  rm -f "$f"
+}
+
+@test "turn evidence: a backgrounded shell in an earlier message backs a pty claim" {
+  local f; f="$(turn_fixture "[
+    {'info': {'role': 'user'}, 'parts': []},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'tool', 'tool': 'bash', 'status': 'completed', 'background': True}]},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Running the suite.\n\n[WAITING_FOR_PTY]'}]}
+  ]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
+  rm -f "$f"
+}
+
+@test "turn evidence: the marker is read from the message that ends the turn" {
+  local f; f="$(turn_fixture "[
+    {'info': {'role': 'user'}, 'parts': []},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'tool', 'tool': 'subagent', 'status': 'completed'}]},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Done.\n\n[FINISHED]'}]}
+  ]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
+  [[ "$output" == *"terminal marker found: FINISHED"* ]] || fail "expected FINISHED (got: ${output:0:300})"
+  rm -f "$f"
+}
+
+@test "turn evidence: a final entry with no text is a missing marker" {
+  # The marker must lead the last line of the turn. A turn that ends on a tool
+  # call has not ended on a marker, however loud an earlier message was.
+  local f; f="$(turn_fixture "[
+    {'info': {'role': 'user'}, 'parts': []},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Done.\n\n[FINISHED]'}]},
+    {'info': {'role': 'assistant'}, 'parts': [{'type': 'tool', 'tool': 'subagent', 'status': 'completed'}]}
+  ]")"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 1
+  [[ "$output" == *"last message carries no text"* ]] || fail "expected the missing-marker message (got: ${output:0:200})"
+  rm -f "$f"
+}
+
+@test "payload shape: a bare array of numbers is a parse error, never a finding" {
+  local f; f="$(write_fixture 'shape-numbers.json' '[1,2]')"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 2
+  [[ "$output" == *"array of them for one turn"* ]] || fail "expected the shape message (got: ${output:0:200})"
+  rm -f "$f"
+}
+
+@test "payload shape: an array element that is not an object is a parse error" {
+  local f; f="$(write_fixture 'shape-mixed.json' '[{"info":{"role":"assistant"},"parts":[]},5]')"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 2
+  rm -f "$f"
+}
+
+@test "payload shape: a message whose info is not an object is a parse error" {
+  # jq fails its own read on this shape; under `set -e` that status would escape
+  # the documented contract, and the hook's status-2 handling would miss it.
+  local f; f="$(write_fixture 'shape-badinfo.json' '{"info":"not-an-object","parts":[]}')"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 2
+  rm -f "$f"
+}
+
+@test "payload shape: a message whose parts are not an array is a parse error" {
+  local f; f="$(write_fixture 'shape-badparts.json' '{"info":{"role":"assistant"},"parts":"nope"}')"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_equal "$status" 2
+  rm -f "$f"
+}
+
+@test "payload shape: an empty array is quiet, not an error" {
+  local f; f="$(write_fixture 'shape-empty.json' '[]')"
+
+  run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$f" --require-wait
+
+  assert_success
   rm -f "$f"
 }
 

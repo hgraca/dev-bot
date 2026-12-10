@@ -14,11 +14,14 @@
 # Exit codes:
 #   0 — marker found (or no assistant message)
 #   1 — marker missing
-#   2 — file not found / parse error
+#   2 — file not found / parse error (including a payload that is neither a
+#       message object nor an array of them, or a wait check that could not run)
 #   3 — a turn-ender claim with no work behind it (--require-wait only)
 #
 # Parameters:
-# - msg-file (string, required): path to a JSON message file to validate
+# - msg-file (string, required): path to a JSON message file to validate. It may
+#   hold one session message object, or an array of them for a single turn —
+#   evidence for a turn-ender is read across the whole turn.
 # - require-wait (flag, optional): reject a turn-ender the message does not back.
 #   [WAITING_FOR_PTY] needs a completed pty_spawn, or bash/shell with
 #   background: true; [WAITING_FOR_SUBAGENT] needs a delegation call that did not
@@ -32,7 +35,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"agent-communication","description":"Validate that an assistant message ends with a terminal status marker. The canonical marker set is defined by the devbot:agent-communication skill (its skills/SKILL.md). Pass --require-wait to also reject a turn-ender the message does not back: [WAITING_FOR_PTY] needs a completed pty_spawn or bash/shell with background: true, [WAITING_FOR_SUBAGENT] a delegation call that did not error. The --msg-file must contain a harness session-message JSON object, e.g. {\"info\":{\"role\":\"assistant\"},\"parts\":[{\"type\":\"text\",\"text\":\"...\"}]}.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args (e.g. --msg-file <path>)"}},"required":["args"]}}
+{"name":"agent-communication","description":"Validate that an assistant message ends with a terminal status marker. The canonical marker set is defined by the devbot:agent-communication skill (its skills/SKILL.md). Pass --require-wait to also reject a turn-ender the message does not back: [WAITING_FOR_PTY] needs a completed pty_spawn or bash/shell with background: true, [WAITING_FOR_SUBAGENT] a delegation call that did not error. The --msg-file must contain a harness session-message JSON object, or an array of them for one turn (evidence is read across the turn), e.g. {\"info\":{\"role\":\"assistant\"},\"parts\":[{\"type\":\"text\",\"text\":\"...\"}]}.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args (e.g. --msg-file <path>)"}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -49,7 +52,8 @@ while [[ $# -gt 0 ]]; do
     validate) shift ;;  # optional subcommand
     --help|-h)
       echo "Usage: agent-communication.mcp.sh --msg-file <path> [--require-wait]"
-      echo "  Validate a JSON message file for terminal status markers."
+      echo "  Validate a JSON message file for terminal status markers. The file may"
+      echo "  hold one message object, or an array of them for one turn."
       echo "  --require-wait: also reject a turn-ender the message does not back:"
       echo "  [WAITING_FOR_PTY] needs a started wait (a completed pty_spawn, or"
       echo "  bash/shell with background: true), [WAITING_FOR_SUBAGENT] a delegation"
@@ -91,23 +95,68 @@ if [[ -z "${MSG_JSON//[$' \t\n\r']/}" ]]; then
 fi
 
 # Check it's valid JSON
-if ! echo "$MSG_JSON" | jq empty 2>/dev/null; then
+if ! printf '%s' "$MSG_JSON" | jq empty 2>/dev/null; then
   echo "[agent-communication] Invalid JSON in message" >&2
   exit 2
 fi
 
+# The payload is one message object, or the messages of one turn. Anything else
+# makes every read below fail, which must be a parse error — never a finding
+# against the agent, and never jq's own exit status leaking out of the contract.
+SHAPE=$(printf '%s' "$MSG_JSON" | jq -r '
+  def message:
+    type == "object"
+    and ((.info // {}) | type == "object")
+    and ((.parts // []) | type == "array");
+  if type == "object" then (if message then "ok" else "bad" end)
+  elif type == "array" and all(.[]; message) then "ok"
+  else "bad" end' 2>/dev/null) || SHAPE="bad"
+if [[ "${SHAPE}" != "ok" ]]; then
+  echo "[agent-communication] Message must be a JSON object, or an array of them for one turn" >&2
+  exit 2
+fi
+
+# ── The turn a payload covers ────────────────────────────────────────────────
+# A host writes one message per step, so a turn's tool calls and the text that
+# ends it are never in the same message. Judging one message alone calls a real
+# delegation unbacked. The turn is everything after the last user entry; a
+# single message object is its own turn.
+SCOPE_JQ='
+def mrole: (.info.role // .role // "");
+def scope:
+  if type == "array" then
+    . as $all
+    | ([range(0; length) | select(($all[.] | mrole) == "user")] | last) as $u
+    | (if $u == null then $all else $all[($u + 1):] end)
+  else [.] end;
+'
+
 # Check role is assistant (skip non-assistant messages silently)
-ROLE=$(echo "$MSG_JSON" | jq -r '.info.role // ""' 2>/dev/null)
+ROLE=$(printf '%s' "$MSG_JSON" | jq -r "${SCOPE_JQ} scope | last | mrole" 2>/dev/null) \
+  || { echo "[agent-communication] Could not read the message's role" >&2; exit 2; }
 if [[ "$ROLE" != "assistant" ]]; then
   echo "[agent-communication] OK — terminal marker found"
   exit 0
 fi
 
 # Extract text from parts and check for terminal marker
-TEXT=$(echo "$MSG_JSON" | jq -r '[.parts[]? | select(.type == "text") | .text // ""] | join("\n")' 2>/dev/null)
+TEXT=$(printf '%s' "$MSG_JSON" \
+  | jq -r "${SCOPE_JQ} [scope | last | .parts[]? | select(.type == \"text\") | .text // \"\"] | join(\"\n\")" 2>/dev/null) \
+  || { echo "[agent-communication] Could not read the message's text" >&2; exit 2; }
+
+# Some text anywhere in the turn: tells "nothing to validate" apart from "the
+# turn carries text but not in the message that ends it".
+TURN_TEXT=$(printf '%s' "$MSG_JSON" \
+  | jq -r "${SCOPE_JQ} [scope[] | .parts[]? | select(.type == \"text\") | .text // \"\"] | join(\"\n\")" 2>/dev/null) \
+  || { echo "[agent-communication] Could not read the turn's text" >&2; exit 2; }
 
 # Empty or whitespace-only messages auto-pass (nothing to validate)
 if [[ -z "${TEXT//[$' \t\n\r']/}" ]]; then
+  if [[ -n "${TURN_TEXT//[$' \t\n\r']/}" ]]; then
+    # A marker mid-turn is not a turn-ender: the claim leads the last line.
+    echo "[agent-communication] Missing terminal marker. The turn's last message carries no text." >&2
+    exit 1
+  fi
   echo "[agent-communication] OK — empty message, nothing to validate"
   exit 0
 fi
@@ -187,14 +236,19 @@ TERMINAL_MARKER=$(printf '%s' "$LAST_LINE" | grep -oE "^${MARKER_RE}" | tr -d '[
 # ── A turn-ender must be backed by the work it claims ────────────────────────
 # Only a caller holding the message's tool parts can tell; hence --require-wait.
 backed_parts() {
-  echo "$MSG_JSON" | jq -r "$1" 2>/dev/null || echo 0
+  local count
+  # A failed read is not the absence of evidence: report "?" so the caller can
+  # tell a broken check from a zero count and exit 2 instead of accusing the turn.
+  count="$(printf '%s' "$MSG_JSON" | jq -r "${SCOPE_JQ} ${1}" 2>/dev/null)" || count=""
+  [[ -n "${count}" ]] || count="?"
+  printf '%s' "${count}"
 }
 
 if [[ "${REQUIRE_WAIT}" -eq 1 ]]; then
   case "${TERMINAL_MARKER}" in
     WAITING_FOR_PTY)
       STARTED=$(backed_parts '
-        [.parts[]?
+        [scope[] | .parts[]?
           | select(.type == "tool")
           | select((.status // "completed") != "error")
           | select(
@@ -202,6 +256,8 @@ if [[ "${REQUIRE_WAIT}" -eq 1 ]]; then
               or ((.tool == "bash" or .tool == "shell")
                   and (.background == true or .background == "true"))
             )] | length')
+      [[ "${STARTED}" =~ ^[0-9]+$ ]] \
+        || { echo "[agent-communication] ERROR: the wait check could not run" >&2; exit 2; }
       if [[ "${STARTED}" -eq 0 ]]; then
         echo "[agent-communication] [WAITING_FOR_PTY] claims a wait, but this message started no wait — spawn the PTY or the background job first, then end the turn on the marker" >&2
         # 3 lets a host nudge instead of only logging.
@@ -212,7 +268,7 @@ if [[ "${REQUIRE_WAIT}" -eq 1 ]]; then
       # A v1 host blocks on `task`: the child returned before the turn ended,
       # so a delegation backs the claim only when it ran in the background.
       DELEGATED=$(backed_parts '
-        [.parts[]?
+        [scope[] | .parts[]?
           | select(.type == "tool")
           | select((.status // "completed") != "error")
           | select(
@@ -220,6 +276,8 @@ if [[ "${REQUIRE_WAIT}" -eq 1 ]]; then
               or ((.tool == "task" or .tool == "agent")
                   and (.background == true or .background == "true"))
             )] | length')
+      [[ "${DELEGATED}" =~ ^[0-9]+$ ]] \
+        || { echo "[agent-communication] ERROR: the delegation check could not run" >&2; exit 2; }
       if [[ "${DELEGATED}" -eq 0 ]]; then
         echo "[agent-communication] [WAITING_FOR_SUBAGENT] claims a delegation, but this message delegated nothing — call the subagent first, then end the turn on the marker" >&2
         exit 3

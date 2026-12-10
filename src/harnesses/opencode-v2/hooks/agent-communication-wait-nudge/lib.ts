@@ -2,7 +2,7 @@
 // A v2 turn-ender with nothing behind it — a wait with no
 // running work, a delegation with no call — is steered back.
 
-import { lastAssistantMessage, textParts } from "../../../../agentic/agent-communication/lib/idle"
+import { lastAssistantMessage, textParts, turnMessages } from "../../../../agentic/agent-communication/lib/idle"
 import { subagentClaimNudge, waitClaimNudge } from "../../../../agentic/agent-communication/lib/wait-nudge"
 import { v2Client } from "../agent-communication-idle/lib"
 
@@ -26,7 +26,9 @@ export async function register(ctx: any, deps: NudgeDeps = {}): Promise<void> {
   await ctx.session.hook("experimental.idle", async ({ sessionID, background }: any) => {
     try {
       const messages = (await client.session.messages({ path: { id: sessionID } })).data
-      const last = lastAssistantMessage(messages)
+      // One boundary for both branches: the turn that ends at the last message.
+      const turn = turnMessages(messages)
+      const last = lastAssistantMessage(turn)
       const messageID: string | undefined = last?.info?.id
       if (!last || !messageID || checked.get(sessionID) === messageID) return
 
@@ -34,7 +36,7 @@ export async function register(ctx: any, deps: NudgeDeps = {}): Promise<void> {
         .map((part) => part.text)
         .join("\n")
 
-      const subagent = subagentClaimNudge(last)
+      const subagent = subagentClaimNudge(messages)
       const nudge = subagent ?? waitClaimNudge(text, background, sessionID)
       if (!nudge) {
         // Judged and quiet: a later idle on this message decides nothing new.

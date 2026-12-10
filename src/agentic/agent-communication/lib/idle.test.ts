@@ -9,6 +9,7 @@ import {
   markerForReport,
   markerFromOutput,
   textParts,
+  turnMessages,
   waitEvidenceParts,
 } from "./idle"
 
@@ -33,6 +34,45 @@ describe("lastAssistantMessage", () => {
 
   test("returns undefined for non-array input", () => {
     expect(lastAssistantMessage(undefined)).toBeUndefined()
+  })
+
+  test("reads a top-level role as well as info.role", () => {
+    // The turn rule accepts both spellings, so the two must not disagree on a
+    // payload one of them claims to support.
+    expect(lastAssistantMessage([{ role: "assistant", parts: [] }])).toEqual({ role: "assistant", parts: [] })
+  })
+})
+
+describe("turnMessages", () => {
+  const user = { info: { role: "user", id: "u" }, parts: [] }
+  const assistant = { info: { role: "assistant", id: "a" }, parts: [] }
+
+  test("keeps everything after the last user message", () => {
+    const a1 = { info: { role: "assistant", id: "a1" }, parts: [] }
+    const a2 = { info: { role: "assistant", id: "a2" }, parts: [] }
+    expect(turnMessages([user, a1, a2])).toEqual([a1, a2])
+    expect(turnMessages([user, a1, user, a2])).toEqual([a2])
+  })
+
+  test("a delegation raised before the last user message is not in the turn", () => {
+    const turn = turnMessages([user, assistant, user, assistant])
+    expect(turn).toHaveLength(1)
+    expect(turn[0]).toBe(assistant)
+  })
+
+  test("an empty turn stays empty", () => {
+    expect(turnMessages([user])).toEqual([])
+    expect(turnMessages([])).toEqual([])
+  })
+
+  test("a single message is its own turn", () => {
+    expect(turnMessages(assistant)).toEqual([assistant])
+    expect(turnMessages(undefined)).toEqual([])
+    expect(turnMessages("nonsense")).toEqual([])
+  })
+
+  test("a non-object element never enters the turn", () => {
+    expect(turnMessages([user, 5, assistant])).toEqual([assistant])
   })
 })
 

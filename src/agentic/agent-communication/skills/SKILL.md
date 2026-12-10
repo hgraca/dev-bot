@@ -22,15 +22,15 @@ Provides the `agent-communication` tool: validates that an assistant message end
 agent-communication --msg-file <path>
 ```
 
-| Parameter    | Required | Description                                                                                         |
-| ------------ | -------- | --------------------------------------------------------------------------------------------------- |
-| `--msg-file` | yes      | Path to a JSON message file to validate. Pass `-` (or `/dev/stdin`) to read the message from stdin. |
-| `validate`   | no       | Optional subcommand — accepted and ignored (the tool only validates).                               |
-| `mcp-meta`   | no       | Print the tool's MCP metadata (JSON) and exit — used for tool discovery.                            |
+| Parameter    | Required | Description                                                                                                                                                                           |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--msg-file` | yes      | Path to a JSON message file to validate: one message object, or an array of them for a single turn (evidence is read across the turn). Pass `-` (or `/dev/stdin`) to read from stdin. |
+| `validate`   | no       | Optional subcommand — accepted and ignored (the tool only validates).                                                                                                                 |
+| `mcp-meta`   | no       | Print the tool's MCP metadata (JSON) and exit — used for tool discovery.                                                                                                              |
 
 ## Output Format
 
-The tool prints `[agent-communication] OK — terminal marker found: <MARKER>` on success (the suffix names the marker leading the last line, and is absent when the message only quotes one mid-body), `[agent-communication] OK — empty message, nothing to validate` when there is no content to check, and `[agent-communication] Missing terminal marker. Last line: "…"` on failure. Exit codes: `0` marker found (or nothing to validate), `1` marker missing, `2` file-not-found / parse error / missing `jq`, `3` a turn-ender the message does not back (only with `--require-wait`) — a `[WAITING_FOR_PTY]` with no started wait, or a `[WAITING_FOR_SUBAGENT]` with no delegation call that did not error.
+The tool prints `[agent-communication] OK — terminal marker found: <MARKER>` on success (the suffix names the marker leading the last line, and is absent when the message only quotes one mid-body), `[agent-communication] OK — empty message, nothing to validate` when there is no content to check, and `[agent-communication] Missing terminal marker. Last line: "…"` on failure. Exit codes: `0` marker found (or nothing to validate), `1` marker missing, `2` file-not-found / parse error / missing `jq` / a payload that is neither a message object nor an array of them / a `--require-wait` check that could not run, `3` a turn-ender the turn does not back (only with `--require-wait`) — a `[WAITING_FOR_PTY]` with no started wait, or a `[WAITING_FOR_SUBAGENT]` with no delegation call that did not error.
 
 ## Post-Delegation Verification
 
@@ -92,7 +92,7 @@ The first four are **work-terminal** — they end the assignment. The two `[WAIT
 
 **Using `[WAITING_FOR_PTY]`** — signal it when you end your turn to await a PTY process (a `sleep`, build, or test run spawned with `notifyOnExit`); the exit notification wakes you and you continue. It is deliberately distinct from `[PARTIAL]`: the work is progressing under a process you are waiting on, not stalled, so it must not be treated as a defect or escalated.
 
-**Start the wait first, and make the marker the last thing you emit.** It asserts a running process, so it does not hold when the call failed or never happened — that case is `[BLOCKED]`, with the failure surfaced. The module's idle pass enforces this: it re-validates the last assistant message with `--require-wait`, and on opencode v2 and Claude Code it also tells you, in the same execution, so a claim with nothing behind it never stands as a finished turn. Two variants are not that case: a session that cannot wait at all (a subagent on a harness that blocks `pty_*`, or a harness with no PTY) runs the long job as a blocking call with an explicit `timeout` and reports its result; and a wait that already finished is not a wait — read its result and continue, `[PARTIAL]` if work remains. `devbot:shell-strategy` carries the mechanism.
+**Start the wait first, and make the marker the last thing you emit.** It asserts a running process, so it does not hold when the call failed or never happened — that case is `[BLOCKED]`, with the failure surfaced. The module's idle pass enforces this: it re-validates the last assistant turn with `--require-wait`, and on opencode v2 and Claude Code it also tells you, in the same execution, so a claim with nothing behind it never stands as a finished turn. Two variants are not that case: a session that cannot wait at all (a subagent on a harness that blocks `pty_*`, or a harness with no PTY) runs the long job as a blocking call with an explicit `timeout` and reports its result; and a wait that already finished is not a wait — read its result and continue, `[PARTIAL]` if work remains. `devbot:shell-strategy` carries the mechanism.
 
 **Using `[WAITING_FOR_SUBAGENT]`** — signal it when you end your turn to await a subagent you
 delegated to, on a harness whose delegation returns while the child still runs; the child's

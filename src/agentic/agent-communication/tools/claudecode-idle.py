@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 # ---
-# description: Rebuild the last assistant turn of a Claude Code transcript as a validator message
+# description: Rebuild the last assistant turn of a Claude Code transcript as validator messages
 # ---
 # =============================================================================
 # src/agentic/agent-communication/tools/claudecode-idle.py
 # Claude Code writes one JSONL record per content block, repeating the message
-# id (src/harnesses/claudecode/stats.py documents the shape), so the last turn
-# is every record sharing the last assistant message id — not the last line.
+# id (src/harnesses/claudecode/stats.py documents the shape). The turn ends at
+# the last assistant message and starts after the last real user instruction —
+# a user record carrying only tool results is the harness answering a call, not
+# a new instruction, so a backgrounded delegation stays inside the turn.
+#
+# The turn is emitted as one validator message per record: a delegation and the
+# text that ends the turn are never in the same message, and judging one
+# message alone reports a legitimate pause as unbacked.
 #
 # Transcripts grow for the life of a session, so the file is read from its end:
-# a bounded window that widens until the whole selected turn is inside it.
+# a bounded window that widens until the whole turn is inside it.
 # =============================================================================
 
 import argparse
@@ -23,10 +29,14 @@ MAX_WINDOW_BYTES = 8 * 1024 * 1024
 
 
 def _records(path, window):
-    """Assistant records inside the trailing window, oldest first.
+    """Message dicts inside the trailing window, oldest first.
 
-    Returns the records and whether the window started mid-file, which is how
-    a scan knows a turn may continue before what it read.
+    Assistant and user messages are both kept: the turn starts at the last user
+    instruction, so a window that does not reach one cannot be shown to hold the
+    whole turn.
+
+    Returns the records and whether the window started mid-file, which is how a
+    scan knows the turn may continue before what it read.
     """
     size = os.path.getsize(path)
     start = max(0, size - window)
@@ -50,55 +60,34 @@ def _records(path, window):
             continue
         message = record.get("message") if isinstance(record.get("message"), dict) else {}
         role = message.get("role") or record.get("type") or ""
-        if role == "assistant":
+        if role in ("assistant", "user"):
             out.append(message)
     return out, start > 0
 
 
-def last_turn(path):
-    size = os.path.getsize(path)
-    window = min(WINDOW_BYTES, size)
-    while True:
-        records, truncated = _records(path, window)
-        if records:
-            message_id = records[-1].get("id")
-            # The selected turn is truncated while the window's oldest record
-            # belongs to it: widen rather than publish a partial turn. An
-            # id-less turn is a single record and cannot be widened for, so
-            # the scan stops instead of re-reading the file on every Stop.
-            if (
-                not truncated
-                or message_id is None
-                or records[0].get("id") != message_id
-            ):
-                break
-        # Nothing left to read: a partial turn is not published, and the cap
-        # must end the scan rather than spin on a window that cannot grow.
-        if window >= size or window >= MAX_WINDOW_BYTES:
-            return None
-        window = min(window * 2, size, MAX_WINDOW_BYTES)
+def _blocks(message):
+    content = message.get("content")
+    if isinstance(content, list):
+        return [block for block in content if isinstance(block, dict)]
+    return []
 
-    message = records[-1]
-    message_id = message.get("id")
-    # Without an id the turn is a single record; with one, every record sharing
-    # it belongs to the same turn.
-    turn = [m for m in records if m.get("id") == message_id] if message_id else [message]
 
+def _is_user_prompt(message):
+    """A user record that carries an instruction, not only a tool's answer."""
+    if message.get("role") != "user":
+        return False
+    content = message.get("content")
+    if isinstance(content, str):
+        return bool(content.strip())
+    blocks = _blocks(message)
+    # A record with no blocks is the user speaking; tool results are the harness.
+    return not blocks or any(block.get("type") != "tool_result" for block in blocks)
+
+
+def _message_for(record, errored):
+    """One record as one validator message: its own text, its own tool calls."""
     texts, tools = [], []
-    blocks = [
-        block
-        for record in turn
-        for block in (record.get("content") or [])
-        if isinstance(block, dict)
-    ]
-    # A tool_result may follow its tool_use in the same turn, so the errors are
-    # collected first: an errored call is not evidence the validator may accept.
-    errored = {
-        str(block.get("tool_use_id")): True
-        for block in blocks
-        if block.get("type") == "tool_result" and block.get("is_error")
-    }
-    for block in blocks:
+    for block in _blocks(record):
         kind = block.get("type")
         if kind == "text":
             texts.append(str(block.get("text") or ""))
@@ -114,8 +103,51 @@ def last_turn(path):
                     "background": bool(args.get("background") or args.get("run_in_background")),
                 }
             )
-    parts = [{"type": "text", "text": "\n".join(texts)}] + tools
-    return {"info": {"role": "assistant"}, "parts": parts}
+    return {"info": {"role": "assistant"}, "parts": [{"type": "text", "text": "\n".join(texts)}] + tools}
+
+
+def last_turn(path):
+    """The messages of the transcript's last turn, oldest first."""
+    size = os.path.getsize(path)
+    window = min(WINDOW_BYTES, size)
+    while True:
+        records, truncated = _records(path, window)
+        end = None
+        for i in range(len(records) - 1, -1, -1):
+            if records[i].get("role") == "assistant":
+                end = i
+                break
+        start = None
+        if end is not None:
+            for i in range(end - 1, -1, -1):
+                if _is_user_prompt(records[i]):
+                    start = i
+                    break
+        # A truncated window that never reaches an instruction may be missing
+        # the start of the turn: widen rather than publish a partial one.
+        if not truncated or start is not None:
+            break
+        # Nothing left to read, or at the cap: a partial turn is not published.
+        if window >= size or window >= MAX_WINDOW_BYTES:
+            return []
+        window = min(window * 2, size, MAX_WINDOW_BYTES)
+
+    if end is None:
+        return []
+    window = records[(start + 1) if start is not None else 0 :]
+    turn = [r for r in window if r.get("role") == "assistant"]
+    if not turn:
+        return []
+
+    # A user record carries a call's outcome, so errors come from the whole
+    # window; an errored call is not evidence the validator may accept.
+    errored = {
+        str(block.get("tool_use_id")): True
+        for record in window
+        for block in _blocks(record)
+        if block.get("type") == "tool_result" and block.get("is_error")
+    }
+    return [_message_for(record, errored) for record in turn]
 
 
 def main():
@@ -123,13 +155,13 @@ def main():
     parser.add_argument("--transcript", required=True)
     args = parser.parse_args()
 
-    message = last_turn(args.transcript)
-    if not message:
+    messages = last_turn(args.transcript)
+    if not messages:
         return 0
-    text = message["parts"][0]["text"]
-    if not text and not any(p["type"] == "tool" for p in message["parts"]):
+    text = "\n".join(part["text"] for m in messages for part in m["parts"] if part["type"] == "text")
+    if not text.strip() and not any(part["type"] == "tool" for m in messages for part in m["parts"]):
         return 0
-    json.dump(message, sys.stdout)
+    json.dump(messages, sys.stdout)
     return 0
 
 

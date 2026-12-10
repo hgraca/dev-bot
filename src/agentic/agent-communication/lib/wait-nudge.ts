@@ -2,7 +2,14 @@
 // A turn-ender with nothing behind it earns
 // the same sentence the validator prints.
 
-import { claimsSubagent, claimsWait, textParts, waitEvidenceParts } from "./idle"
+import {
+  claimsSubagent,
+  claimsWait,
+  lastAssistantMessage,
+  textParts,
+  turnMessages,
+  waitEvidenceParts,
+} from "./idle"
 
 /** The sentence a wait claim without a wait earns; the validator prints it too. */
 export const NUDGE_TEXT =
@@ -40,15 +47,22 @@ export function waitClaimNudge(
 
 /**
  * The nudge a delegation claim earns, or null.
- * Takes the message: one normalisation site.
+ * Takes the turn — every message since the last user message — because a host
+ * writes one message per step: the call and the closing text are never in the
+ * same one. A single message is its own turn.
  */
-export function subagentClaimNudge(message: { parts?: unknown[] } | undefined): string | null {
-  if (!claimsSubagent(textParts(message).map((part) => part.text).join("\n"))) return null
-  const delegated = waitEvidenceParts(message).some(
-    (part) =>
-      part.status !== "error" &&
-      (part.tool === "subagent" ||
-        ((part.tool === "task" || part.tool === "agent") && part.background)),
+export function subagentClaimNudge(messages: unknown): string | null {
+  const turn = turnMessages(messages)
+  const last = lastAssistantMessage(turn)
+  if (!last) return null
+  if (!claimsSubagent(textParts(last).map((part) => part.text).join("\n"))) return null
+  const delegated = turn.some((message) =>
+    waitEvidenceParts(message).some(
+      (part) =>
+        part.status !== "error" &&
+        (part.tool === "subagent" ||
+          ((part.tool === "task" || part.tool === "agent") && part.background)),
+    ),
   )
   return delegated ? null : SUBAGENT_NUDGE_TEXT
 }

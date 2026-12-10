@@ -16,30 +16,32 @@ work is done, blocked, or needs input. The canonical marker set — definitions 
 owned by the `devbot:agent-communication` skill; this page does not restate it.
 
 One rule is checked mechanically. On `session.idle` the module's hook re-validates the last
-assistant message with `--require-wait`: a turn-ender whose message carries no evidence behind it
+assistant turn with `--require-wait`: a turn-ender whose turn carries no evidence behind it
 fails with that reason — `[WAITING_FOR_PTY]` with no completed `pty_spawn` and no `bash`/`shell` at
 `background: true`, `[WAITING_FOR_SUBAGENT]` with no delegation call that did not error. The flag is opt-in
-because only a caller holding the message's tool parts can judge it; a text-only invocation keeps
-marker-only semantics. The same pass names the marker the message actually ends on (the one leading
-the last line), so a caller never has to re-derive it.
+because only a caller holding the turn's tool parts can judge it; a text-only invocation keeps
+marker-only semantics. A turn is everything after the last user message: a host writes one message
+per step, so the call and the text that ends the turn are never in the same one. The same pass names
+the marker the turn actually ends on (the one leading the last line), so a caller never has to
+re-derive it.
 
 ## When the claim has nothing behind it
 
 An unbacked claim is not only logged. The host that can reach the agent says so, in the same
 execution, so the turn is never taken as final.
 
-| Host        | What it checks                                        | What it does                                       |
-| ----------- | ----------------------------------------------------- | -------------------------------------------------- |
-| opencode v2 | the host's running work, and the message's tool parts | steers a synthetic message into the same execution |
-| Claude Code | `--require-wait` over the transcript                  | answers the `Stop` with the sentence as guidance   |
+| Host        | What it checks                                     | What it does                                       |
+| ----------- | -------------------------------------------------- | -------------------------------------------------- |
+| opencode v2 | the host's running work, and the turn's tool parts | steers a synthetic message into the same execution |
+| Claude Code | `--require-wait` over the transcript's last turn   | answers the `Stop` with the sentence as guidance   |
 
 The v2 pass decides a wait from what the harness says is still running, and a delegation from the
-message's own tool parts. A wait is judged only when the host supplies its `background` list — an
+turn's own tool parts. A wait is judged only when the host supplies its `background` list — an
 empty one counts, and a host that omits it stays quiet. Then only a non-delegation job of this
 session backs the claim, so a wait with just a delegation behind it is nudged. A delegation claim is
-nudged unless its message carries a delegation call that did not error. The validator reads the
-message for both, so the two agree on a delegation and differ on a wait
-only in where they read it. There is no nudge limit — a turn
+nudged unless its turn carries a delegation call that did not error. The validator reads the turn
+for both, so the two agree on a delegation and differ on a wait only in where they read it. There is
+no nudge limit — a turn
 that repeats the claim is corrected again. On Claude Code the platform itself stops honouring
 consecutive `Stop` continuations past its own limit: the hook still runs, but its guidance is no
 longer acted on. A v2 host has no such ceiling, so an agent that never starts the wait keeps being

@@ -174,6 +174,76 @@ PY
   assert_output --partial "--state-label idle=working (subagent)"
 }
 
+# Claude Code writes the tool result as a user record between the call and the
+# text that ends the turn. That result is the harness answering a call, not a new
+# instruction, so the delegation is still inside the turn — judging the last
+# message alone reports a legitimate pause as unbacked.
+_split_turn_transcript() {
+  local path="${SANDBOX}/$1.jsonl"
+  python3 - "$path" "$2" <<'PY'
+import json, sys
+path, second_prompt = sys.argv[1], sys.argv[2] == "yes"
+records = [
+    {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "gather context"}]}},
+    {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "tu_1", "name": "Task", "input": {"run_in_background": True}}]}},
+    {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "tu_1", "content": "task_1"}]}},
+]
+if second_prompt:
+    records.append({"type": "user", "message": {"role": "user", "content": [
+        {"type": "text", "text": "and now something else"}]}})
+records.append({"type": "assistant", "message": {"role": "assistant", "content": [
+    {"type": "text", "text": "Scout is gathering.\n\n[WAITING_FOR_SUBAGENT]"}]}})
+with open(path, "w") as f:
+    for record in records:
+        f.write(json.dumps(record) + "\n")
+print(path)
+PY
+}
+
+@test "a delegation in an earlier message of the same turn backs the marker" {
+  t="$(_split_turn_transcript split no)"
+  run bash "${SCRIPT}" --transcript "${t}"
+  assert_success
+  [[ -z "$(_guidance "$output")" ]] || fail "expected no nudge (got: $output)"
+  run cat "${HERDR_CALLS}"
+  assert_output --partial "--token devbot=WAITING_FOR_SUBAGENT"
+}
+
+@test "a delegation from before the last instruction backs nothing" {
+  t="$(_split_turn_transcript split-old yes)"
+  run bash "${SCRIPT}" --transcript "${t}"
+  assert_success
+  [[ "$(_guidance "$output")" == *"delegated nothing"* ]] || fail "expected the nudge (got: $output)"
+}
+
+@test "an errored delegation reported in a user record backs nothing" {
+  # Claude Code reports a tool's failure in a user record, not in the
+  # assistant's. Missing it marks a failed delegation as live, which silences
+  # the nudge for a turn that is actually stalled.
+  t="${SANDBOX}/errored-split.jsonl"
+  python3 - "$t" <<'PY'
+import json, sys
+records = [
+    {"type": "user", "message": {"role": "user", "content": [
+        {"type": "text", "text": "gather context"}]}},
+    {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": "tu_1", "name": "Task", "input": {"run_in_background": True}}]}},
+    {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "tu_1", "is_error": True, "content": "boom"}]}},
+    {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "text", "text": "Scout is gathering.\n\n[WAITING_FOR_SUBAGENT]"}]}},
+]
+with open(sys.argv[1], "w") as f:
+    for record in records:
+        f.write(json.dumps(record) + "\n")
+PY
+  run bash "${SCRIPT}" --transcript "${t}"
+  assert_success
+  [[ "$(_guidance "$output")" == *"delegated nothing"* ]] || fail "expected the nudge (got: $output)"
+}
+
 @test "the guidance does not depend on a herdr pane" {  t="$(_transcript waiting-outside '[WAITING_FOR_PTY]')"
   unset HERDR_ENV
   run bash "${SCRIPT}" --transcript "${t}"

@@ -30,6 +30,7 @@ interface RunOptions {
   messages?: unknown[]
   sessions?: Record<string, unknown>
   client?: unknown
+  written?: any[]
 }
 
 async function idle(options: RunOptions) {
@@ -40,7 +41,10 @@ async function idle(options: RunOptions) {
       validations += 1
       return options.result
     },
-    writeMessage: () => ({ file: "/tmp/devbot-test-message.json", cleanup() {} }),
+    writeMessage: (message: any) => {
+      options.written?.push(message)
+      return { file: "/tmp/devbot-test-message.json", cleanup() {} }
+    },
     report: async (plan) => {
       plans.push(plan)
       return true
@@ -72,6 +76,33 @@ afterEach(() => {
 })
 
 describe("publishing the marker", () => {
+  test("the validator reads the whole turn, not only its last message", async () => {
+    // The host writes one message per step, so a delegation and the text that
+    // ends the turn are never in the same message. Handing over the last
+    // message alone reports every legitimate pause as unbacked.
+    const written: any[] = []
+    const call = { type: "tool", name: "subagent", state: { status: "completed" } }
+    const { validations } = await idle({
+      result: { status: 0, stdout: "terminal marker found: WAITING_FOR_SUBAGENT", stderr: "" },
+      messages: [
+        { info: { role: "user", id: "u1" }, parts: [{ type: "text", text: "gather context" }] },
+        { info: { role: "assistant", id: "a1" }, parts: [call] },
+        {
+          info: { role: "assistant", id: "a2" },
+          parts: [{ type: "text", text: "Scout is gathering.\n[WAITING_FOR_SUBAGENT]" }],
+        },
+      ],
+      written,
+    })
+
+    expect(validations).toBe(1)
+    expect(written).toHaveLength(1)
+    const entries = written[0] as any[]
+    expect(entries).toHaveLength(2)
+    expect(entries[0].parts.some((part: any) => part.type === "tool")).toBe(true)
+    expect(entries[1].parts[0].text).toContain("[WAITING_FOR_SUBAGENT]")
+  })
+
   test("a pass publishes the marker the validator named", async () => {
     const { plans } = await idle({
       result: { status: 0, stdout: "OK — terminal marker found: PARTIAL", stderr: "" },

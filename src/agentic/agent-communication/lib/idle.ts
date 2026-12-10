@@ -6,7 +6,30 @@
 export function lastAssistantMessage(messages: unknown): any | undefined {
   return [...(Array.isArray(messages) ? messages : [])]
     .reverse()
-    .find((m: any) => m?.info?.role === "assistant")
+    .find((m: any) => roleOf(m) === "assistant")
+}
+
+/** A message's role, whichever shape the harness reports it in. */
+function roleOf(message: any): string {
+  return String(message?.info?.role ?? message?.role ?? "")
+}
+
+/**
+ * The messages of the turn ending at `messages`' last entry: everything after
+ * the last user message. A host writes one message per step, so a turn's tool
+ * calls and its closing text land in different messages — judging one message
+ * calls a real delegation unbacked. A single message is its own turn.
+ */
+export function turnMessages(messages: unknown): any[] {
+  if (!Array.isArray(messages)) {
+    return messages && typeof messages === "object" ? [messages] : []
+  }
+  const items = messages.filter((m) => m && typeof m === "object")
+  let start = 0
+  items.forEach((m: any, i) => {
+    if (roleOf(m) === "user") start = i + 1
+  })
+  return items.slice(start)
 }
 
 /** A message's text parts, as the validator reads them. */

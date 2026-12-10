@@ -7,6 +7,7 @@ import {
   lastAssistantMessage,
   markerForReport,
   textParts,
+  turnMessages,
   waitEvidenceParts,
 } from "../../lib/idle"
 import { runValidator, writeMessageFile, type ValidatorResult } from "../../lib/validator"
@@ -60,16 +61,21 @@ export function makeOnSessionIdleValidate(deps: IdleDeps = {}): Plugin {
       await report(plan)
     }
 
-    async function validate(sessionId: string, message: any): Promise<void> {
-      const messageId: string | undefined = message?.info?.id
+    async function validate(sessionId: string, turn: any[]): Promise<void> {
+      const messageId: string | undefined = lastAssistantMessage(turn)?.info?.id
       if (!messageId || checked.get(sessionId) === messageId) return
 
       let written: { file: string; cleanup(): void } | undefined
       try {
         inFlight.add(sessionId)
-        // Text first, then the flattened tool parts the wait check reads.
-        const parts = [...textParts(message), ...waitEvidenceParts(message)]
-        written = writeMessage({ info: { role: "assistant" }, parts })
+        // One entry per message of the turn, text first then the flattened tool
+        // parts: the call and the text that ends the turn are never in the same
+        // message, so the wait check reads its evidence across the turn.
+        const entries = turn.map((message) => ({
+          info: { role: "assistant" },
+          parts: [...textParts(message), ...waitEvidenceParts(message)],
+        }))
+        written = writeMessage(entries)
         const result = await validateMessage(written.file)
         if (isFinding(result.status)) {
           logger.warn(
@@ -111,15 +117,15 @@ export function makeOnSessionIdleValidate(deps: IdleDeps = {}): Plugin {
           return // messages unavailable — the next idle will retry
         }
 
-        const last = lastAssistantMessage(messages)
+        const last = lastAssistantMessage(turnMessages(messages))
         const messageId: string | undefined = last?.info?.id
         if (!last || !messageId) return
         if (checked.get(sessionId) === messageId) return
         if (inFlight.has(sessionId)) {
-          pending.set(sessionId, last)
+          pending.set(sessionId, turnMessages(messages))
           return
         }
-        await validate(sessionId, last)
+        await validate(sessionId, turnMessages(messages))
       },
     }
   }

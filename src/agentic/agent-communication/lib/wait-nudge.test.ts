@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { NUDGE_TEXT, SUBAGENT_NUDGE_TEXT, subagentClaimNudge, waitClaimNudge } from "./wait-nudge"
-import { waitEvidenceParts } from "./idle"
+import { textParts, turnMessages, waitEvidenceParts } from "./idle"
 
 const SESSION = "ses_1"
 const own = { kind: "shell", sessionID: SESSION, shellID: "sh_1", command: "make test" }
@@ -137,6 +137,64 @@ describe("parity with the validator", () => {
 
     expect(bareRun.exitCode).toBe(3)
     expect(subagentClaimNudge(bare)).toBe(SUBAGENT_NUDGE_TEXT)
+  })
+
+  // The turn rule is implemented twice — `turnMessages` in TypeScript, `scope`
+  // in jq — so each shape is asserted against both readers at once. A later edit
+  // to either copy is then caught by the pair disagreeing.
+  function runOn(messages: unknown) {
+    const dir = mkdtempSync(join(tmpdir(), "wait-nudge-"))
+    const file = join(dir, "message.json")
+    writeFileSync(file, JSON.stringify(messages))
+    const tool = join(import.meta.dir, "../tools/agent-communication.mcp.sh")
+    const run = Bun.spawnSync(["bash", tool, "--msg-file", file, "--require-wait"])
+    rmSync(dir, { recursive: true, force: true })
+    return run
+  }
+
+  function asValidatorEntries(messages: any[]) {
+    // Reality: the hook hands over the turn's messages, each flattened as one
+    // assistant entry. The jq `scope` then sees no user boundary to cut at,
+    // exactly as `turnMessages` already cut it on this side.
+    return turnMessages(messages).map((message) => ({
+      info: { role: "assistant" },
+      parts: [...textParts(message), ...waitEvidenceParts(message)],
+    }))
+  }
+
+  const delegation = { type: "tool", name: "subagent", state: { status: "completed" } }
+  const prompt = { info: { role: "user" }, parts: [{ type: "text", text: "go" }] }
+  const claim = "[WAITING_FOR_SUBAGENT]"
+
+  test("both readers back a delegation raised earlier in the same turn", () => {
+    const messages = [prompt, turn("Running scout.", [delegation]), turn(claim)]
+
+    expect(subagentClaimNudge(messages)).toBeNull()
+    expect(runOn(asValidatorEntries(messages)).exitCode).toBe(0)
+  })
+
+  test("both readers reject a delegation from an earlier turn", () => {
+    const messages = [
+      prompt,
+      turn("Running scout.", [delegation]),
+      { info: { role: "user" }, parts: [{ type: "text", text: "next thing" }] },
+      turn(claim),
+    ]
+
+    expect(subagentClaimNudge(messages)).toBe(SUBAGENT_NUDGE_TEXT)
+    expect(runOn(asValidatorEntries(messages)).exitCode).toBe(3)
+  })
+
+  test("both readers stay quiet on an empty turn", () => {
+    expect(subagentClaimNudge([])).toBeNull()
+    expect(runOn([]).exitCode).toBe(0)
+  })
+
+  test("both readers stay quiet when the turn ends on a user entry", () => {
+    const messages = [prompt, turn("Running scout.", [delegation]), prompt]
+
+    expect(subagentClaimNudge(messages)).toBeNull()
+    expect(runOn(asValidatorEntries(messages)).exitCode).toBe(0)
   })
 })
 
