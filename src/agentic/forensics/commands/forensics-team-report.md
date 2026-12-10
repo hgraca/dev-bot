@@ -72,7 +72,7 @@ mined views (`--mine-top N`, default 3, `--no-mine` to skip); missing language e
 provisioned per project before mining.
 
 Add `--exclude <alias,...>` for anyone the user chose to leave out — a canonical name, an address or a
-login each resolve to the same person, and they move from the human tables to an *Excluded* line.
+login each resolve to the same person, and they move from the human tables to an _Excluded_ line.
 
 ## 6. Fill in `## Analysis & recommendations`
 
