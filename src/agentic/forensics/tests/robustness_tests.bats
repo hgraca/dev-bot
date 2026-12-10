@@ -42,10 +42,11 @@ setup() {
   git -C "${repo}" config user.name t
   echo 'export const a = 1;' >"${repo}/src/a.ts"
   git -C "${repo}" add -A
-  git -C "${repo}" commit -qm "feat: seed"
+  GIT_AUTHOR_DATE="2026-06-01T12:00:00+00:00" GIT_COMMITTER_DATE="2026-06-01T12:00:00+00:00" \
+    git -C "${repo}" commit -qm "feat: seed"
 
   run env FORENSICS_STORAGE_DIR="${BATS_TEST_TMPDIR}/no-engines" bash "${TOOL}" mine "${repo}" \
-    --since 2026-01-01 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/a.sqlite" \
+    --since 2026-01-01 --until 2026-12-31 --db "${BATS_TEST_TMPDIR}/a.sqlite" \
     --granularity unit --format json
   [ "$status" -eq 0 ]
   [[ "$output" == *'"ok": false'* ]]
@@ -60,10 +61,11 @@ setup() {
   git -C "${repo}" config user.name t
   echo hi >"${repo}/README.md"
   git -C "${repo}" add -A
-  git -C "${repo}" commit -qm "docs: seed"
+  GIT_AUTHOR_DATE="2026-06-01T12:00:00+00:00" GIT_COMMITTER_DATE="2026-06-01T12:00:00+00:00" \
+    git -C "${repo}" commit -qm "docs: seed"
 
   run env FORENSICS_STORAGE_DIR="${BATS_TEST_TMPDIR}/no-engines" bash "${TOOL}" mine "${repo}" \
-    --since 2026-01-01 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/b.sqlite" \
+    --since 2026-01-01 --until 2026-12-31 --db "${BATS_TEST_TMPDIR}/b.sqlite" \
     --granularity unit --format json
   [ "$status" -eq 0 ]
   [[ "$output" == *'"ok": true'* ]]
@@ -81,10 +83,11 @@ setup() {
   git -C "${repo}" config user.name t
   echo 'export const a = 1;' >"${repo}/src/a.ts"
   git -C "${repo}" add -A
-  git -C "${repo}" commit -qm "feat: seed"
+  GIT_AUTHOR_DATE="2026-06-01T12:00:00+00:00" GIT_COMMITTER_DATE="2026-06-01T12:00:00+00:00" \
+    git -C "${repo}" commit -qm "feat: seed"
 
   run env FORENSICS_STORAGE_DIR="${BATS_TEST_TMPDIR}/no-engines" bash "${TOOL}" run "${repo}" \
-    --since 2026-01-01 --until 2026-12-09 --db "${BATS_TEST_TMPDIR}/run.sqlite" \
+    --since 2026-01-01 --until 2026-12-31 --db "${BATS_TEST_TMPDIR}/run.sqlite" \
     --out "${BATS_TEST_TMPDIR}/run.md"
   [ "$status" -eq 0 ]
   [[ "$output" == *"unit extraction failed for every file"* ]]
