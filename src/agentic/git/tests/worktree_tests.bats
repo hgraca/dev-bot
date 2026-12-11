@@ -496,6 +496,32 @@ worktree() {
   assert_equal "$(ls -ld "$wt/.env" | cut -c1-10)" "-rw-------"
 }
 
+@test "create: copies the devbot configs a worktree's tools resolve against" {
+  # Machine-local and gitignored, so a worktree without them reads the global
+  # defaults instead of this project's module set. The project config keeps the
+  # fixture's pins: resolution falls back to the global config without them.
+  printf '{"devbot_dir":".agents","workspace":{"workflow":"worktrees"},"modules":{}}\n' \
+    > "$WORK/.devbot.project.jsonc"
+  printf '{"modules":{}}\n' > "$WORK/.devbot.global.jsonc"
+  printf 'abc123\n' > "$WORK/.devbot.project.sha"
+
+  worktree create feat/config
+
+  assert_success
+  local wt="$WORKTREES/feat-config" name
+  for name in .devbot.global.jsonc .devbot.project.jsonc; do
+    assert [ -f "$wt/$name" ]
+    assert [ ! -L "$wt/$name" ]
+    assert_equal "$(cat "$wt/$name")" "$(cat "$WORK/$name")"
+    run bash -c "grep -qxF '/$name' '$WORK/.git/info/exclude'"
+    assert_success
+  done
+
+  # The baseline stays behind: a matching hash would tell the first `devbot`
+  # start the wiring is current, and this worktree has none.
+  assert [ ! -e "$wt/.devbot.project.sha" ]
+}
+
 @test "create: a rewrite in the worktree leaves the main checkout's .env alone" {
   # The acceptance criterion behind the copy. The append comes first on purpose:
   # through a link it lands in the main checkout's file — the write-through the
@@ -650,15 +676,19 @@ worktree() {
   assert_success
 }
 
-@test "create: writes no runtime ignore for a project that has none" {
+@test "create: writes a runtime entry only for a path the project has" {
   # An unnecessary entry hides a root-level .env the developer adds later, in
-  # the main checkout too: nothing removes it again.
+  # the main checkout too: nothing removes it again. The fixture's project
+  # config is its only runtime file, so it is the section's entire body.
   worktree create feat/no-runtime-ignore
   assert_success
 
-  run bash -c "grep -c 'linked runtime state' '$WORK/.git/info/exclude' || true"
+  run bash -c "sed -n '/>>> DEVBOT - linked runtime state/,/<<< DEVBOT - linked runtime/p' '$WORK/.git/info/exclude'"
   assert_success
-  assert_output "0"
+  assert_equal "${#lines[@]}" 3
+  assert_line --index 0 '# >>> DEVBOT - linked runtime state'
+  assert_line --index 1 '/.devbot.project.jsonc'
+  assert_line --index 2 '# <<< DEVBOT - linked runtime state'
 }
 
 @test "create: the runtime ignore is anchored, so a nested .env stays visible" {

@@ -137,9 +137,9 @@ bash "$DEV_BOT_ROOT/src/agentic/git/tools/worktree.sh" create <branch> "${projec
 - hard-links `vendor/` and `node_modules/` from the main checkout into the new worktree — override
   with `--link <dir>` (repeatable) for other ecosystems, or skip with `--no-link` (see
   [Dependencies](#dependencies));
-- brings over the runtime state the main checkout has — `.kube/` and `.certs/` linked, `.env`
-  copied — so the project's own commands work in the worktree on the first try (see
-  [Runtime state](#runtime-state));
+- brings over the runtime state the main checkout has — `.kube/` and `.certs/` linked, `.env` and
+  the gitignored devbot configs copied — so the project's own commands work in the worktree on the
+  first try (see [Runtime state](#runtime-state));
 - warns but proceeds if the main checkout is dirty.
 
 The main checkout's branch is never switched. The tool fails if the branch or worktree path
@@ -265,15 +265,32 @@ exist there, so the first command works.
   checkout's** file, which is how one worktree's database names and git paths end up in the main
   `.env` for good. The kubeconfig and certificates are linked because the writes tools make to them
   (token caches, `update-kubeconfig`) are meant to be shared.
+- **The devbot configs are copied for the same reason `.env` is.** `.devbot.global.jsonc` and
+  `.devbot.project.jsonc` are gitignored and machine-local, so a worktree without them makes every
+  devbot tool fall back to the global defaults: the wrong module set, the wrong harness, the wrong
+  `devbot_dir`. The global one is read from `$DEV_BOT_ROOT`, so the copy only bites where the
+  project _is_ the install; in a consumer checkout it is inert.
+- **The baseline hash is deliberately not copied.** `.devbot.project.sha` records the wiring that
+  matches those configs, and `create` writes no wiring. Copying it would make the hash match in a
+  tree that has none, so the first `devbot` start would skip the reinit and launch a bare harness.
+  Left behind, that start reinits from the copied config and writes a correct baseline.
+- **Neither file refreshes itself.** `devbot reinit` keeps an existing project config, so a worktree
+  created before the main checkout's config changed keeps the snapshot: re-copy the two files, or
+  run `devbot update` for the global one.
+- **A worktree is never registered as a project.** `devbot init` registers its directory in the
+  install's global config; it skips a linked worktree, because the main checkout it belongs to is
+  already registered. `create` puts its worktrees inside that checkout, so the registry's
+  longest-prefix match still resolves them — but a worktree added by hand outside it resolves to
+  nothing, which is the price of not leaving dead paths in the registry.
 - **The copy is a snapshot, taken at `create`.** Later edits in either checkout do not reach the
   other. A project whose targets derive `.env` values from the checkout (database names, host paths)
   rewrites them on its first run in the worktree — that is the intended refresh, not a bug. The
   worktree holds its own copy of whatever the file contains, secrets included, until `remove` deletes
   it with the directory.
-- **A worktree created before this change still has the link.** `create` never replaces a path that
-  already exists, so an in-flight worktree keeps its append-into-main behaviour; replace it by hand
-  with `rm <worktree>/.env && cp -p <main-checkout>/.env <worktree>/.env`, both paths absolute so it
-  is safe from either directory. The ignore entry is already there.
+- **A worktree created before the devbot-config copy still has the link.** `create` never replaces a
+  path that already exists, so an in-flight worktree keeps its append-into-main behaviour; replace it
+  by hand with `rm <worktree>/.env && cp -p <main-checkout>/.env <worktree>/.env`, both paths absolute
+  so it is safe from either directory. The ignore entry is already there.
 - **Absent state is silent.** Unlike a dependency dir, no runtime state is not a defect: the project
   simply keeps none. `--no-link` produces a worktree with none of it.
 - **`--link` does not disturb it.** That flag names dependency dirs; the runtime state still arrives.

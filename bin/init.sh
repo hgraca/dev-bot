@@ -353,6 +353,22 @@ _register_in_global_config() {
     return 0
   fi
 
+  # A linked worktree is not a project of its own: the main checkout it belongs
+  # to is registered. Both dirs are made absolute — git reports the common dir
+  # relatively from a subdirectory, and old git has no --path-format.
+  local git_dir common_dir
+  git_dir="$(git -C "${project_dir}" rev-parse --absolute-git-dir 2>/dev/null || true)"
+  common_dir="$(git -C "${project_dir}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [[ -z "${common_dir}" ]]; then
+    common_dir="$(cd "${project_dir}" 2>/dev/null \
+      && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null \
+      && pwd -P)" || common_dir=""
+  fi
+  if [[ -n "${git_dir}" && -n "${common_dir}" && "${git_dir}" != "${common_dir}" ]]; then
+    _skip "global config — a linked worktree is not a project"
+    return 0
+  fi
+
   local add_project_py="${DEV_BOT_ROOT}/src/_shared/add_project.py"
   local global_config="${DEV_BOT_GLOBAL_CONFIG:-${DEV_BOT_ROOT}/.devbot.global.jsonc}"
   [[ -f "${add_project_py}" && -f "${global_config}" ]] || return 0

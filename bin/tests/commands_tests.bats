@@ -22,8 +22,8 @@ setup() {
   # Isolate the global config: a test here overwrites it to change
   # disabled_modules, so give it a throwaway copy (seeded from the real one)
   # and point the code under test at it — never the developer's real config.
-  # The real one is gitignored and install-generated, so a linked worktree has
-  # none: a minimal config keeps these tests runnable there.
+  # The real one is gitignored and install-generated, so a checkout built before
+  # `create` copied it may have none: the dist fallback keeps this runnable.
   GLOBAL_CONFIG="$(mktemp "${TMPDIR:-/tmp}/devbot-global.XXXXXX")"
   if [[ -f "${PROJECT_ROOT}/.devbot.global.jsonc" ]]; then
     cp "${PROJECT_ROOT}/.devbot.global.jsonc" "${GLOBAL_CONFIG}"

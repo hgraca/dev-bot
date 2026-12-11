@@ -27,8 +27,9 @@
 #                      (default: origin/<default>), then hard-link the
 #                      dependency dirs listed by --link (default: vendor,
 #                      node_modules), symlink the runtime state whose writes
-#                      are shared (.kube, .certs) and copy the .env each
-#                      worktree derives, from the main checkout. Prints the
+#                      are shared (.kube, .certs) and copy the .env and the
+#                      gitignored devbot configs each worktree derives, from the
+#                      main checkout. Prints the
 #                      worktree path (stdout). Refused under the `trunk`
 #                      workflow.
 #   enabled          — print true/false and exit 0/1 for the resolved workflow
@@ -623,7 +624,9 @@ cmd_create() {
   # must not silently drop the state the project needs to run at all.
   if [[ "${no_link}" != "true" ]]; then
     _link_runtime "${root}" "${path}" .kube .certs
-    _copy_runtime "${root}" "${path}" .env
+    # Gitignored config a worktree's tools need; the .sha baseline is left out
+    # so the first `devbot` start reinits and wires this tree.
+    _copy_runtime "${root}" "${path}" .env .devbot.global.jsonc .devbot.project.jsonc
   fi
 
   _copy_static_cache "${root}" "${path}"
@@ -1362,8 +1365,9 @@ Subcommands:
                     hard-link the --link dirs (repeatable; default vendor,
                     node_modules) from the main checkout. --no-link disables.
                     Runtime state in the main checkout is brought over too:
-                    .kube and .certs symlinked, .env copied. --no-link drops
-                    it along with the dependency dirs.
+                    .kube and .certs symlinked; .env and the gitignored .devbot
+                    configs copied. --no-link drops it along with the dependency
+                    dirs.
                     --project names the owning project (default: cwd) — required
                     in a polyrepo session, whose root has no commits.
                     Prints the path (refused under the trunk workflow)
