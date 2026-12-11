@@ -114,7 +114,7 @@ When temporary file needed, use `devbot:thinking` skill.
   - `/path/to/file.ts` — EXISTS (1.2KB) — first line: `import type { Plugin } from "@opencode-ai/plugin"`
   ```
 
-  If any claimed file does not exist on disk, do NOT signal [FINISHED]. Re-write missing file(s) first, then re-verify. Narration without this verification is stall — orchestrator treats it as [PARTIAL] and re-delegates.
+  If any claimed file does not exist on disk, do NOT signal [FINISHED]. Re-write missing file(s) first, then re-verify. Narration without this verification is stall — orchestrator treats it as [BLOCKED] and re-delegates.
 
 - **Place a query by the decision tree, not by habit.** Before writing, moving or copying a query, read `annexes/queries.md` from `devbot:explicit-architecture`, and state in your implementation report or handoff which branch it landed in — a query object, a private method, or built where it is used. For a query object, name what made it one — it is used outside this class, it has more than two `where` conditions, or a controller or command handler needs a specific tool — and name the component that owns the data, where the query and its handler stay even when another component dispatches them. Say too whether one of the cache interfaces applies. The reviewer checks that statement against the tree, so an unstated branch is an unchecked one.
 

@@ -210,7 +210,7 @@ Add `## Regressions and Fix Effectiveness` section to quality report. If skipped
 
 **Skip delta column for iteration 1** (no prior to subtract from). All other columns apply.
 
-Tracker file `storage/self-improvement/improve-planning/iterations_quality.md` has TWO sections — both MUST be updated in same step. Skipping either part leaves iteration in [PARTIAL] state.
+Tracker file `storage/self-improvement/improve-planning/iterations_quality.md` has TWO sections — both MUST be updated in same step. Skipping either part leaves the iteration PARTIAL.
 
 #### Part A — Append row to summary table at top
 
@@ -237,7 +237,7 @@ Under new `## Iteration <n>` heading at bottom of file (after last existing `## 
 
 - Grade
 - Reflection (link to `interactions.md`, RCA, quality report, and all artefacts produced in `iteration-<n>/`)
-- Issues addressed (with [PARTIAL] / HELD / CONFIRMED markers)
+- Issues addressed (with PARTIAL / HELD / CONFIRMED labels)
 - Issues remaining (numbered N<n>.<i>, with severity)
 - Regressions and root-cause-of-regression
 - Effective fixes (mechanism land rate)

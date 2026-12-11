@@ -26,7 +26,7 @@ Structured approach to identifying, classifying, and recovering from failures du
 
 1. Inspect working directory for partial progress.
 2. Save partial progress note per `devbot:thinking` skill (use partial-progress naming convention), summarising what done and what remains.
-3. Signal `[PARTIAL] <summary of what done and what remains>`.
+3. Signal `[BLOCKED] <summary of what done and what remains>`.
 4. Orchestrator re-delegates only incomplete work to fresh session with explicit context.
 5. Never re-delegate already-completed work.
 
@@ -72,7 +72,7 @@ Structured approach to identifying, classifying, and recovering from failures du
 
 **Recovery**:
 
-1. Signal `[PARTIAL] Context limit approaching`.
+1. Signal `[BLOCKED] Context limit approaching — <what remains>`.
 2. Summarize progress and remaining work.
 3. Orchestrator re-delegates with only essential context for remaining work.
 4. Do not attempt to continue with degraded output quality.
@@ -106,9 +106,9 @@ Failure detected
   ├── Tool/environment issue? → E3: Retry, then [BLOCKED]
   ├── Instructions contradictory? → E2: [BLOCKED] with specifics
   ├── Session making progress?
-  |     ├── No → E1: [PARTIAL], re-delegate
+  |     ├── No → E1: [BLOCKED], re-delegate
   |     └── Yes, but tests keep failing → E4: Stop, fresh analysis
-  ├── Output quality degrading? → E5: [PARTIAL], summarize
+  ├── Output quality degrading? → E5: [BLOCKED], summarize
   ├── Work going beyond plan? → E6: Stop, document follow-up
   └── No example to follow? → E7: [NEEDS_INPUT]
 ```

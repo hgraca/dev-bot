@@ -144,7 +144,7 @@ Check whether the file addresses the design patterns relevant to its scope. Not 
 - Tool failures: retry once, then [BLOCKED]
 - Signal when blocked: structured signal with specifics; do not guess outside scope
 - Graceful degradation over total failure; skip failed items, log, continue, report
-- Signal [PARTIAL] when context degrades; summarize for re-delegation
+- Signal [BLOCKED] when context degrades; summarize for re-delegation
 
 #### Human Oversight & Guardrails
 

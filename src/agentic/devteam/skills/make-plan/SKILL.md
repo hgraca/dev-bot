@@ -444,7 +444,7 @@ The planning state machine has exactly four legal transitions out of any critic 
          (verified by `read` — verdict: APPROVED on line 3)
    ```
 
-   An artifact NOT at its canonical path → the line is `[ ] <canonical-path> — NOT AT CANONICAL PATH (found at <actual-path>)` or `[ ] <canonical-path> — MISSING`. The orchestrator treats the planning stage as [PARTIAL] per the closing gate below. Move the file to its canonical path, re-verify before marking `[x]`. Planning is complete only when this file exists + lists every required artifact `[x]` at its canonical path with a verifying tool call.
+   An artifact NOT at its canonical path → the line is `[ ] <canonical-path> — NOT AT CANONICAL PATH (found at <actual-path>)` or `[ ] <canonical-path> — MISSING`. The orchestrator treats the planning stage as incomplete per the closing gate below. Move the file to its canonical path, re-verify before marking `[x]`. Planning is complete only when this file exists + lists every required artifact `[x]` at its canonical path with a verifying tool call.
 
 #### Complete-side enumeration — MUST
 
@@ -484,7 +484,7 @@ Every agent-count claim in ANY closing artefact (`summary.md`, `retrospective/pl
 
 #### Planning Stage completion gate — MUST
 
-The Planning Stage is NOT complete — the orchestrator MUST NOT proceed to Step 8 — until `<work-folder>/planning-complete.md` exists, written by the orchestrator as the final action of Step 7, listing every required artifact `[x]` with a verifying tool call (read or ls). This mirrors the @tester gate pattern: completion claims are not trusted; the artifact MUST exist on disk and verification MUST be a tool call, never narration. If `planning-complete.md` is missing or any item is `[ ]`, treat the planning stage as [PARTIAL] and complete the missing step(s) before proceeding. **Each `[x]` line MUST cite the canonical SKILL-prescribed path under `<work-folder>`; existence-only verification not binding the file to its canonical path is invalid and the line MUST remain `[ ]`.** The gate does not apply to the trivial path.
+The Planning Stage is NOT complete — the orchestrator MUST NOT proceed to Step 8 — until `<work-folder>/planning-complete.md` exists, written by the orchestrator as the final action of Step 7, listing every required artifact `[x]` with a verifying tool call (read or ls). This mirrors the @tester gate pattern: completion claims are not trusted; the artifact MUST exist on disk and verification MUST be a tool call, never narration. If `planning-complete.md` is missing or any item is `[ ]`, treat the planning stage as incomplete and complete the missing step(s) before proceeding. **Each `[x]` line MUST cite the canonical SKILL-prescribed path under `<work-folder>`; existence-only verification not binding the file to its canonical path is invalid and the line MUST remain `[ ]`.** The gate does not apply to the trivial path.
 
 ### Step 8: Transition
 
@@ -643,7 +643,7 @@ Format in the [FINISHED] message:
 > 11. Docker native-extension deps: K source-install references, 0 unverified
 > 12. Latent references: N references, 0 dead
 
-A [FINISHED] signal that omits this block, or reports any failure without an accompanying fix, is invalid. The orchestrator MUST treat it as `[PARTIAL]` and re-delegate with the failing items called out.
+A [FINISHED] signal that omits this block, or reports any failure without an accompanying fix, is invalid. The orchestrator MUST treat it as `[BLOCKED]` and re-delegate with the failing items called out.
 
 ### Review Response Template
 
@@ -655,7 +655,7 @@ When responding to critic feedback on the backlog:
 
 Because the backlog and the technical plan are now the **same document**, a contract change in a technical action and the task it serves are co-located. The architect updates the task's acceptance criteria and the technical actions together in `backlog.md`; the Backlog Deltas section is the audit trail of those co-located changes (no cross-document reconciliation to a separate `PLAN-ARCH` is needed).
 
-A [FINISHED] signal that omits the `Backlog Deltas` line is invalid. The orchestrator MUST treat it as `[PARTIAL]` and re-delegate with the missing item called out.
+A [FINISHED] signal that omits the `Backlog Deltas` line is invalid. The orchestrator MUST treat it as `[BLOCKED]` and re-delegate with the missing item called out.
 
 #### Revision-time backlog reconciliation — MUST
 

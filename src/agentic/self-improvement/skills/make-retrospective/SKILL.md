@@ -44,16 +44,16 @@ After each task is implemented, reviewed, and committed, the orchestrator evalua
 
 | Dimension               | Question                                                           | Rating                                    |
 | ----------------------- | ------------------------------------------------------------------ | ----------------------------------------- |
-| **Plan Adherence**      | Does the implementation match what the architect's plan specified? | FULL / [PARTIAL] / DEVIATED               |
+| **Plan Adherence**      | Does the implementation match what the architect's plan specified? | FULL / PARTIAL / DEVIATED                 |
 | **Acceptance Criteria** | Are all acceptance criteria met and tested?                        | ALL / SOME / NONE                         |
 | **Test Coverage**       | Are happy paths, failure paths, and edge cases covered?            | COMPLETE / ADEQUATE / GAPS                |
 | **Code Quality**        | Does the code follow project conventions and pass static analysis? | CLEAN / MINOR_ISSUES / SIGNIFICANT_ISSUES |
-| **Documentation**       | Are new patterns, configs, or APIs documented where needed?        | COMPLETE / [PARTIAL] / MISSING            |
+| **Documentation**       | Are new patterns, configs, or APIs documented where needed?        | COMPLETE / PARTIAL / MISSING              |
 
 ### Quick Rating
 
 - **All FULL/ALL/COMPLETE/CLEAN** = task delivered cleanly, no follow-up needed.
-- **Any [PARTIAL]/ADEQUATE/MINOR_ISSUES** = acceptable but note for improvement in memories.md.
+- **Any PARTIAL/ADEQUATE/MINOR_ISSUES** = acceptable but note for improvement in memories.md.
 - **Any DEVIATED/NONE/GAPS/SIGNIFICANT_ISSUES/MISSING** = follow-up task required before moving on.
 
 ## Post-Iteration Retrospective
@@ -66,7 +66,7 @@ After all tasks in backlog completed (`devbot:implement-story` skill step 3), or
 2. **Immediately** load and execute the `devbot:address-retrospective` context skill with the retro file path. This step is NOT optional and MUST NOT be deferred. Retrospective is incomplete until `devbot:address-retrospective` has run.
 3. Report completion to stakeholder only after both steps above are done.
 
-**Gate**: If step 2 is skipped, the retrospective is [PARTIAL] — not [FINISHED]. Orchestrator MUST NOT signal [FINISHED] until `devbot:address-retrospective` has been invoked.
+**Gate**: If step 2 is skipped the retrospective is incomplete and cannot end [FINISHED] — run `devbot:address-retrospective` first. Orchestrator MUST NOT accept [FINISHED] until it has been invoked.
 
 ### Template
 
@@ -120,5 +120,5 @@ If any signal trends negatively across 3+ tasks, orchestrator should pause and a
 
 ## MUST
 
-- `devbot:address-retrospective` MUST be invoked as step 2 of the Post-Iteration Retrospective procedure — not after, not deferred, not optional. Skipping it makes the retrospective [PARTIAL].
+- `devbot:address-retrospective` MUST be invoked as step 2 of the Post-Iteration Retrospective procedure — not after, not deferred, not optional. Skipping it makes the retrospective incomplete and blocks its [FINISHED].
 - `devbot:address-retrospective` MUST process all three retro sections: **What Needs Improvement**, **Process Observations**, and **Follow-Up Tasks**. Explicitly acknowledge each section — even if no actionable items exist, state "No actionable items" rather than silently skipping.
