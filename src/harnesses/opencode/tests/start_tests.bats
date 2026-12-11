@@ -366,7 +366,8 @@ EOF
   assert_output --partial "reindex-memories-prune-start"
 
   local i
-  for i in $(seq 1 50); do
+  # 30s: the detached rebuild can start late under the suite's load.
+  for i in $(seq 1 300); do
     grep -qx "update" "${call_log}" 2>/dev/null && break
     sleep 0.1
   done

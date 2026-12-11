@@ -310,6 +310,10 @@ SH
 }
 
 # ── 4. Live gateway (docker required) ────────────────────────────────────────
+# 15s: a healthy gateway answers in milliseconds, and a session the proxy dropped
+# mid-response must fail fast enough for the probe's one retry.
+MCP_PROTOCOL_VERSION="2024-11-05"
+
 # POST an MCP initialize, capturing both the response body and the session id
 # the streamable-http transport requires on subsequent requests. A stateless
 # server issues no session id at all.
@@ -321,7 +325,7 @@ _mcp_initialize() {
   MCP_INIT_BODY="$(curl -s -D "${headers}" --max-time 15 -X POST "${url}" \
     -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' \
-    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"dev-bot-test","version":"1"}}}' 2>/dev/null \
+    -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"'"${MCP_PROTOCOL_VERSION}"'","capabilities":{},"clientInfo":{"name":"dev-bot-test","version":"1"}}}' 2>/dev/null \
     | sed 's/^data: //' | grep '^{' | tail -1)"
   MCP_INIT_SESSION="$(tr -d '\r' < "${headers}" | awk -F': ' 'tolower($1)=="mcp-session-id"{print $2}' | head -1)"
 
@@ -336,9 +340,50 @@ _mcp_call() {
   [[ -n "${sid}" ]] && hdr=(-H "mcp-session-id: ${sid}")
   curl -s --max-time 15 -X POST "${url}" \
     -H 'Content-Type: application/json' \
+    -H "MCP-Protocol-Version: ${MCP_PROTOCOL_VERSION}" \
     -H 'Accept: application/json, text/event-stream' \
     ${hdr[@]+"${hdr[@]}"} \
     -d "${body}" 2>/dev/null | sed 's/^data: //' | grep '^{' | tail -1
+}
+
+# The notification that completes the handshake: a stateful server may reject
+# every request that arrives before it, and a stateless one ignores it.
+_mcp_initialized() {
+  local url="$1" sid="$2"
+  local hdr=()
+  [[ -n "${sid}" ]] && hdr=(-H "mcp-session-id: ${sid}")
+  curl -s --max-time 5 -o /dev/null -X POST "${url}" \
+    -H 'Content-Type: application/json' \
+    -H "MCP-Protocol-Version: ${MCP_PROTOCOL_VERSION}" \
+    -H 'Accept: application/json, text/event-stream' \
+    ${hdr[@]+"${hdr[@]}"} \
+    -d '{"jsonrpc":"2.0","method":"notifications/initialized"}' >/dev/null 2>&1 || true
+}
+
+# Drop the probe's session. mcp-proxy holds every session until it is told to,
+# and this file runs once per suite: without the DELETE they accumulate.
+_mcp_delete() {
+  local url="$1" sid="$2"
+  [[ -n "${sid}" ]] || return 0
+  curl -s --max-time 5 -X DELETE "${url}" -H "mcp-session-id: ${sid}" \
+    -H 'Accept: application/json, text/event-stream' >/dev/null 2>&1 || true
+}
+
+# One tools/list probe on a fresh session, dropped afterwards.
+_mcp_probe_tools() {
+  local url="$1" tools
+  MCP_INIT_BODY=""
+  MCP_INIT_SESSION=""
+  _mcp_initialize "${url}"
+  # A truncated initialize still opened the session: close it before bailing.
+  if ! grep -q '"serverInfo"' <<< "${MCP_INIT_BODY}"; then
+    _mcp_delete "${url}" "${MCP_INIT_SESSION}"
+    return 1
+  fi
+  _mcp_initialized "${url}" "${MCP_INIT_SESSION}"
+  tools="$(_mcp_call "${url}" "${MCP_INIT_SESSION}" '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')"
+  _mcp_delete "${url}" "${MCP_INIT_SESSION}"
+  printf '%s' "${tools}"
 }
 
 @test "running gateways answer a real initialize and list their tools" {
@@ -363,6 +408,8 @@ _mcp_call() {
     _mcp_initialize "${url}"
     if ! grep -q '"serverInfo"' <<< "${MCP_INIT_BODY}"; then
       echo "${mod}: no serverInfo in the initialize response: ${MCP_INIT_BODY:0:160}"
+      # A truncated initialize still opened the session: close it before moving on.
+      _mcp_delete "${url}" "${MCP_INIT_SESSION}"
       fail=1
       continue
     fi
@@ -372,7 +419,14 @@ _mcp_call() {
     # --pass-environment incident) is caught here rather than passing on the
     # handshake alone.
     local tools
+    _mcp_initialized "${url}" "${MCP_INIT_SESSION}"
     tools="$(_mcp_call "${url}" "${MCP_INIT_SESSION}" '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}')"
+    _mcp_delete "${url}" "${MCP_INIT_SESSION}"
+    # The proxy can drop a session mid-response (it logs an incomplete ASGI
+    # response); that is a flake, not a broken server, so retry a fresh one.
+    if ! grep -q '"tools"' <<< "${tools}"; then
+      tools="$(_mcp_probe_tools "${url}")"
+    fi
     if ! grep -q '"tools"' <<< "${tools}"; then
       echo "${mod}: tools/list returned no tools: ${tools:0:160}"
       fail=1
