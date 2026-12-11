@@ -24,8 +24,9 @@ description — never guess them.
    `--license`.
 
 3. Ask which override policy the repository should carry — `pull-request` (default: a PR is required,
-   but it may be merged without the approval or green checks), `always` (direct pushes allowed), or
-   `none`. Never default this silently.
+   but it may be merged without the approval — required checks still must pass), `always` (direct
+   pushes allowed), or `none`. The override never applies to the required checks, which live on a
+   separate `<name>-checks` ruleset with no bypass. Never default this silently.
 4. Show the plan before changing anything:
 
    ```

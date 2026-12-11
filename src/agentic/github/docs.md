@@ -31,10 +31,11 @@ review its changeset, or address the comments it already has.
   carry the outcome, so a caller never parses the digest.
 
 `gh-configure-repo` resets a repository that already exists to the same standard: the pull-request and
-merge settings, merged-branch cleanup, and one default-branch ruleset that carries the status checks
-already in force. Legacy classic protection is kept unless `--remove-classic-protection` is passed —
-removing it is what lets the ruleset's override take effect. It is a dry run by default, writes only
-with `--apply`, and is idempotent.
+merge settings, merged-branch cleanup, and **two** default-branch rulesets — `<name>` for the PR rules
+(the override applies there) and `<name>-checks` for the required status checks, which carries no
+bypass so an override can never merge a red check. Legacy classic protection is kept unless
+`--remove-classic-protection` is passed. It is a dry run by default, writes only with `--apply`, and
+is idempotent.
 
 `gh-create-repo`, `gh-configure-repo` and `gh-create-pr` are the module's writes to GitHub: creating a
 repository and its ruleset, reconfiguring an existing one, and creating a pull request plus the

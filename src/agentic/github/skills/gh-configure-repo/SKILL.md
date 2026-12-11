@@ -7,9 +7,23 @@ description: "Use when protecting a branch of an existing GitHub repository — 
 
 Reset an existing GitHub repository to the devbot standard through the
 `gh-configure-repo` tool: pull-request merge settings, merged-branch cleanup,
-and one default-branch ruleset carrying the checks already in force. The tool
-owns the definition of that standard, so this skill never hand-builds a ruleset
-payload — and never calls the GitHub API itself to change one.
+and **two** default-branch rulesets carrying the checks already in force. The
+tool owns the definition of that standard, so this skill never hand-builds a
+ruleset payload — and never calls the GitHub API itself to change one.
+
+The two rulesets split enforcement from the escape hatch:
+
+- **`<name>`** (default `default-branch`) — `deletion`, `non_fast_forward`,
+  `pull_request` (one approval, conversation resolution). This is the ruleset the
+  override applies to.
+- **`<name>-checks`** (default `default-branch-checks`) — the required status
+  checks, and **no bypass actor at all**. An override can skip the review, but it
+  can never merge a red check: the checks side is a hard gate in every
+  `--bypass` mode.
+
+Splitting them is why a bypass on a required check is impossible: a ruleset's
+bypass actors bypass every rule in that ruleset, so the checks must live on a
+ruleset that has none.
 
 ## When to Apply
 
@@ -144,13 +158,15 @@ gh pr view <pr> --repo <owner>/<name> --json mergeable,mergeStateStatus
 
 ## Choosing the override
 
-Pass `--bypass` (default `pull-request`) and `--bypass-role` (default `write`):
+Pass `--bypass` (default `pull-request`) and `--bypass-role` (default `write`).
+It sets the bypass on the **PR ruleset only** — the checks ruleset never carries
+one, so required status checks stay a hard gate in every mode:
 
-| `--bypass`     | Who can skip the review and the CI                                                 |
+| `--bypass`     | Who can skip the review (required checks still must pass)                          |
 | -------------- | ---------------------------------------------------------------------------------- |
-| `pull-request` | a PR is still mandatory, but it can be merged without the approval or green checks |
-| `always`       | the branch can also be pushed to directly                                          |
-| `none`         | nobody — the rule is a hard gate                                                   |
+| `pull-request` | a PR is still mandatory, but it can be merged without the approval                 |
+| `always`       | the branch can also be pushed to directly (a direct push still needs green checks) |
+| `none`         | nobody can skip the review — a hard gate on both rulesets                          |
 
 The set is closed: a value outside those three is a usage error, so there is no
 silent-exemption mode.
@@ -197,9 +213,12 @@ name over `--bypass-role-id 1`.
   `--reset-other-rulesets` deletes it.
 - **`--bypass none` is a hard gate.** Nobody can override it, administrators
   included.
-- **The override is a ceiling on enforcement, not the default path.** With a
-  bypass in place, review and green CI are a convention with an audit record —
-  do not describe such a branch as "protected against unreviewed merges".
+- **The override skips the review, never the checks.** Required status checks
+  live on `<name>-checks`, which carries no bypass actor, so even an override
+  cannot merge a red check. Say that plainly: the override skips review, not CI.
+- **The override is a ceiling on review enforcement, not the default path.** With
+  a bypass in place, review is a convention with an audit record — do not
+  describe such a branch as "protected against unreviewed merges".
 - **"Allow comments on individual commits" is not settable through the API.**
   The tool reports it as a manual step.
 

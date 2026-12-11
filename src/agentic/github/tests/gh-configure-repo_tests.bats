@@ -19,6 +19,7 @@ setup() {
   export GH_LOG="$(mktemp)"
   export GH_SETTINGS="$(mktemp)"
   export GH_RULESET_BODY="$(mktemp)"
+  export GH_CHECKS_BODY="$(mktemp)"
   export GH_REPO="GET-E/small-repo"
   export GH_BRANCH="main"
   export GH_ADMIN="true"
@@ -35,7 +36,7 @@ setup() {
 }
 
 teardown() {
-  rm -rf "$BIN" "$GH_STATE" "$GH_LOG" "$GH_SETTINGS" "$GH_RULESET_BODY"
+  rm -rf "$BIN" "$GH_STATE" "$GH_LOG" "$GH_SETTINGS" "$GH_RULESET_BODY" "$GH_CHECKS_BODY"
 }
 
 _write_fake_gh() {
@@ -83,27 +84,37 @@ done
 
 stdin_body=""
 [[ "$want_input" == true ]] && stdin_body="$(cat)"
+body_name=""
 if [[ -n "$stdin_body" ]]; then
   if [[ "$method" == "PATCH" ]]; then
     printf '%s' "$stdin_body" >"$GH_SETTINGS"
   else
-    printf '%s' "$stdin_body" >"$GH_RULESET_BODY"
+    # The split writes two rulesets; route each body by its name. "-checks" is
+    # the required-checks ruleset, everything else is the PR ruleset.
+    body_name="$(printf '%s' "$stdin_body" | jq -r '.name // ""' 2>/dev/null || true)"
+    if [[ "$body_name" == *-checks ]]; then
+      printf '%s' "$stdin_body" >"$GH_CHECKS_BODY"
+    else
+      printf '%s' "$stdin_body" >"$GH_RULESET_BODY"
+    fi
   fi
 fi
 
 admin="true"
 [[ "${GH_ADMIN}" == "false" ]] && admin="false"
 
-# A successful ruleset write makes the endpoint report the new state.
+# A successful ruleset write records the id under the right name, and makes the
+# effective-rules endpoint report the new state.
 ruleset_id=""
 if [[ "$method" == "POST" && "$endpoint" == *"/rulesets" ]]; then
   [[ "$GH_FAIL_WRITE" == "true" ]] && { echo '{"message":"Validation Failed","status":"422"}'; exit 1; }
-  ruleset_id=77
-  printf '%s' "$ruleset_id" >"$GH_STATE/id"
+  if [[ "$body_name" == *-checks ]]; then ruleset_id=78; printf '%s' "$ruleset_id" >"$GH_STATE/id_checks"
+  else ruleset_id=77; printf '%s' "$ruleset_id" >"$GH_STATE/id_pr"; fi
 elif [[ "$method" == "PUT" && "$endpoint" == *"/rulesets/"* ]]; then
   [[ "$GH_FAIL_WRITE" == "true" ]] && { echo '{"message":"Validation Failed","status":"422"}'; exit 1; }
   ruleset_id="${endpoint##*/}"
-  printf '%s' "$ruleset_id" >"$GH_STATE/id"
+  if [[ "$body_name" == *-checks ]]; then printf '%s' "$ruleset_id" >"$GH_STATE/id_checks"
+  else printf '%s' "$ruleset_id" >"$GH_STATE/id_pr"; fi
 fi
 
 response=""
@@ -131,19 +142,34 @@ case "$method $endpoint" in
     response="$GH_RULESETS_JSON"
     ;;
   "GET repos/${GH_REPO}/rulesets/"*)
-    response="$GH_RULESET_JSON"
+    gid="${endpoint##*/}"
+    idpr="$(cat "$GH_STATE/id_pr" 2>/dev/null || echo '')"
+    idck="$(cat "$GH_STATE/id_checks" 2>/dev/null || echo '')"
+    if [[ -n "$idck" && "$gid" == "$idck" && -s "$GH_CHECKS_BODY" ]]; then
+      response="$(cat "$GH_CHECKS_BODY")"
+    elif [[ -n "$idpr" && "$gid" == "$idpr" && -s "$GH_RULESET_BODY" ]]; then
+      response="$(cat "$GH_RULESET_BODY")"
+    else
+      response="$GH_RULESET_JSON"
+    fi
     ;;
   "GET repos/${GH_REPO}/rules/branches/"*)
     [[ -n "${GH_FAIL_PRE_RULES:-}" ]] && _http_fail "$GH_FAIL_PRE_RULES"
-    if [[ -f "$GH_STATE/id" ]]; then
-      id="$(cat "$GH_STATE/id")"
-      # Echo the ruleset body the tool just wrote — the most faithful stand-in
-      # for what the API would return.
-      response="$(jq -c --argjson id "$id" --arg repo "$GH_REPO" --argjson bad "${GH_BAD_PARAMS:-false}" '
-        [ .rules[]
-          | (if $bad and .type == "pull_request"
-             then .parameters.required_approving_review_count = 0 else . end)
-          | . + {ruleset_id: $id, ruleset_source_type: "Repository", ruleset_source: $repo} ]' "$GH_RULESET_BODY")"
+    if [[ -f "$GH_STATE/id_pr" || -f "$GH_STATE/id_checks" ]]; then
+      idpr="$(cat "$GH_STATE/id_pr" 2>/dev/null || echo 0)"
+      idck="$(cat "$GH_STATE/id_checks" 2>/dev/null || echo 0)"
+      prjson='{"rules":[]}'; [[ -s "$GH_RULESET_BODY" ]] && prjson="$(cat "$GH_RULESET_BODY")"
+      ckjson='{"rules":[]}'; [[ -s "$GH_CHECKS_BODY" ]] && ckjson="$(cat "$GH_CHECKS_BODY")"
+      # Echo both ruleset bodies the tool just wrote, each tagged with its own
+      # ruleset id — the most faithful stand-in for what the API would return.
+      response="$(jq -c -n --argjson pr "$prjson" --argjson ck "$ckjson" \
+        --argjson idpr "$idpr" --argjson idck "$idck" --arg repo "$GH_REPO" --argjson bad "${GH_BAD_PARAMS:-false}" '
+        [ ($pr.rules[]?
+            | (if $bad and .type == "pull_request"
+               then .parameters.required_approving_review_count = 0 else . end)
+            | . + {ruleset_id: $idpr, ruleset_source_type: "Repository", ruleset_source: $repo}),
+          ($ck.rules[]?
+            | . + {ruleset_id: $idck, ruleset_source_type: "Repository", ruleset_source: $repo}) ]')"
     else
       response="$GH_PRE_RULES_JSON"
     fi
@@ -162,7 +188,7 @@ case "$method $endpoint" in
     response='{}'
     ;;
   "POST repos/${GH_REPO}/rulesets")
-    response='{"id":77}'
+    response="$(printf '{"id":%s}' "${ruleset_id:-77}")"
     ;;
   "PUT repos/${GH_REPO}/rulesets/"*)
     response='{"id":42}'
@@ -262,6 +288,53 @@ _run() {
   assert_output "~DEFAULT_BRANCH"
 }
 
+@test "apply writes two rulesets: PR rules and a separate checks ruleset" {
+  export GH_CLASSIC="true"
+  export GH_CLASSIC_JSON='{"enforce_admins":{"enabled":false},"required_status_checks":{"strict":false,"contexts":["phpstan"]}}'
+
+  _run --apply
+
+  assert_success
+  # The PR ruleset carries only the review/force-push rules.
+  run jq -r '[.rules[].type] | sort | join(",")' "$GH_RULESET_BODY"
+  assert_output "deletion,non_fast_forward,pull_request"
+  # The checks ruleset carries only the required checks, under <name>-checks.
+  run jq -r '[.rules[].type] | sort | join(",")' "$GH_CHECKS_BODY"
+  assert_output "required_status_checks"
+  run jq -r '.name' "$GH_CHECKS_BODY"
+  assert_output "default-branch-checks"
+}
+
+@test "the checks ruleset never carries a bypass actor, even with --bypass always" {
+  export GH_CLASSIC="true"
+  export GH_CLASSIC_JSON='{"enforce_admins":{"enabled":false},"required_status_checks":{"strict":false,"contexts":["phpstan"]}}'
+
+  _run --apply --bypass always
+
+  assert_success
+  run jq -r '.bypass_actors | length' "$GH_RULESET_BODY"
+  assert_output "1"
+  run jq -r '.bypass_actors | length' "$GH_CHECKS_BODY"
+  assert_output "0"
+}
+
+@test "a single-ruleset install is migrated: checks leave the PR ruleset for <name>-checks" {
+  export GH_RULESETS_JSON='[{"id":42,"name":"default-branch","source_type":"Repository","target":"branch"}]'
+  export GH_RULESET_JSON='{"name":"default-branch","target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request","parameters":{"required_approving_review_count":1,"required_review_thread_resolution":true,"dismiss_stale_reviews_on_push":false,"require_last_push_approval":false}},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"phpstan"}]}}],"bypass_actors":[{"actor_type":"RepositoryRole","actor_id":4,"bypass_mode":"pull_request"}]}'
+
+  _run --apply
+
+  assert_success
+  # The old single ruleset no longer carries the checks...
+  run jq -r '[.rules[].type] | index("required_status_checks") // "absent"' "$GH_RULESET_BODY"
+  assert_output "absent"
+  # ...they moved to the checks ruleset, and it has no override.
+  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | map(.context) | join(",")' "$GH_CHECKS_BODY"
+  assert_output "phpstan"
+  run jq -r '.bypass_actors | length' "$GH_CHECKS_BODY"
+  assert_output "0"
+}
+
 @test "the default override is the write role in pull-request mode" {
   _run --apply
 
@@ -322,16 +395,16 @@ _run() {
   _run --apply
 
   assert_success
-  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | map(.context) | sort | join(",")' "$GH_RULESET_BODY"
+  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | map(.context) | sort | join(",")' "$GH_CHECKS_BODY"
   assert_output "php (8.4),phpstan"
 
   # The app-pinned check keeps its integration; the unpinned one carries none.
   run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks
-              | map(select(.context=="php (8.4)") | .integration_id) | @tsv' "$GH_RULESET_BODY"
+              | map(select(.context=="php (8.4)") | .integration_id) | @tsv' "$GH_CHECKS_BODY"
   assert_output "15368"
 
   run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks
-              | map(select(.context=="phpstan") | has("integration_id")) | @tsv' "$GH_RULESET_BODY"
+              | map(select(.context=="phpstan") | has("integration_id")) | @tsv' "$GH_CHECKS_BODY"
   assert_output "false"
 }
 
@@ -343,7 +416,7 @@ _run() {
   _run --apply
 
   assert_success
-  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.strict_required_status_checks_policy' "$GH_RULESET_BODY"
+  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.strict_required_status_checks_policy' "$GH_CHECKS_BODY"
   assert_output "false"
 }
 
@@ -355,10 +428,10 @@ _run() {
   _run --apply
 
   assert_success
-  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | map(.context) | join(",")' "$GH_RULESET_BODY"
+  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | map(.context) | join(",")' "$GH_CHECKS_BODY"
   assert_output "phpstan"
 
-  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[0].integration_id' "$GH_RULESET_BODY"
+  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks[0].integration_id' "$GH_CHECKS_BODY"
   assert_output "15368"
 }
 
@@ -370,7 +443,7 @@ _run() {
   _run --apply --required-check "integration"
 
   assert_success
-  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | map(.context) | sort | join(",")' "$GH_RULESET_BODY"
+  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks | map(.context) | sort | join(",")' "$GH_CHECKS_BODY"
   assert_output "integration,phpstan"
 }
 
@@ -434,7 +507,7 @@ _run() {
   _run --apply
 
   assert_success
-  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.strict_required_status_checks_policy' "$GH_RULESET_BODY"
+  run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.strict_required_status_checks_policy' "$GH_CHECKS_BODY"
   assert_output "false"
 }
 
@@ -476,7 +549,7 @@ _run() {
   assert_success
   grep -q "DELETE repos/${GH_REPO}/rulesets/99" "$GH_LOG"
   run jq -r '.rules[] | select(.type=="required_status_checks") | .parameters.required_status_checks
-              | map(select(.context=="legacy-ci") | .integration_id) | @tsv' "$GH_RULESET_BODY"
+              | map(select(.context=="legacy-ci") | .integration_id) | @tsv' "$GH_CHECKS_BODY"
   assert_output "15368"
 }
 
@@ -879,5 +952,20 @@ _skill_description() {
   assert_success
   # The role set is closed by name; a numeric id is not validated.
   run grep -qF 'passed to the API unvalidated' "$skill"
+  assert_success
+}
+
+@test "the skill documents the two-ruleset split and that checks are never bypassable" {
+  local skill
+  skill="$(_skill)"
+
+  # The checks ruleset, by name.
+  run grep -qF 'default-branch-checks' "$skill"
+  assert_success
+  # The central claim: an override cannot merge a red check.
+  run grep -qi 'never merge a red check' "$skill"
+  assert_success
+  # And that the checks ruleset carries no bypass actor.
+  run grep -qi 'checks ruleset never carries' "$skill"
   assert_success
 }
