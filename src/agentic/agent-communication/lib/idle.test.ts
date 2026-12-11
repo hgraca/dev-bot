@@ -184,7 +184,7 @@ describe("isCheckedStatus", () => {
 
 describe("markerFromOutput", () => {
   test("reads the terminal marker the validator named", () => {
-    expect(markerFromOutput("[agent-communication] OK — terminal marker found: PARTIAL")).toBe("PARTIAL")
+    expect(markerFromOutput("[agent-communication] OK — terminal marker found: BLOCKED")).toBe("BLOCKED")
   })
 
   test("reads a marker whose name carries an underscore", () => {

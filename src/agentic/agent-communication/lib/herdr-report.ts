@@ -10,11 +10,11 @@ export interface HerdrPlan {
 
 const REPORT_TIMEOUT_MS = 2_000
 
-/** What a paused turn reads as in the sidebar's state text. */
+/** What an unfinished turn reads as in the sidebar's state text — paused or stopped alike. */
 const PAUSED_LABEL: Record<string, string> = {
   WAITING_FOR_PTY: "working (pty)",
   WAITING_FOR_SUBAGENT: "working (subagent)",
-  PARTIAL: "unfinished",
+  BLOCKED: "unfinished",
 }
 
 /** Label the idle state, or clear the one no marker earns. */

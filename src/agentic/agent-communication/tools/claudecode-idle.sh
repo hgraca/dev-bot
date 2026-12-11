@@ -80,7 +80,7 @@ LABEL=""
 case "${MARKER}" in
   WAITING_FOR_PTY) LABEL="working (pty)" ;;
   WAITING_FOR_SUBAGENT) LABEL="working (subagent)" ;;
-  PARTIAL) LABEL="unfinished" ;;
+  BLOCKED) LABEL="unfinished" ;;
 esac
 
 LABEL_ARGS=(--clear-state-labels)

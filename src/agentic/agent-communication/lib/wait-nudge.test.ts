@@ -39,7 +39,7 @@ describe("waitClaimNudge", () => {
   })
 
   test("stays quiet for a marker that is not the wait claim", () => {
-    expect(waitClaimNudge("Done for now.\n[PARTIAL]", [], SESSION)).toBeNull()
+    expect(waitClaimNudge("Done for now.\n[BLOCKED]", [], SESSION)).toBeNull()
   })
 
   test("stays quiet with no marker at all", () => {
@@ -243,7 +243,7 @@ describe("subagentClaimNudge", () => {
   })
 
   test("stays quiet for another marker", () => {
-    expect(subagentClaimNudge(turn("Done.\n[PARTIAL]"))).toBeNull()
+    expect(subagentClaimNudge(turn("Done.\n[BLOCKED]"))).toBeNull()
   })
 
   test("stays quiet when the wait marker ends the message instead", () => {

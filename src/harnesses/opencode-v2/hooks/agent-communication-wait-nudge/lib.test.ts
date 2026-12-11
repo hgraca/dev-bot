@@ -64,7 +64,7 @@ describe("register", () => {
   })
 
   test("stays quiet for a turn that claims another marker", async () => {
-    const { ctx, handlers, sent } = fakeCtx(() => [turn("Done.\n[PARTIAL]")])
+    const { ctx, handlers, sent } = fakeCtx(() => [turn("Done.\n[BLOCKED]")])
     await idle(ctx, handlers, [])
     expect(sent).toHaveLength(0)
   })

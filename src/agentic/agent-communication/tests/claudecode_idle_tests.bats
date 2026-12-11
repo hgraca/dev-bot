@@ -58,23 +58,23 @@ print((d.get("hookSpecificOutput") or {}).get("additionalContext", ""))' <<<"$1"
 }
 
 @test "publishes the marker the last assistant turn ends on" {
-  t="$(_transcript marker '[PARTIAL]')"
+  t="$(_transcript marker '[BLOCKED]')"
   run bash "${SCRIPT}" --transcript "${t}"
   assert_success
   run cat "${HERDR_CALLS}"
-  assert_output --partial "--token devbot=PARTIAL"
+  assert_output --partial "--token devbot=BLOCKED"
   assert_output --partial "--state-label idle=unfinished"
   assert_output --partial "pane report-metadata w1:p1"
 }
 
 @test "clears the token when the turn does not end on a marker" {
-  t="$(_transcript midbody 'Here is why [PARTIAL] applies.')"
+  t="$(_transcript midbody 'Here is why [BLOCKED] applies.')"
   run bash "${SCRIPT}" --transcript "${t}"
   assert_success
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot="
   assert_output --partial "--clear-state-labels"
-  refute_output --partial "devbot=PARTIAL"
+  refute_output --partial "devbot=BLOCKED"
 }
 
 @test "does nothing without a transcript (the opencode hosts)" {

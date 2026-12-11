@@ -53,7 +53,7 @@ async function idle(options: RunOptions) {
   })({
     directory: "/tmp/opencode",
     worktree: "/tmp/opencode",
-    client: options.client ?? fakeClient(options.messages ?? [assistant("Done.\n\n[PARTIAL]")], options.sessions),
+    client: options.client ?? fakeClient(options.messages ?? [assistant("Done.\n\n[BLOCKED]")], options.sessions),
   } as any)
 
   await (plugin as any).event({ event: { type: "session.idle", properties: { sessionID: "s1" } } })
@@ -105,10 +105,10 @@ describe("publishing the marker", () => {
 
   test("a pass publishes the marker the validator named", async () => {
     const { plans } = await idle({
-      result: { status: 0, stdout: "OK — terminal marker found: PARTIAL", stderr: "" },
+      result: { status: 0, stdout: "OK — terminal marker found: BLOCKED", stderr: "" },
     })
     expect(plans).toHaveLength(1)
-    expect(plans[0].args).toContain("devbot=PARTIAL")
+    expect(plans[0].args).toContain("devbot=BLOCKED")
     expect(plans[0].args.slice(0, 3)).toEqual(["pane", "report-metadata", "w1:p1"])
   })
 

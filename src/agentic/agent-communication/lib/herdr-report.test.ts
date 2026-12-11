@@ -16,7 +16,7 @@ describe("inHerdrPane", () => {
 
 describe("herdrReportPlan", () => {
   test("reports the marker as a devbot pane token", () => {
-    expect(herdrReportPlan("BLOCKED", ENV)).toEqual({
+    expect(herdrReportPlan("FINISHED", ENV)).toEqual({
       command: "/opt/herdr",
       args: [
         "pane",
@@ -25,7 +25,7 @@ describe("herdrReportPlan", () => {
         "--source",
         "devbot",
         "--token",
-        "devbot=BLOCKED",
+        "devbot=FINISHED",
         "--clear-state-labels",
       ],
     })
@@ -35,8 +35,8 @@ describe("herdrReportPlan", () => {
     expect(herdrReportPlan("WAITING_FOR_PTY", ENV)?.args).toContain("idle=working (pty)")
   })
 
-  test("labels the idle state of a partial turn", () => {
-    expect(herdrReportPlan("PARTIAL", ENV)?.args).toContain("idle=unfinished")
+  test("labels the idle state of a turn that stopped with work left", () => {
+    expect(herdrReportPlan("BLOCKED", ENV)?.args).toContain("idle=unfinished")
   })
 
   test("labels the idle state while a turn waits on a delegation", () => {
@@ -88,7 +88,7 @@ describe("herdrRun", () => {
 describe("reportToHerdr", () => {
   test("runs the planned command", async () => {
     const seen: string[][] = []
-    const ran = await reportToHerdr(herdrReportPlan("PARTIAL", ENV), (cmd, args) => {
+    const ran = await reportToHerdr(herdrReportPlan("BLOCKED", ENV), (cmd, args) => {
       seen.push([cmd, ...args])
       return true
     })
@@ -102,7 +102,7 @@ describe("reportToHerdr", () => {
         "--source",
         "devbot",
         "--token",
-        "devbot=PARTIAL",
+        "devbot=BLOCKED",
         "--state-label",
         "idle=unfinished",
       ],
@@ -113,7 +113,7 @@ describe("reportToHerdr", () => {
     const boom = () => {
       throw new Error("herdr is gone")
     }
-    await expect(reportToHerdr(herdrReportPlan("PARTIAL", ENV), boom)).resolves.toBe(false)
+    await expect(reportToHerdr(herdrReportPlan("BLOCKED", ENV), boom)).resolves.toBe(false)
   })
 
   test("does nothing when there is no plan", async () => {

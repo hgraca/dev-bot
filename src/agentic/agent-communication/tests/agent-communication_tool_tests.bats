@@ -703,7 +703,7 @@ with open('$tmpfile', 'w') as f:
 # ── [WAITING_FOR_SUBAGENT] evidence (--require-wait) ─────────────────────────
 # The second turn-ender: a delegation the agent started and is still waiting on.
 # A harness whose delegation returns immediately ends its turn while the child
-# runs; that is a pause, not a stall, and [PARTIAL] misreports it.
+# runs; that is a pause, not a stall, and a work-terminal marker would misreport it.
 
 @test "subagent evidence: the marker is terminal without the flag" {
   local f; f="$(wait_fixture "[{'type':'text','text':'Delegated.\n\n[WAITING_FOR_SUBAGENT]'}]")"
