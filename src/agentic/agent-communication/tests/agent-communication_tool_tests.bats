@@ -97,7 +97,7 @@ with open('$tmpfile', 'w') as f:
   rm -f "$tmpfile"
 }
 
-@test "tool agent-communication: detects [PARTIAL] marker" {
+@test "tool agent-communication: rejects [PARTIAL], retired from the marker set" {
   local tmpfile
   tmpfile="$(mktemp "$FIXTURES/tmp.XXXXXX.json")"
 
@@ -109,8 +109,8 @@ with open('$tmpfile', 'w') as f:
 "
 
   run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$tmpfile"
-  assert_success
-  [[ "$output" == *"OK — terminal marker found"* ]] || fail "expected OK (got: ${output:0:300})"
+  assert_failure
+  [[ "$output" == *"Missing terminal marker"* ]] || fail "expected 'Missing terminal marker' (got: ${output:0:300})"
 
   rm -f "$tmpfile"
 }
@@ -177,7 +177,7 @@ with open('$tmpfile', 'w') as f:
 
   python3 -c "
 import json
-msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'The markers are [PARTIAL], [BLOCKED] and [FINISHED].\n\nWhich one applies here?'}]}
+msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'The markers are [NEEDS_INPUT], [BLOCKED] and [FINISHED].\n\nWhich one applies here?'}]}
 with open('$tmpfile', 'w') as f:
     json.dump(msg, f)
 "
@@ -196,7 +196,7 @@ with open('$tmpfile', 'w') as f:
 
   python3 -c "
 import json
-msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Here is why [PARTIAL] applies better than the rest.'}]}
+msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Here is why [BLOCKED] applies better than the rest.'}]}
 with open('$tmpfile', 'w') as f:
     json.dump(msg, f)
 "

@@ -73,32 +73,35 @@ agent-communication mcp-meta
 
 ## Canonical Status Markers
 
-Every assistant message must end with exactly one of these markers on its own line. The developer
-profile lists the same six markers so the primary agent can end a message without loading this
+Every assistant message must end with exactly one of these markers leading the last line — alone, or
+followed by a short summary. The developer
+profile lists the same five markers so the primary agent can end a message without loading this
 skill; the meanings below are authoritative for subagents and for the validation tool, and a change
 to the set belongs in both places.
 
-The first four are **work-terminal** — they end the assignment. The two `[WAITING_FOR_*]` markers are
+The first three are **work-terminal** — they end the assignment. The two `[WAITING_FOR_*]` markers are
 **turn-enders**: the work is paused, not stopped, and the agent resumes automatically.
 
 | Marker                   | Meaning                                                                      |
 | ------------------------ | ---------------------------------------------------------------------------- |
 | `[FINISHED]`             | Work is genuinely complete                                                   |
-| `[BLOCKED]`              | Cannot proceed, external action needed                                       |
+| `[BLOCKED]`              | Cannot proceed; work remains — external action needed, or budget spent       |
 | `[NEEDS_INPUT]`          | Needs clarification from human                                               |
-| `[PARTIAL]`              | Work is incomplete, must resume                                              |
 | `[WAITING_FOR_PTY]`      | A wait you started is still running; its exit notification resumes you       |
 | `[WAITING_FOR_SUBAGENT]` | A delegation you started is still running; its completion result resumes you |
 
-**Using `[WAITING_FOR_PTY]`** — signal it when you end your turn to await a PTY process (a `sleep`, build, or test run spawned with `notifyOnExit`); the exit notification wakes you and you continue. It is deliberately distinct from `[PARTIAL]`: the work is progressing under a process you are waiting on, not stalled, so it must not be treated as a defect or escalated.
+**Using `[BLOCKED]`** — it is the marker for any turn that cannot go on: something outside the agent must change (a missing credential or permission, a failing service you were told to surface, an error worth reporting), **and** a turn that ran out of room — the context nearing its limit, or a delegation's turn budget spent with work still remaining. Name what remains on that same line, `[BLOCKED] Context limit approaching — controller and routes still needed`, because the recipient routes on that summary and not on the label: leftover work is re-delegated with only the remainder, while a named external blocker escalates. It is never a soft `[FINISHED]` — work that is genuinely done ends `[FINISHED]`.
 
-**Start the wait first, and make the marker the last thing you emit.** It asserts a running process, so it does not hold when the call failed or never happened — that case is `[BLOCKED]`, with the failure surfaced. The module's idle pass enforces this: it re-validates the last assistant turn with `--require-wait`, and on opencode v2 and Claude Code it also tells you, in the same execution, so a claim with nothing behind it never stands as a finished turn. Two variants are not that case: a session that cannot wait at all (a subagent on a harness that blocks `pty_*`, or a harness with no PTY) runs the long job as a blocking call with an explicit `timeout` and reports its result; and a wait that already finished is not a wait — read its result and continue, `[PARTIAL]` if work remains. `devbot:shell-strategy` carries the mechanism.
+**Using `[WAITING_FOR_PTY]`** — signal it when you end your turn to await a PTY process (a `sleep`, build, or test run spawned with `notifyOnExit`); the exit notification wakes you and you continue. It is deliberately distinct from a work-terminal marker: the work is progressing under a process you are waiting on, not stopped, so it must not be treated as a defect or escalated.
+
+**Start the wait first, and make the marker the last thing you emit.** It asserts a running process, so it does not hold when the call failed or never happened — that case is `[BLOCKED]`, with the failure surfaced. The module's idle pass enforces this: it re-validates the last assistant turn with `--require-wait`, and on opencode v2 and Claude Code it also tells you, in the same execution, so a claim with nothing behind it never stands as a finished turn. Two variants are not that case: a session that cannot wait at all (a subagent on a harness that blocks `pty_*`, or a harness with no PTY) runs the long job as a blocking call with an explicit `timeout` and reports its result; and a wait that already finished is not a wait — read its result and continue; you are no longer paused, so the turn does not end on a wait marker. `devbot:shell-strategy` carries the mechanism.
 
 **Using `[WAITING_FOR_SUBAGENT]`** — signal it when you end your turn to await a subagent you
 delegated to, on a harness whose delegation returns while the child still runs; the child's
-completion result wakes you and you continue. It is a pause, not a stall: `[PARTIAL]` is for a
-delegation that already returned with work remaining. A subagent never emits either `[WAITING_FOR_*]`
-marker itself — one that stops to wait reports `[PARTIAL]` to its orchestrator.
+completion result wakes you and you continue. It is a pause, not a stall: a delegation that already
+returned with work remaining is the work-terminal case, `[BLOCKED]` naming what is left. A subagent
+never emits either `[WAITING_FOR_*]` marker itself — one that cannot wait blocks as instructed, or
+reports `[BLOCKED]` to its orchestrator.
 
 **Start the delegation first, and leave the marker last.** It asserts a running child, so it does not
 hold when the call failed or never happened — that case is `[BLOCKED]`, with the failure surfaced.
@@ -198,7 +201,7 @@ for what made you fast or slow, and it is what the grade is written from.
 ## Finish Flow (subagent)
 
 A subagent has no memory capture — only its own tool grades. Before signalling `[FINISHED]`,
-`[BLOCKED]` or `[PARTIAL]` back to the orchestrator, run the `devbot:grade-tools` skill once for the
+`[BLOCKED]` or `[NEEDS_INPUT]` back to the orchestrator, run the `devbot:grade-tools` skill once for the
 assignment.
 
 - Grade **the assignment only**, not the session: the slice is the work since the last row whose

@@ -215,7 +215,7 @@ case "$PR_REFS" in
 esac
 
 # Keep in sync with the canonical marker table in skills/SKILL.md (drift-guard test enforces it).
-MARKER_RE='\[(FINISHED|BLOCKED|NEEDS_INPUT|PARTIAL|WAITING_FOR_PTY|WAITING_FOR_SUBAGENT)\]'
+MARKER_RE='\[(FINISHED|BLOCKED|NEEDS_INPUT|WAITING_FOR_PTY|WAITING_FOR_SUBAGENT)\]'
 
 # Strip trailing fenced block and extract last line. This runs before the
 # marker check because the reported marker is the one the message ends on.

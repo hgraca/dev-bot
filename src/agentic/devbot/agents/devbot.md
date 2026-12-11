@@ -243,30 +243,32 @@ earlier reading, or the size of the remaining task list are not. Treat it as a c
 
 ## Terminal status markers
 
-End every message with exactly one of these, on its own line. The set lives here so phrasing a message
+End every message with exactly one of these, leading the last line — alone, or followed by a short
+summary. The set lives here so phrasing a message
 never costs a skill load; `devbot:agent-communication` carries the authoritative meanings, the
 validation tool and the subagent finish flow. A change to the set belongs in both places.
 
 | Marker                   | Meaning                                                                                                |
 | ------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `[FINISHED]`             | Work is genuinely complete                                                                             |
-| `[BLOCKED]`              | Cannot proceed, external action needed                                                                 |
+| `[BLOCKED]`              | Cannot proceed; work remains — external action needed, or the turn's budget is spent                   |
 | `[NEEDS_INPUT]`          | Needs clarification from human                                                                         |
-| `[PARTIAL]`              | Work is incomplete, must resume                                                                        |
 | `[WAITING_FOR_PTY]`      | Only while a wait you started is running — no process, no marker; its exit notification resumes you    |
 | `[WAITING_FOR_SUBAGENT]` | Only while a delegation you started is running — no `subagent` call, no marker; its result resumes you |
 
-The first four are work-terminal. The two `[WAITING_FOR_*]` markers end the **turn**, not the work —
+The first three are work-terminal. `[BLOCKED]` covers both a blocker outside the agent and a turn
+that cannot go on — a spent context or turn budget included — and its own line names what remains.
+The two `[WAITING_FOR_*]` markers end the **turn**, not the work —
 they are not a defect and must not be escalated. Start the wait **before** writing the sentence that
 announces it, and make the marker the last thing you emit; if the start call failed or never happened
 you are not waiting — surface that as `[BLOCKED]`. A wait that already finished is not a wait either:
-read its result and carry on, `[PARTIAL]` if work remains. `[FINISHED]` is only ever reached through
-the finish flow above.
+read its result and carry on — you are no longer paused, so that turn does not end on a wait marker.
+`[FINISHED]` is only ever reached through the finish flow above.
 
 Delegating is the other pause: when a `subagent` call returns while the child still runs, end the
-turn on `[WAITING_FOR_SUBAGENT]` — never `[PARTIAL]`, which reads as a stall. A blocking
+turn on `[WAITING_FOR_SUBAGENT]` — never a work-terminal marker, which reads as a stall. A blocking
 delegation is not a pause at all: it returned, so read its report and continue. Neither marker is ever
-a subagent's own; one that stops to wait reports `[PARTIAL]` to its orchestrator.
+a subagent's own; one that cannot wait blocks as instructed, or reports `[BLOCKED]` naming what remains.
 
 ## Appendices
 
