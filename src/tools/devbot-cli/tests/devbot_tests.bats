@@ -9,8 +9,8 @@ setup() {
 
   # `devbot init` registers the project in the global config; point it at a
   # throwaway copy so the developer's real .devbot.global.jsonc is untouched.
-  # That file is gitignored and install-generated, so a linked worktree has
-  # none — a minimal config keeps these tests runnable there.
+  # The file is gitignored and install-generated, so a checkout built before
+  # `create` copied it may have none — the dist fallback keeps this runnable.
   GLOBAL_CONFIG="$(mktemp "${TMPDIR:-/tmp}/devbot-global.XXXXXX")"
   if [[ -f "${PROJECT_ROOT}/.devbot.global.jsonc" ]]; then
     cp "${PROJECT_ROOT}/.devbot.global.jsonc" "${GLOBAL_CONFIG}"
@@ -19,6 +19,8 @@ setup() {
     # set under test is the one CI runs rather than a hand-written subset.
     cp "${PROJECT_ROOT}/.devbot.global.dist.jsonc" "${GLOBAL_CONFIG}"
   fi
+  _pin_harness "${GLOBAL_CONFIG}"
+
   export DEV_BOT_GLOBAL_CONFIG="${GLOBAL_CONFIG}"
 }
 
@@ -27,11 +29,33 @@ teardown() {
   unset DEV_BOT_GLOBAL_CONFIG
 }
 
+# The harness decides what init scaffolds. Pin the one these assertions
+# describe, so the suite tests the opencode wiring whatever the developer's
+# own config selects. The repo's own JSONC writer keeps the comments.
+_pin_harness() {
+  python3 "${PROJECT_ROOT}/src/_shared/set_jsonc_key.py" "$1" harness '"opencode"' >/dev/null
+}
+
 # `devbot init` skips a disabled module's init entirely, so a project with the
 # graphify module disabled has no .graphifyignore even when the CLI is installed.
 graphify_disabled() {
   bash -c "source '${PROJECT_ROOT}/src/_shared/functions.sh'; _devbot_get_disabled_modules '$1'" \
     | grep -q '"graphify"'
+}
+
+@test "the harness pin overrides whatever the global config selects" {
+  # The assertions below describe the opencode scaffold. Inheriting the
+  # developer's harness would test a different scaffold on their machine and
+  # the opencode one only on CI.
+  local f; f="$(mktemp "${TMPDIR:-/tmp}/devbot-harness.XXXXXX")"
+  printf '{\n  "harness": "opencode-v2", // the developer chose this\n}\n' > "$f"
+
+  _pin_harness "$f"
+
+  grep -qE '"harness"[[:space:]]*:[[:space:]]*"opencode"' "$f" \
+    || fail "the pin must rewrite the harness"
+  grep -qF 'the developer chose this' "$f" || fail "the pin must keep the file's comments"
+  rm -f "$f"
 }
 
 @test "devbot init scaffolds a project directory from the test template" {
