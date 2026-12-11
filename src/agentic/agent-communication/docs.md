@@ -70,9 +70,9 @@ the Stop hook hands its transcript to `tools/claudecode-idle.sh`, which rebuilds
 turn, validates it, answers an unbacked turn-ender with guidance, and publishes the same token — there is
 no plugin API to wrap there.
 
-A turn that pauses also labels the pane's `idle` state: `working (pty)` for `[WAITING_FOR_PTY]`,
-`working (subagent)` for `[WAITING_FOR_SUBAGENT]` and `unfinished` for `[PARTIAL]`, with every other
-marker clearing the label. This is the state's _text_,
+A turn that pauses — or stops with work left — also labels the pane's `idle` state: `working (pty)` for
+`[WAITING_FOR_PTY]`, `working (subagent)` for `[WAITING_FOR_SUBAGENT]` and `unfinished` for
+`[BLOCKED]`, with every other marker clearing the label. This is the state's _text_,
 not the state: herdr's own integration keeps `idle`/`working`/`blocked`, refuses a `working` claim
 from a source that does not hold the pane, and strands a pane whose authority is taken, so devbot
 moves the words and leaves the state alone. The label is only visible in a sidebar row that carries
@@ -85,7 +85,8 @@ moves the words and leaves the state alone. The label is only visible in a sideb
 - **Prompt-opener gate** — file-producing agents must open with `Write <path> <verb>…` or block
   immediately.
 - **First-tool-call invariant** — the first tool call must be the declared write; no reads before.
-- **Stall ceiling** — the same subagent returning `[PARTIAL]` twice escalates to the human.
+- **Stall ceiling** — the same subagent returning `[BLOCKED]` with work left over, twice on the same
+  task, escalates to the human.
 
 ## How it is used
 

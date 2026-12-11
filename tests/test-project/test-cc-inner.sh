@@ -266,7 +266,7 @@ if [[ "${DEVBOT_TEST_HEADLESS:-0}" == "1" ]]; then
     if [[ -n "${audit_report}" ]]; then
       echo "✔ audit report written: ${audit_report}"
     else
-      # A run that ends [PARTIAL] stops with its checks done and no report, and
+      # A run that stops with work left has its checks done and no report, and
       # the pair cannot land without one. One bounded re-prompt asks for the
       # report only; a second miss is a real failure the gate must see.
       echo "↻ audit ended without a report — asking for it once more"

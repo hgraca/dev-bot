@@ -11,7 +11,7 @@ The marker is a self-assertion about a process the agent claims to be waiting on
 
 Three cases are not that failure:
 
-- **A wait that already finished** — read its result and continue; `[PARTIAL]` if work remains. `[BLOCKED]` would misreport a finished job as an external blocker.
+- **A wait that already finished** — read its result and continue; you are no longer paused, so the turn does not end on a wait marker. A finished job is not a blocker either: the turn ends `[BLOCKED]` only if the work genuinely cannot go on.
 - **A session that cannot wait** — a subagent on opencode v1 (the plugin throws `[pty-subagent]` for every `pty_*` call in a child session) or any harness without a PTY: run the job as a blocking call with an explicit `timeout` and report its result.
 - **An orchestrator receiving the marker from a subagent** — no exit notification reaches the parent's `task` call, so it is an invalid delegation: re-delegate asking for the blocking form; do not wait.
 
