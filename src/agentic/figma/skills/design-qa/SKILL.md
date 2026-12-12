@@ -497,7 +497,7 @@ Status is one of: Open (still differs) · Resolved (implementation already match
 ```
 
 - Sort the table by severity (High → Medium), then by position on the page top to bottom.
-- Use clickable markdown links for File:line, e.g. `[Card.tsx:42](path/to/Card.tsx#L42)`.
+- Use clickable markdown links for File:line, e.g. `[Card.tsx:42](path/to/Card.tsx#L42)`. <!-- doc-links: ignore -->
 - Omit the "Designer notes" section if there are none. Omit "Hardcoded values" when `project.tokens`
   is absent.
 
