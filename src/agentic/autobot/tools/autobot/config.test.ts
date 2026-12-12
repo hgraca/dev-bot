@@ -10,6 +10,7 @@ import {
     parseAutobotProfiles,
     parseJsonc,
     parseManagedProjects,
+    promptId,
     slackConnections,
     stripJsonc,
 } from "./config.ts";
@@ -161,6 +162,117 @@ describe("parseAutobotConfig", () => {
         expect(config?.prompts).toEqual([
             { schedule: "*/5 * * * *", prompt: "/devbot:autobot-scan" },
         ]);
+    });
+
+    test("keeps a prompt's name, and rejects an empty one", () => {
+        const config = parseAutobotConfig(
+            {
+                autobot: {
+                    prompts: [
+                        {
+                            schedule: "0 9 * * *",
+                            prompt: "triage the queue",
+                            name: "daily-triage",
+                        },
+                    ],
+                    jira_assignees: [],
+                },
+            },
+            "p",
+        );
+        expect(config?.prompts[0]?.name).toBe("daily-triage");
+        expect(() =>
+            parseAutobotConfig(
+                {
+                    autobot: {
+                        prompts: [
+                            { schedule: "0 9 * * *", prompt: "x", name: "" },
+                        ],
+                        jira_assignees: [],
+                    },
+                },
+                "p",
+            ),
+        ).toThrow('"name" must be a non-empty string');
+    });
+
+    test("refuses two prompts sharing one name", () => {
+        expect(() =>
+            parseAutobotConfig(
+                {
+                    autobot: {
+                        prompts: [
+                            {
+                                schedule: "0 9 * * *",
+                                prompt: "a",
+                                name: "same",
+                            },
+                            {
+                                schedule: "0 10 * * *",
+                                prompt: "b",
+                                name: "same",
+                            },
+                        ],
+                        jira_assignees: [],
+                    },
+                },
+                "p",
+            ),
+        ).toThrow('gives two entries the id "same"');
+    });
+
+    test("refuses two unnamed prompts with the same text", () => {
+        expect(() =>
+            parseAutobotConfig(
+                {
+                    autobot: {
+                        prompts: [
+                            { schedule: "0 9 * * *", prompt: "triage" },
+                            { schedule: "0 18 * * *", prompt: "triage" },
+                        ],
+                        jira_assignees: [],
+                    },
+                },
+                "p",
+            ),
+        ).toThrow("gives two entries the id");
+    });
+
+    test("refuses an unnamed prompt whose text hashes to a declared name", () => {
+        const hashed = promptId({ schedule: "0 9 * * *", prompt: "triage" });
+        expect(() =>
+            parseAutobotConfig(
+                {
+                    autobot: {
+                        prompts: [
+                            { schedule: "0 9 * * *", prompt: "triage" },
+                            {
+                                schedule: "0 10 * * *",
+                                prompt: "other",
+                                name: hashed,
+                            },
+                        ],
+                        jira_assignees: [],
+                    },
+                },
+                "p",
+            ),
+        ).toThrow(`gives two entries the id "${hashed}"`);
+    });
+
+    test("a prompt id is its name, or a hash of the text", () => {
+        expect(
+            promptId({ schedule: "0 9 * * *", prompt: "a", name: "daily" }),
+        ).toBe("daily");
+        const hashed = promptId({ schedule: "0 9 * * *", prompt: "triage" });
+        expect(hashed).toMatch(/^[0-9a-f]{12}$/);
+        // Stable across identical entries, and distinct for different text.
+        expect(promptId({ schedule: "0 9 * * *", prompt: "triage" })).toBe(
+            hashed,
+        );
+        expect(promptId({ schedule: "0 9 * * *", prompt: "other" })).not.toBe(
+            hashed,
+        );
     });
 
     test("accepts a schedule with ranges and lists", () => {

@@ -25,12 +25,12 @@ export interface TickDeps {
     /** The tick-wide mutex; `null` means an earlier tick is still working. */
     tryLock(): MutexHandle | null;
     /**
-     * Answer the user's Slack replies and remind what is still waiting.
+     * Answer the user's Slack replies.
      *
      * It runs before the pollers: a reply is a human blocked on progress, while a follow-up comment is
      * new work that can wait a minute.
      */
-    handleSlack(): Promise<{ answered: string[]; reminded: string[] }>;
+    handleSlack(): Promise<{ answered: string[] }>;
     pollJira(): Promise<JiraPollItem[]>;
     pollGithub(tickets: JiraPollItem[]): Promise<GithubPollItem[]>;
     execute(action: FollowupAction): Promise<ExecutionOutcome>;
@@ -46,7 +46,7 @@ export interface TickReport {
     projects: string[];
     actions: ExecutionOutcome[];
     prompts: string[];
-    slack: { answered: string[]; reminded: string[] };
+    slack: { answered: string[] };
 }
 
 /** The poll switches of every running project, OR-ed together. Prompts stay per project. */
@@ -65,7 +65,7 @@ function emptyReport(skipped: string): TickReport {
         projects: [],
         actions: [],
         prompts: [],
-        slack: { answered: [], reminded: [] },
+        slack: { answered: [] },
     };
 }
 
@@ -77,9 +77,9 @@ export async function runTick(deps: TickDeps): Promise<TickReport> {
     }
 
     try {
-        // Slack runs before the harness gate. A parked ticket was promised a reminder, and that
-        // promise does not lapse because the user closed their harness: reminders keep coming while
-        // the ticket waits, even though no new work is picked up.
+        // Slack runs before the harness gate: a scheduled task's question was answered in a direct
+        // message, and that answer belongs to the run that asked it even when no new work is picked
+        // up because the human harness has stopped.
         const slack = await deps.handleSlack();
 
         const active = deps.projects.filter((project) =>

@@ -1,18 +1,18 @@
 /**
- * One Slack pass: answer whatever the user replied to, then remind what is still waiting.
+ * One Slack pass: answer whatever the user replied to.
  *
- * Ordering matters. A reply is a human blocked on progress, so it is handled before anything is
- * posted; and a park that was just answered must not be reminded in the same pass.
+ * A reply is a human blocked on progress, so it is handled before anything else the tick does. A
+ * question asked this way is never repeated: the scheduler used to remind hourly, and the nudge
+ * just competed with the real questions.
  *
- * Everything here is injected. The decisions — which reply answers which park, when a reminder is
- * due, what the next watermark is — are asserted by tests rather than observed from a live workspace.
+ * Everything here is injected. The decisions — which reply answers which park and what the next
+ * watermark is — are asserted by tests rather than observed from a live workspace.
  */
 
-import { isReminderDue, matchPark, reminderText, type Park } from "./park.ts";
+import { matchPark, type Park } from "./park.ts";
 import { repliesFrom, type SlackMessage } from "./slack.ts";
 
 export interface SlackPassDeps {
-    now: Date;
     /** The direct message this pass reads. */
     channel: string;
     /** The one user whose replies count. */
@@ -26,9 +26,6 @@ export interface SlackPassDeps {
     replies(threadTs: string): Promise<SlackMessage[]>;
     /** Resume the run that asked `park.question` with the user's answer. */
     answer(park: Park, text: string): Promise<{ ok: boolean; reason?: string }>;
-    /** Post a reminder in the park's thread. */
-    post(text: string, threadTs: string): Promise<string>;
-    savePark(park: Park): void;
     /**
      * Remove the park this reply answered.
      *
@@ -41,7 +38,6 @@ export interface SlackPassDeps {
 
 export interface SlackPassReport {
     answered: string[];
-    reminded: string[];
     watermark: string | undefined;
 }
 
@@ -92,7 +88,6 @@ export async function runSlackPass(
 ): Promise<SlackPassReport> {
     const report: SlackPassReport = {
         answered: [],
-        reminded: [],
         watermark: deps.watermark,
     };
     const known = deps.parks();
@@ -124,29 +119,11 @@ export async function runSlackPass(
             continue;
         }
         deps.clearPark(park);
-        const index = parked.findIndex(
-            (entry) =>
-                entry.ticket === park.ticket && entry.project === park.project,
-        );
+        // By identity, not by ticket and project: a task and a ticket can share both, and removing
+        // the wrong one would let the same task be resumed twice in one pass.
+        const index = parked.indexOf(park);
         if (index !== -1) parked.splice(index, 1);
         report.answered.push(park.ticket);
-    }
-
-    // Reminders read the parks after the answers, so a ticket answered this pass is already gone.
-    for (const park of deps
-        .parks()
-        .filter((entry) => entry.channel === deps.channel)) {
-        if (!isReminderDue(park, deps.now)) continue;
-        try {
-            await deps.post(reminderText(park), park.threadTs);
-        } catch (error) {
-            deps.log(
-                `slack: could not remind ${park.ticket}: ${(error as Error).message}`,
-            );
-            continue;
-        }
-        deps.savePark({ ...park, lastReminderAt: deps.now.toISOString() });
-        report.reminded.push(park.ticket);
     }
 
     // Stop the watermark at the first unhandled reply: advancing past it would drop the user's answer.

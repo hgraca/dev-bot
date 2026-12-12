@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import { executeAction, MAX_ATTEMPTS, type ExecutorDeps } from "./executor.ts";
+import {
+    executeAction,
+    MAX_ATTEMPTS,
+    mentionFor,
+    runEnv,
+    type ExecutorDeps,
+} from "./executor.ts";
 import { decideFollowups } from "./followups.ts";
 import type { FollowupAction } from "./followups.ts";
 import type { GhPullRequest, GhReview } from "./github.ts";
@@ -390,5 +396,55 @@ describe("executeAction — terminal states", () => {
         );
         expect(body).toContain("gone");
         expect(calls).toEqual(["clear:ARC-1"]);
+    });
+});
+
+describe("mentionFor", () => {
+    const fields = (
+        over: Partial<{
+            assigneeId: string | null;
+            reporterId: string | null;
+            state: AutobotState | null;
+        }> = {},
+    ) => ({ assigneeId: null, reporterId: null, state: null, ...over });
+
+    test("prefers the recorded requester, then the assignee, then the reporter", () => {
+        expect(
+            mentionFor(
+                fields({
+                    state: state({ requested_by: "req" }),
+                    assigneeId: "asg",
+                    reporterId: "rep",
+                }),
+            ),
+        ).toBe("[~accountid:req]");
+        expect(
+            mentionFor(fields({ assigneeId: "asg", reporterId: "rep" })),
+        ).toBe("[~accountid:asg]");
+        expect(mentionFor(fields({ reporterId: "rep" }))).toBe(
+            "[~accountid:rep]",
+        );
+    });
+
+    test("is absent when the ticket names nobody", () => {
+        expect(mentionFor(fields())).toBeUndefined();
+        expect(
+            mentionFor(fields({ state: state({ requested_by: " " }) })),
+        ).toBe(undefined);
+    });
+
+    test("travels in the run environment, and never as an empty variable", () => {
+        expect(runEnv(ticket({ assigneeId: null, reporterId: "rep" }))).toEqual(
+            {
+                DEV_BOT_AUTOBOT_TICKET: "ARC-1",
+                DEV_BOT_AUTOBOT_MENTION: "[~accountid:rep]",
+            },
+        );
+        expect(
+            runEnv(ticket({ assigneeId: null, reporterId: null }), "ses_1"),
+        ).toEqual({
+            DEV_BOT_AUTOBOT_TICKET: "ARC-1",
+            DEV_BOT_AUTOBOT_SESSION: "ses_1",
+        });
     });
 });

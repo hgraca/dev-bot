@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
     cleanupSessions,
+    referencedSessions,
     selectOrphans,
     type SessionSummary,
 } from "./cleanup.ts";
@@ -111,5 +112,19 @@ describe("cleanupSessions", () => {
             deleteSession: async () => {},
         });
         expect(report.deleted).toEqual(["ses_a"]);
+    });
+});
+
+describe("referencedSessions", () => {
+    test("a ticket's state and a task's park both keep a session", () => {
+        const referenced = referencedSessions(
+            [{ state: { session: "ses_ticket" } }, { state: null }],
+            [{ session: "ses_task" }, {}],
+        );
+        expect([...referenced].sort()).toEqual(["ses_task", "ses_ticket"]);
+    });
+
+    test("names nothing when there is nothing to name", () => {
+        expect(referencedSessions([], []).size).toBe(0);
     });
 });

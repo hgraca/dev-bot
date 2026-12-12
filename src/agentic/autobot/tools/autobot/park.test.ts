@@ -1,14 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-    isReminderDue,
     parkFileName,
     threadKey,
     matchPark,
+    parkBelongsTo,
     parsePark,
-    REMIND_AFTER_MS,
-    reminderText,
     serialisePark,
+    taskIsParked,
     type Park,
 } from "./park.ts";
 
@@ -37,47 +36,19 @@ describe("park record", () => {
         );
     });
 
+    test("carries a task's identity, so the resumed run stays that task", () => {
+        const task = park({ ticket: "daily-triage", prompt: "daily-triage" });
+        expect(parsePark(JSON.parse(serialisePark(task)))).toEqual(task);
+        // A ticket park has no `prompt`, and that absence must survive the round trip.
+        expect(parsePark(JSON.parse(serialisePark(park())))).not.toHaveProperty(
+            "prompt",
+        );
+    });
+
     test("rejects a missing question", () => {
         expect(() => parsePark({ ...park(), question: "" })).toThrow(
             '"question" must be a non-empty',
         );
-    });
-});
-
-describe("reminders", () => {
-    const asked = new Date("2026-01-01T10:00:00.000Z");
-
-    test("waits an hour before the first reminder", () => {
-        const before = new Date(asked.getTime() + REMIND_AFTER_MS - 1000);
-        expect(
-            isReminderDue(park({ askedAt: at(asked.toISOString()) }), before),
-        ).toBe(false);
-    });
-
-    test("reminds an hour after the question", () => {
-        const due = new Date(asked.getTime() + REMIND_AFTER_MS);
-        expect(
-            isReminderDue(park({ askedAt: at(asked.toISOString()) }), due),
-        ).toBe(true);
-    });
-
-    test("counts from the last reminder once one was sent", () => {
-        const reminded = new Date(asked.getTime() + 2 * REMIND_AFTER_MS);
-        const next = new Date(reminded.getTime() + REMIND_AFTER_MS - 1000);
-        expect(
-            isReminderDue(
-                park({
-                    askedAt: at(asked.toISOString()),
-                    lastReminderAt: reminded.toISOString(),
-                }),
-                next,
-            ),
-        ).toBe(false);
-    });
-
-    test("repeats the question so the user need not scroll", () => {
-        expect(reminderText(park())).toContain("ARC-1");
-        expect(reminderText(park())).toContain("Shall I start with the skill?");
     });
 });
 
@@ -140,5 +111,50 @@ describe("parkFileName", () => {
         expect(parkFileName({ project: "a", ticket: "ARC-1" })).not.toBe(
             parkFileName({ project: "b", ticket: "ARC-1" }),
         );
+    });
+});
+
+describe("parkFileName", () => {
+    test("a task cannot take the file of a ticket with the same key", () => {
+        const ticketFile = parkFileName({ project: "core", ticket: "ARC-1" });
+        const taskFile = parkFileName({
+            project: "core",
+            ticket: "ARC-1",
+            prompt: "ARC-1",
+        });
+        expect(taskFile).not.toBe(ticketFile);
+    });
+});
+
+describe("parkBelongsTo", () => {
+    test("a ticket run only attaches to a ticket park", () => {
+        const ticketPark = park({ ticket: "ARC-1", project: "core" });
+        const taskPark = park({
+            ticket: "ARC-1",
+            project: "core",
+            prompt: "ARC-1",
+        });
+        expect(parkBelongsTo(ticketPark, "ticket", "ARC-1", "core")).toBe(true);
+        expect(parkBelongsTo(taskPark, "ticket", "ARC-1", "core")).toBe(false);
+        expect(parkBelongsTo(taskPark, "task", "ARC-1", "core")).toBe(true);
+        expect(parkBelongsTo(ticketPark, "task", "ARC-1", "core")).toBe(false);
+        expect(parkBelongsTo(taskPark, "task", "ARC-1", "other")).toBe(false);
+    });
+});
+
+describe("taskIsParked", () => {
+    test("a task waiting on an answer is not due to run again", () => {
+        const parks = [
+            park({ ticket: "daily", project: "core", prompt: "daily" }),
+        ];
+        expect(taskIsParked(parks, "daily", "core")).toBe(true);
+        expect(taskIsParked(parks, "daily", "other")).toBe(false);
+        expect(taskIsParked(parks, "weekly", "core")).toBe(false);
+        expect(taskIsParked([], "daily", "core")).toBe(false);
+    });
+
+    test("a legacy ticket park is not a waiting task", () => {
+        const legacy = [park({ ticket: "ARC-1", project: "core" })];
+        expect(taskIsParked(legacy, "ARC-1", "core")).toBe(false);
     });
 });

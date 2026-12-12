@@ -7,12 +7,30 @@
  * which keeps this callable from tests and from a cron tick that has no shell profile.
  */
 
+import { createHash } from "node:crypto";
+
 import { parseSchedule } from "./cron.ts";
 import { type Harness, harnessFor } from "./harness.ts";
 
 export interface AutobotPrompt {
     schedule: string;
     prompt: string;
+    /** Stable name of the prompt, and so of its Slack thread. Defaults to a hash of the text. */
+    name?: string;
+}
+
+/**
+ * The stable name of a scheduled prompt: its configured `name`, or a short hash of the text.
+ *
+ * The Slack thread is keyed by it, so a named prompt keeps its thread across edits while an unnamed
+ * one opens a new thread when its text changes.
+ */
+export function promptId(prompt: AutobotPrompt): string {
+    if (prompt.name !== undefined) return prompt.name;
+    return createHash("sha256")
+        .update(prompt.prompt)
+        .digest("hex")
+        .slice(0, 12);
 }
 
 export interface AutobotConfig {
@@ -159,6 +177,14 @@ function validatePrompt(value: unknown, where: string): string {
     return value;
 }
 
+/** A prompt's name becomes part of a thread key, so it is held to the same rule as the text. */
+function validateName(value: unknown, where: string): string {
+    if (typeof value !== "string" || value.trim() === "") {
+        throw new Error(`${where}: "name" must be a non-empty string`);
+    }
+    return value;
+}
+
 function readFlag(value: unknown, key: string, where: string): boolean {
     if (value === undefined) return false;
     if (typeof value !== "boolean") {
@@ -207,7 +233,7 @@ function readPrompts(value: unknown, where: string): AutobotPrompt[] {
     if (!Array.isArray(value)) {
         throw new Error(`${where}: "autobot.prompts" must be an array`);
     }
-    return value.map((item, index) => {
+    const prompts = value.map((item, index) => {
         const at = `${where}: autobot.prompts[${index}]`;
         if (item === null || typeof item !== "object" || Array.isArray(item)) {
             throw new Error(
@@ -218,8 +244,25 @@ function readPrompts(value: unknown, where: string): AutobotPrompt[] {
         return {
             schedule: validateSchedule(entry.schedule, at),
             prompt: validatePrompt(entry.prompt, at),
+            ...(entry.name === undefined
+                ? {}
+                : { name: validateName(entry.name, at) }),
         };
     });
+    // One id per task, whatever produced it: two entries sharing one would share a Slack thread and
+    // a park, and the later run would overwrite the question the earlier one is waiting on. Unnamed
+    // prompts hash their text, so identical text collides just as a repeated name does.
+    const seen = new Set<string>();
+    for (const prompt of prompts) {
+        const id = promptId(prompt);
+        if (seen.has(id)) {
+            throw new Error(
+                `${where}: "autobot.prompts" gives two entries the id "${id}" — name the second one`,
+            );
+        }
+        seen.add(id);
+    }
+    return prompts;
 }
 
 /**

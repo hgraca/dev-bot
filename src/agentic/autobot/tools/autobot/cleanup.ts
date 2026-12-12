@@ -22,6 +22,26 @@ export interface CleanupReport {
 
 export const DEFAULT_MIN_AGE_HOURS = 24;
 
+/**
+ * Every session a live record still points at.
+ *
+ * A ticket names its session in the state field; a scheduled task has no ticket, so its park is the
+ * only record of one. Missing the park would let cleanup delete the session a waiting task resumes.
+ */
+export function referencedSessions(
+    tickets: Array<{ state: { session: string } | null }>,
+    parks: Array<{ session?: string }>,
+): Set<string> {
+    const referenced = new Set<string>();
+    for (const ticket of tickets) {
+        if (ticket.state?.session) referenced.add(ticket.state.session);
+    }
+    for (const park of parks) {
+        if (park.session) referenced.add(park.session);
+    }
+    return referenced;
+}
+
 /** Sessions that no ticket references and that are past the grace window. */
 export function selectOrphans(
     sessions: SessionSummary[],

@@ -21,13 +21,16 @@ import {
     collectOptedInProjects,
     effectiveAssignees,
     jiraConnections,
+    promptId,
     slackConnections,
     parseJsonc,
     type AutobotProject,
+    type JiraConnection,
     type ManagedProject,
 } from "./config.ts";
 import {
     cleanupSessions,
+    referencedSessions,
     type CleanupReport,
     type SessionSummary,
 } from "./cleanup.ts";
@@ -43,9 +46,11 @@ import { renderCommand, stripFrontmatter } from "./command-body.ts";
 import { resolveEnvReference } from "./envref.ts";
 import {
     PARK_PHASES,
+    parkBelongsTo,
     parkFileName,
     parsePark,
     serialisePark,
+    taskIsParked,
     threadKey,
     type Park,
     type ParkPhase,
@@ -64,6 +69,7 @@ import {
     listOpencodeSessions,
     runAgent,
     vacuumOpencodeDatabase,
+    type JiraClient,
 } from "./transports.ts";
 
 export interface CliEnv {
@@ -293,10 +299,33 @@ function writePark(env: CliEnv, key: string, park: Park): void {
 }
 
 /**
+ * Give the park a run wrote the session that owns it.
+ *
+ * A question asked during the run that creates the session cannot name it, so this is where the id
+ * becomes known. Scoped by project because two Jira sites can return the same ticket key, and a
+ * task's id shares this field.
+ */
+function attachSession(
+    env: CliEnv,
+    groups: Array<{ key: string }>,
+    kind: "ticket" | "task",
+    subject: string,
+    session: string,
+    projectName: string,
+): void {
+    for (const group of groups) {
+        for (const park of readParks(env, group.key)) {
+            if (!parkBelongsTo(park, kind, subject, projectName)) continue;
+            writePark(env, group.key, { ...park, session });
+        }
+    }
+}
+
+/**
  * Remove one park, and only if it is still the one that was answered.
  *
  * A resumed run may ask a follow-up question and overwrite the file while it runs; deleting then
- * would strand that question with no reminder and no way to resume it.
+ * would strand that question with no way to resume it.
  */
 function clearPark(env: CliEnv, key: string, park: Park): void {
     const file = join(parksDir(env, key), parkFileName(park));
@@ -431,7 +460,7 @@ export async function runTickCommand(
         projectHasRunningDevbot(stateDirFor(project)),
     );
     const jiraGroups = jiraClients(live, env);
-    // Not `live`: a parked ticket keeps its reminders after the harness exits, and a reply still
+    // Not `live`: a parked question stays answerable after the harness exits, and a reply still
     // resumes the work the user is answering. Only *new* work is gated on a running harness.
     const slackGroups = slackConnections(projects, (value) =>
         resolveEnvReference(value, env),
@@ -551,32 +580,23 @@ export async function runTickCommand(
             recordSessionIndex(env, sessionId);
             return Promise.resolve();
         },
-        attachSession: async (ticketKey, session, projectName) => {
-            // A question asked during the run that created the session cannot name it; this is where the
-            // id becomes known. Scoped by project, because two sites can return the same ticket key.
-            for (const group of slackGroups) {
-                for (const park of readParks(env, group.key)) {
-                    if (
-                        park.ticket !== ticketKey ||
-                        park.project !== projectName
-                    )
-                        continue;
-                    writePark(env, group.key, { ...park, session });
-                }
-            }
-        },
+        attachSession: async (ticketKey, session, projectName) =>
+            attachSession(
+                env,
+                slackGroups,
+                "ticket",
+                ticketKey,
+                session,
+                projectName,
+            ),
     });
 
     const depsByConnection = new Map(
         jiraGroups.map((group) => [group.id, depsFor(group.client, group.id)]),
     );
 
-    const handleSlack = async (): Promise<{
-        answered: string[];
-        reminded: string[];
-    }> => {
+    const handleSlack = async (): Promise<{ answered: string[] }> => {
         const answered: string[] = [];
-        const reminded: string[] = [];
         for (const group of slackGroups) {
             const store = await conversation(
                 group.client,
@@ -585,7 +605,6 @@ export async function runTickCommand(
                 group.key,
             );
             const report = await runSlackPass({
-                now: new Date(),
                 channel: store.channelId,
                 connection: store.userId,
                 watermark: store.watermark,
@@ -611,12 +630,7 @@ export async function runTickCommand(
                         session: park.session ?? null,
                         ticketKey: park.ticket,
                         prompt: answerPrompt(park, text),
-                        env: {
-                            DEV_BOT_AUTOBOT_TICKET: park.ticket,
-                            ...(park.session === undefined
-                                ? {}
-                                : { DEV_BOT_AUTOBOT_SESSION: park.session }),
-                        },
+                        env: resumeEnv(park),
                     });
                     return {
                         ok: result.ok,
@@ -624,20 +638,16 @@ export async function runTickCommand(
                         session: result.session,
                     };
                 },
-                post: (text, threadTs) =>
-                    group.client.post(store.channelId, text, threadTs),
-                savePark: (park) => writePark(env, group.key, park),
                 clearPark: (park) => clearPark(env, group.key, park),
                 log: (message) => console.log(message),
             });
             answered.push(...report.answered);
-            reminded.push(...report.reminded);
             writeConversation(env, group.key, {
                 ...store,
                 watermark: report.watermark,
             });
         }
-        return { answered, reminded };
+        return { answered };
     };
 
     return runTick({
@@ -687,14 +697,41 @@ export async function runTickCommand(
             return executeAction(action, deps);
         },
         runPrompt: async (project, prompt) => {
+            const id = promptId(prompt);
+            // A task waiting on an answer must not start a second run: it would write the same park
+            // and the reply would resume whichever run happened to be there.
+            if (
+                slackGroups.some((group) =>
+                    taskIsParked(readParks(env, group.key), id, project.name),
+                )
+            ) {
+                return {
+                    kind: "prompt",
+                    performed: false,
+                    reason: "waiting on an answer",
+                };
+            }
             const result = await runAgentFor(project.harness, {
                 project: { name: project.name, path: project.path },
                 session: null,
                 ticketKey: "",
                 prompt: prompt.prompt,
+                // A task has no ticket; this is what `say` addresses and keys its thread by.
+                env: { DEV_BOT_AUTOBOT_PROMPT: id },
             });
-            if (result.ok && result.session)
+            if (result.ok && result.session) {
                 recordSessionIndex(env, result.session);
+                // A question the task asked is answered on a later tick; the resume has to land in
+                // the session that asked it, not in a fresh one.
+                await attachSession(
+                    env,
+                    slackGroups,
+                    "task",
+                    id,
+                    result.session,
+                    project.name,
+                );
+            }
             return {
                 kind: "prompt",
                 performed: result.ok,
@@ -712,6 +749,21 @@ export interface SayOptions {
 }
 
 /**
+ * The managed project a command runs inside: an exact path, or a directory below one.
+ *
+ * Shared by `say` and `comment`, which both act on behalf of the checkout the agent is working in.
+ */
+function projectFor(env: CliEnv, cwd: string, command: string): AutobotProject {
+    const projects = loadProjects(required(env, "DEV_BOT_ROOT"));
+    const project =
+        projects.find((candidate) => candidate.path === cwd) ??
+        projects.find((candidate) => cwd.startsWith(`${candidate.path}/`));
+    if (!project)
+        throw new Error(`${command}: ${cwd} is not a managed project`);
+    return project;
+}
+
+/**
  * `autobot say` — post one message to the user's direct message, and optionally park the run.
  *
  * The agent calls this instead of holding a Slack token: the token is resolved here from the project
@@ -726,10 +778,14 @@ export async function runSayCommand(
     env: CliEnv = process.env,
     cwd: string = process.cwd(),
     transport: (token: string) => SlackTransport = createSlackClient,
-): Promise<{ posted: boolean; ticket: string; threadTs: string }> {
+): Promise<{ posted: boolean; subject: string; threadTs: string }> {
     let phase: ParkPhase | undefined;
     let ask = false;
-    let ticket = env.DEV_BOT_AUTOBOT_TICKET ?? "";
+    // The environment is authoritative inside a run; `--ticket` is a hand check, outside one.
+    const envTicket = env.DEV_BOT_AUTOBOT_TICKET ?? "";
+    const task = env.DEV_BOT_AUTOBOT_PROMPT ?? "";
+    const inRun = envTicket !== "" || task !== "";
+    let ticket = envTicket;
     const words: string[] = [];
     for (let i = 0; i < argv.length; i += 1) {
         const arg = argv[i] ?? "";
@@ -742,6 +798,10 @@ export async function runSayCommand(
             continue;
         }
         if (arg === "--ticket") {
+            if (inRun)
+                throw new Error(
+                    "autobot say: --ticket is a hand check — a run names its own subject",
+                );
             ticket = argv[++i] ?? "";
             continue;
         }
@@ -766,19 +826,24 @@ export async function runSayCommand(
     if (!ask && phase !== undefined) {
         throw new Error("autobot say: --phase only makes sense with --ask");
     }
-    if (ticket === "") {
+    if (ticket === "" && task === "") {
         throw new Error(
-            "autobot say: no ticket — pass --ticket KEY or run from an AutoBot session",
+            "autobot say: no subject — pass --ticket KEY, or run from an AutoBot task",
+        );
+    }
+    // A ticket run talks on the ticket and nowhere else.
+    if (envTicket !== "") {
+        throw new Error(
+            "autobot say: a ticket run talks on the ticket — use `devbot tool autobot comment`",
+        );
+    }
+    if (ask && task === "") {
+        throw new Error(
+            "autobot say: --ask is for scheduled tasks — a ticket asks on the ticket with `devbot tool autobot comment`",
         );
     }
 
-    const root = required(env, "DEV_BOT_ROOT");
-    const projects = loadProjects(root);
-    const project =
-        projects.find((candidate) => candidate.path === cwd) ??
-        projects.find((candidate) => cwd.startsWith(`${candidate.path}/`));
-    if (!project)
-        throw new Error(`autobot say: ${cwd} is not a managed project`);
+    const project = projectFor(env, cwd, "autobot say");
 
     // The token is resolved here, at the moment it is needed: the agent's environment carries no
     // `SLACK_*` variable, so the value comes from the env file instead.
@@ -797,11 +862,15 @@ export async function runSayCommand(
     const client = transport(group.connection.token);
     const key = connectionKey(group.connection.email, group.connection.token);
     const store = await conversation(client, group.connection.email, env, key);
-    // Keyed by project as well as ticket: two sites can share a key on one connection.
-    const keyed = threadKey(project.name, ticket);
+    // Keyed by project as well as subject: two sites can share a ticket key on one connection, and a
+    // task's id must not collide with one.
+    const keyed = threadKey(
+        project.name,
+        ticket === "" ? `prompt:${task}` : ticket,
+    );
     const threadTs = store.threads?.[keyed];
     const posted = await client.post(store.channelId, text, threadTs);
-    // The first message of a ticket opens its thread; every later one joins it.
+    // The first message of a subject opens its thread; every later one joins it.
     const thread = threadTs ?? posted;
     writeConversation(env, key, {
         ...store,
@@ -809,8 +878,10 @@ export async function runSayCommand(
     });
 
     if (ask && phase !== undefined) {
+        // `--ask` was refused without a task above, so `task` is the subject here.
         writePark(env, key, {
-            ticket,
+            ticket: task,
+            prompt: task,
             project: project.name,
             connection: store.userId,
             channel: store.channelId,
@@ -825,7 +896,99 @@ export async function runSayCommand(
         });
     }
 
-    return { posted: true, ticket, threadTs: thread };
+    // The subject is the ticket key or the task's id: whatever the thread is keyed by.
+    return {
+        posted: true,
+        subject: ticket === "" ? task : ticket,
+        threadTs: thread,
+    };
+}
+
+/**
+ * The environment a resumed run carries: the task it is, or the ticket it is.
+ *
+ * Exported because getting it backwards fails quietly — the run would simply comment on an issue
+ * named after a task.
+ */
+export function resumeEnv(
+    park: Pick<Park, "ticket" | "prompt" | "session">,
+): Record<string, string> {
+    return {
+        ...(park.prompt === undefined
+            ? { DEV_BOT_AUTOBOT_TICKET: park.ticket }
+            : { DEV_BOT_AUTOBOT_PROMPT: park.prompt }),
+        ...(park.session === undefined
+            ? {}
+            : { DEV_BOT_AUTOBOT_SESSION: park.session }),
+    };
+}
+
+/**
+ * `autobot comment` — post one comment on the ticket this run is working.
+ *
+ * The ticket path talks on the ticket, never on Slack. The Jira client signs the body, so the next
+ * tick can tell AutoBot's own comment from a human's; the mention is the one the executor placed in
+ * the environment, which is where the ticket's fields are already known — so nothing is read back
+ * here and the agent never handles an account id.
+ */
+export async function runCommentCommand(
+    argv: string[],
+    env: CliEnv = process.env,
+    cwd: string = process.cwd(),
+    transport: (
+        connection: JiraConnection,
+    ) => Pick<JiraClient, "addComment"> = (connection) =>
+        createJiraClient(connection),
+): Promise<{ commented: boolean; ticket: string; mentioned: boolean }> {
+    let mention = true;
+    // The environment is authoritative inside a run; `--ticket` is a hand check, outside one.
+    const envTicket = env.DEV_BOT_AUTOBOT_TICKET ?? "";
+    const inRun = envTicket !== "" || (env.DEV_BOT_AUTOBOT_PROMPT ?? "") !== "";
+    let ticket = envTicket;
+    const words: string[] = [];
+    for (let i = 0; i < argv.length; i += 1) {
+        const arg = argv[i] ?? "";
+        if (arg === "--no-mention") {
+            mention = false;
+            continue;
+        }
+        if (arg === "--ticket") {
+            if (inRun)
+                throw new Error(
+                    "autobot comment: --ticket is a hand check — a run writes on its own ticket",
+                );
+            ticket = argv[++i] ?? "";
+            continue;
+        }
+        words.push(arg);
+    }
+    const text = words.join(" ").trim();
+    if (text === "") throw new Error("autobot comment: no comment given");
+    if (ticket === "") {
+        throw new Error(
+            "autobot comment: no ticket — pass --ticket KEY or run from an AutoBot session",
+        );
+    }
+
+    const project = projectFor(env, cwd, "autobot comment");
+    // The connection is resolved at the moment it is needed, from the env file: the agent's own
+    // environment carries no Jira credential.
+    const resolved = envWithFile(env);
+    const group = jiraConnections(
+        [project],
+        (value) => resolveEnvReference(value, resolved),
+        "all",
+    )[0];
+    if (!group) {
+        throw new Error(
+            `autobot comment: ${project.name} has no jira_base_url, jira_email and jira_api_token configured`,
+        );
+    }
+
+    const tag = mention ? (env.DEV_BOT_AUTOBOT_MENTION ?? "") : "";
+    const body = tag === "" ? text : `${tag}\n\n${text}`;
+    await transport(group.connection).addComment(ticket, body);
+    return { commented: true, ticket, mentioned: tag !== "" };
 }
 
 /**
@@ -905,10 +1068,19 @@ async function cleanupLocked(
         return { deleted: [], kept: 0 };
     }
 
-    const referenced = new Set<string>();
-    for (const item of items) {
-        if (item.state?.session) referenced.add(item.state.session);
-    }
+    // A task's park is the only reference to its session, so it counts exactly like ticket state:
+    // deleting one would strand a question the user has not answered yet.
+    const parks = slackConnections(
+        managed,
+        (value) => resolveEnvReference(value, envWithFile(env)),
+        "all",
+    ).flatMap((group) =>
+        readParks(
+            env,
+            connectionKey(group.connection.email, group.connection.token),
+        ),
+    );
+    const referenced = referencedSessions(items, parks);
 
     // Only sessions this module created are candidates: the index is written when a session starts, so
     // a developer's own sessions in the same project directory are never touched.

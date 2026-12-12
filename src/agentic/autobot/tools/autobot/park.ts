@@ -1,12 +1,13 @@
 /**
- * A parked run: what AutoBot asked, in which thread, and when it last reminded the user.
+ * A parked run: what AutoBot asked, in which thread, and when.
  *
  * The record lives on disk rather than in the Jira state field for two reasons: the field is capped at
  * 255 characters and already carries the session, and a park is transient — it disappears the moment
  * the question is answered, which is not something a ticket's history should record.
  *
  * Parking is the mechanism that makes an unattended run possible. A run cannot wait for an answer, so
- * it asks, records the question here and ends; the next tick starts a fresh run on the reply.
+ * it asks, records the question here and ends; the next tick starts a fresh run on the reply. It is
+ * the scheduled-task path only: a ticket is answered by the next comment on it, so it asks nothing.
  */
 
 /** The phases in which a run has asked something and stopped. */
@@ -16,9 +17,6 @@ export const PARK_PHASES = [
     "awaiting_plan",
 ] as const;
 export type ParkPhase = (typeof PARK_PHASES)[number];
-
-/** How long a park waits before reminding, and between reminders. */
-export const REMIND_AFTER_MS = 60 * 60 * 1000;
 
 export interface Park {
     ticket: string;
@@ -32,17 +30,22 @@ export interface Park {
     phase: ParkPhase;
     question: string;
     /**
-     * Slack timestamp of the question, e.g. `1767261600.000100`. It is both the reply watermark and
-     * the start of the reminder clock, so the record carries one clock rather than two.
+     * Slack timestamp of the question, e.g. `1767261600.000100`. It is the reply watermark: a message
+     * older than it cannot be the answer.
      */
     askedAt: string;
-    /** ISO timestamp of the last reminder, so the hourly cadence survives restarts. */
-    lastReminderAt?: string;
     /**
      * opencode session to resume. The first run of a ticket creates it, so a park it writes is filled
      * in afterwards by the executor.
      */
     session?: string;
+    /**
+     * Set when the question came from a scheduled task rather than a ticket.
+     *
+     * `ticket` then carries the task's id — the thread key — while the resumed run has to be told it
+     * is still that task, or its next message would open a second thread.
+     */
+    prompt?: string;
 }
 
 function oneOfPhase(value: unknown): ParkPhase {
@@ -67,16 +70,18 @@ export function parsePark(raw: unknown): Park {
         throw new Error("autobot park: not a JSON object");
     }
     const record = raw as Record<string, unknown>;
-    const lastReminderAt =
-        record.lastReminderAt === undefined || record.lastReminderAt === null
-            ? undefined
-            : text(record.lastReminderAt, "lastReminderAt");
     const session =
         record.session === undefined ||
         record.session === null ||
         record.session === ""
             ? undefined
             : text(record.session, "session");
+    const prompt =
+        record.prompt === undefined ||
+        record.prompt === null ||
+        record.prompt === ""
+            ? undefined
+            : text(record.prompt, "prompt");
     return {
         ticket: text(record.ticket, "ticket"),
         project: text(record.project, "project"),
@@ -86,42 +91,13 @@ export function parsePark(raw: unknown): Park {
         phase: oneOfPhase(record.phase),
         question: text(record.question, "question"),
         askedAt: text(record.askedAt, "askedAt"),
-        ...(lastReminderAt === undefined ? {} : { lastReminderAt }),
         ...(session === undefined ? {} : { session }),
+        ...(prompt === undefined ? {} : { prompt }),
     };
 }
 
 export function serialisePark(park: Park): string {
     return JSON.stringify(parsePark(park));
-}
-
-/**
- * Whether the user is overdue a reminder.
- *
- * The clock starts at the question, then at the last reminder, so the cadence is hourly and endless:
- * a park is answered or it is not, and nothing expires underneath it.
- */
-export function isReminderDue(park: Park, now: Date): boolean {
-    // Reminders count from the last reminder, and from the question before the first one.
-    const last =
-        park.lastReminderAt === undefined
-            ? Number.NaN
-            : Date.parse(park.lastReminderAt);
-    if (!Number.isNaN(last)) return now.getTime() - last >= REMIND_AFTER_MS;
-    const asked = slackTsToMs(park.askedAt);
-    // An unreadable timestamp cannot order a reminder; prefer waiting over nagging.
-    return asked !== null && now.getTime() - asked >= REMIND_AFTER_MS;
-}
-
-/** A Slack timestamp in epoch milliseconds, or `null` when it is not one. */
-export function slackTsToMs(ts: string): number | null {
-    const seconds = Number(ts);
-    return Number.isFinite(seconds) ? Math.round(seconds * 1000) : null;
-}
-
-/** The reminder text: the question again, so the user does not have to scroll back. */
-export function reminderText(park: Park): string {
-    return `Still waiting on your answer for ${park.ticket}:\n\n${park.question}`;
 }
 
 /**
@@ -166,6 +142,45 @@ export function threadKey(project: string, ticket: string): string {
 export function parkFileName(park: {
     project: string;
     ticket: string;
+    prompt?: string;
 }): string {
-    return `${threadKey(park.project, park.ticket)}.json`;
+    // A task's id is not a ticket key: namespacing it keeps a task named `ARC-1` from taking the
+    // file of the real ticket `ARC-1`, which would lose one run's question.
+    const subject =
+        park.prompt === undefined ? park.ticket : `prompt:${park.ticket}`;
+    return `${threadKey(park.project, subject)}.json`;
+}
+
+/**
+ * Whether a park was written by the run now continuing it.
+ *
+ * The kind matters: a task's id can equal a ticket key, and the two parks must not be confused for
+ * one another — attaching a session to the wrong one makes the later reply resume someone else.
+ */
+export function parkBelongsTo(
+    park: Park,
+    kind: "ticket" | "task",
+    subject: string,
+    project: string,
+): boolean {
+    if (park.project !== project) return false;
+    if (kind === "ticket")
+        return park.prompt === undefined && park.ticket === subject;
+    return park.prompt === subject;
+}
+
+/**
+ * True when a task is already waiting on an answer.
+ *
+ * A due prompt must not start a second run while its question is unanswered: the newer run would
+ * write the same park and the reply would resume whichever one happened to be there. Only a task's
+ * own park counts — a ticket park written before tasks carried this marker has no `prompt`, and
+ * reading it as a waiting task would skip that task forever.
+ */
+export function taskIsParked(
+    parks: Park[],
+    id: string,
+    project: string,
+): boolean {
+    return parks.some((park) => parkBelongsTo(park, "task", id, project));
 }

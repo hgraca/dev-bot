@@ -25,7 +25,7 @@ export interface AgentRunRequest {
     session: string | null;
     ticketKey: string;
     prompt: string;
-    /** Extra environment for the run, so the agent can address its own ticket from `autobot say`. */
+    /** Extra environment for the run, so the agent can address its own ticket from `autobot comment`. */
     env?: Record<string, string>;
 }
 
@@ -82,6 +82,50 @@ export interface ExecutorDeps {
 
 type Watermark = "last_comment_id" | "last_review_at";
 
+/** The fields an addressed ticket carries. */
+type Mentionable = {
+    assigneeId: string | null;
+    reporterId: string | null;
+    state: AutobotState | null;
+};
+
+/** The fields a run needs to address its own ticket: the same, plus the key it works. */
+type RunTicket = Mentionable & { key: string };
+
+/**
+ * The person an AutoBot question is addressed to, as Jira wiki markup.
+ *
+ * Jira Cloud renders `[~accountid:…]` in a v2 comment body without ADF: the requester first, then the
+ * assignee, then the reporter.
+ */
+export function mentionFor(ticket: Mentionable): string | undefined {
+    const id = (
+        ticket.state?.requested_by ??
+        ticket.assigneeId ??
+        ticket.reporterId ??
+        ""
+    ).trim();
+    return id === "" ? undefined : `[~accountid:${id}]`;
+}
+
+/**
+ * The environment a run carries.
+ *
+ * The mention travels in the environment rather than being looked up by `autobot comment`: the
+ * executor already holds the ticket's fields, so the command needs no Jira read of its own.
+ */
+export function runEnv(
+    ticket: RunTicket,
+    session?: string,
+): Record<string, string> {
+    const mention = mentionFor(ticket);
+    return {
+        DEV_BOT_AUTOBOT_TICKET: ticket.key,
+        ...(session === undefined ? {} : { DEV_BOT_AUTOBOT_SESSION: session }),
+        ...(mention === undefined ? {} : { DEV_BOT_AUTOBOT_MENTION: mention }),
+    };
+}
+
 function commentPrompt(ticketKey: string, body: string): string {
     return `A human replied on ${ticketKey}:\n\n${body}\n\nContinue the work.`;
 }
@@ -112,7 +156,7 @@ async function start(
         session: null,
         ticketKey: ticket.key,
         prompt: deps.startPrompt(ticket.key),
-        env: { DEV_BOT_AUTOBOT_TICKET: ticket.key },
+        env: runEnv(ticket),
     });
     if (!result.ok || !result.session) {
         return {
@@ -185,10 +229,7 @@ async function resume(
         session: current.session,
         ticketKey: ticket.key,
         prompt,
-        env: {
-            DEV_BOT_AUTOBOT_TICKET: ticket.key,
-            DEV_BOT_AUTOBOT_SESSION: current.session,
-        },
+        env: runEnv(ticket, current.session),
     });
     if (!result.ok) {
         return {

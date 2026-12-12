@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Park } from "./park.ts";
-import { REMIND_AFTER_MS } from "./park.ts";
 import type { SlackMessage } from "./slack.ts";
 import { answerPrompt, runSlackPass } from "./slackrun.ts";
 
@@ -25,13 +24,10 @@ function harness(options: {
 }) {
     const state = {
         parks: options.parks ?? [park()],
-        saved: [] as Park[],
         cleared: [] as string[],
-        posted: [] as Array<{ text: string; threadTs: string }>,
         answered: [] as Array<{ ticket: string; text: string }>,
     };
     const deps = {
-        now: new Date("2026-01-01T11:30:00.000Z"),
         channel: "D456",
         connection: "U123",
         watermark: undefined as string | undefined,
@@ -47,16 +43,6 @@ function harness(options: {
                 (entry) => entry.ticket !== target.ticket,
             );
             return { ok: true };
-        },
-        post: async (text: string, threadTs: string) => {
-            state.posted.push({ text, threadTs });
-            return "1767262100.000500";
-        },
-        savePark: (entry: Park) => {
-            state.saved.push(entry);
-            state.parks = state.parks.map((existing) =>
-                existing.ticket === entry.ticket ? entry : existing,
-            );
         },
         clearPark: (entry: Park) => {
             state.cleared.push(entry.ticket);
@@ -89,21 +75,6 @@ describe("runSlackPass", () => {
         expect(report.answered).toEqual(["ARC-1"]);
         expect(state.answered[0]?.text).toBe("yes");
         expect(state.cleared).toEqual(["ARC-1"]);
-    });
-
-    test("does not remind a ticket answered in the same pass", async () => {
-        const { deps, state } = harness({
-            messages: [
-                {
-                    ts: "1767262000.000400",
-                    userId: "U123",
-                    text: "yes",
-                    threadTs: "1700000000.000100",
-                },
-            ],
-        });
-        await runSlackPass(deps);
-        expect(state.posted).toEqual([]);
     });
 
     test("keeps the park when the resume fails", async () => {
@@ -139,21 +110,35 @@ describe("runSlackPass", () => {
         expect(state.answered).toEqual([]);
     });
 
-    test("reminds an unanswered park in its thread", async () => {
-        const { deps, state } = harness({});
-        const report = await runSlackPass(deps);
-        expect(report.reminded).toEqual(["ARC-1"]);
-        expect(state.posted[0]?.threadTs).toBe("1700000000.000100");
-        expect(state.saved[0]?.lastReminderAt).toBe(deps.now.toISOString());
-    });
-
-    test("stays quiet while the reminder is not yet due", async () => {
-        const { deps, state } = harness({
-            parks: [park({ askedAt: "1767266700.000000" })],
+    test("answering one park removes that park, not its same-named twin", async () => {
+        const ticketPark = park({
+            ticket: "ARC-1",
+            threadTs: "1700000000.000100",
+        });
+        const taskPark = park({
+            ticket: "ARC-1",
+            threadTs: "1700000001.000200",
+            prompt: "ARC-1",
+        });
+        const { deps } = harness({
+            parks: [taskPark, ticketPark],
+            messages: [
+                {
+                    ts: "1767263000.000100",
+                    userId: "U123",
+                    text: "ticket answer",
+                    threadTs: "1700000000.000100",
+                },
+                {
+                    ts: "1767263001.000200",
+                    userId: "U123",
+                    text: "task answer",
+                    threadTs: "1700000001.000200",
+                },
+            ],
         });
         const report = await runSlackPass(deps);
-        expect(report.reminded).toEqual([]);
-        expect(state.posted).toEqual([]);
+        expect(report.answered).toEqual(["ARC-1", "ARC-1"]);
     });
 
     test("advances the watermark to the newest message seen", async () => {
@@ -190,21 +175,7 @@ describe("answerPrompt", () => {
         expect(prompt).toContain("yes, proceed");
         expect(prompt).toContain("ARC-1");
     });
-
-    test("is stable for a reminder-free park", () => {
-        expect(
-            answerPrompt(park({ lastReminderAt: undefined }), "ok"),
-        ).toContain("ok");
-    });
 });
-
-function depsNow(): number {
-    return (
-        new Date("2026-01-01T11:30:00.000Z").getTime() -
-        REMIND_AFTER_MS +
-        60_000
-    );
-}
 
 describe("slack pass hardening", () => {
     test("a message older than the question is not its answer", async () => {

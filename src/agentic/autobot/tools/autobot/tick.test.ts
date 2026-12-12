@@ -51,7 +51,7 @@ function fakeDeps(overrides: Partial<TickDeps> = {}) {
         now: new Date(2026, 10, 11, 18, 30, 0, 0),
         runningDevbot: () => true,
         tryLock: () => lock,
-        handleSlack: async () => ({ answered: [], reminded: [] }),
+        handleSlack: async () => ({ answered: [] }),
         pollJira: async () => {
             calls.push("pollJira");
             return [];
@@ -107,7 +107,7 @@ describe("runTick", () => {
             ...deps,
             handleSlack: async () => {
                 calls.push("slack");
-                return { answered: ["ARC-1"], reminded: [] };
+                return { answered: ["ARC-1"] };
             },
             pollJira: async () => {
                 calls.push("pollJira");
@@ -236,15 +236,15 @@ describe("runTick", () => {
 });
 
 describe("slack without a harness", () => {
-    test("reminds even when no project has a running harness", async () => {
+    test("answers a reply even when no project has a running harness", async () => {
         const { deps } = fakeDeps();
         const result = await runTick({
             ...deps,
             projects: [project("a", { pollJira: true })],
             runningDevbot: () => false,
-            handleSlack: async () => ({ answered: [], reminded: ["ARC-1"] }),
+            handleSlack: async () => ({ answered: ["ARC-1"] }),
         });
         expect(result.skipped).toBe("no running devbot");
-        expect(result.slack.reminded).toEqual(["ARC-1"]);
+        expect(result.slack.answered).toEqual(["ARC-1"]);
     });
 });
