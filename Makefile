@@ -280,7 +280,7 @@ typecheck: ## Typecheck the opencode-v2 TUI plugin against the pinned host types
 # (src/agentic/format-*/tools/*.py): they define the project's standard.
 # Shellcheck scope excludes .bats: BATS is its own syntax and does not parse as
 # shell. The .bash helpers and the extensionless bin/devbot are included.
-lint: typecheck ## Run the linters (typecheck, shellcheck, prettier, py_compile)
+lint: typecheck ## Run the linters (typecheck, shellcheck, prettier, py_compile, doc links)
 	echo -e "\n\033[1m\033[34m━━━ Running linters... ━━━\033[0m"
 	@failed=0; \
 	if ! command -v shellcheck >/dev/null 2>&1; then \
@@ -343,6 +343,7 @@ lint: typecheck ## Run the linters (typecheck, shellcheck, prettier, py_compile)
 		else \
 			failed=1; \
 		fi; \
+		python3 src/_shared/check_doc_links.py || failed=1; \
 	fi; \
 	exit $${failed}
 

@@ -65,6 +65,8 @@ Skills are `SKILL.md` files under `skills/<skill-name>/`, each with YAML frontma
 skills/<skill-name>/SKILL.md
 ```
 
+Links in a `SKILL.md` are checked by `make lint` (`src/_shared/check_doc_links.py`): a link whose target does not resolve, relative to the skill directory or the repository root, fails the build. A line that shows an example link rather than a real one carries `<!-- doc-links: ignore -->`.
+
 ### Tools
 
 Tools are `.ts` scripts (source of truth) with a thin `.sh` CLI wrapper. Place each tool in its own directory:
