@@ -63,8 +63,8 @@ claude mcp remove my-tools
 /mcp                     # live status panel with tool count per server
 ```
 
-For details on scopes, transports, and `.mcp.json` syntax, see
-[references/mcp-config.md](references/mcp-config.md).
+For details on scopes, transports, and `.mcp.json` syntax, see the
+[MCP guide](https://code.claude.com/docs/en/mcp).
 
 ---
 
@@ -294,7 +294,6 @@ Claude will ask about your use case and scaffold a stdio or HTTP server.
 
 ## Reference Files
 
-- [references/mcp-config.md](references/mcp-config.md) — full `.mcp.json` schema, all transports, scopes, env var expansion, timeouts
 - Official custom tools guide: https://code.claude.com/docs/en/agent-sdk/custom-tools
 - MCP CLI guide: https://code.claude.com/docs/en/mcp
 - Subagents guide: https://code.claude.com/docs/en/sub-agents
