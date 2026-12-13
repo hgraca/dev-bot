@@ -61,12 +61,33 @@ Task: $ARGUMENTS
    task's, a checkout off the default branch under the trunk workflow) or where a step's own
    instructions say to ask.
 
-5. **Work the steps to the last one before the merge** — entering BUILD, run `devbot:jira-workflow`'s
-   pre-implementation step: append the restate's insights to the ticket description and move the
-   ticket to DOING or its equivalent. Then carry the task to the workflow's final hand-back, which is the stage just before merging to the default branch: for the worktrees
-   workflow, an open pull request whose review loop is clean and whose required checks are green; for
-   the trunk workflow, the reviewed commits with the push still pending. Never merge a pull request,
-   never push the default branch, and never open a pull request the workflow does not call for.
+5. **Work the steps to the last one before the merge** — entering BUILD, do its bookkeeping
+   **before the first edit**, because nothing later reconstructs it and a run that skips it leaves
+   finished work reading as not started in the vault:
+   - **the work-item root** — resolve it first: the top-level folder directly under
+     `<devbot_dir>/memory/work/todo/` (`.agents/memory/work/todo/` in most checkouts), which is the
+     story folder on a plain story but the **enclosing epic folder** when the item is nested.
+     Promote that root to `<devbot_dir>/memory/work/active/` with `mv`, preserving its name; an
+     epic's root travels whole, with the story folders inside it, so a nested story is never moved
+     on its own. A root already in `active/` is one the run is resuming — leave it there. A run
+     with **no folder at all** creates one directly in `active/`, never in `todo/`. In a polyrepo
+     session this is the owning project's vault.
+   - **the stage's context skills** — the BUILD row of the lifecycle's Stages table, plus the
+     module's own. Loaded before the list, because the list is what those skills govern.
+   - **the todo list** — opened from the confirmed restate, exactly one item `in_progress`, and kept
+     current as the run proceeds. When the refinement was skipped there is no restate to read it
+     from, so it comes from what the run picked up instead: the list already open when resuming, or
+     the work item's first task, or the task statement itself when there is neither.
+
+   Then run `devbot:jira-workflow`'s pre-implementation step: when the run refined, append the
+   restate's insights to the ticket description, and move the ticket to DOING or its equivalent
+   either way. Then carry the task to the
+   workflow's final hand-back, which is the stage just before merging to the default branch: for the
+   worktrees workflow, an open pull request whose review loop is clean and whose required checks are
+   green; for the trunk workflow, the reviewed commits with the push still pending. Never merge a
+   pull request, never push the default branch, and never open a pull request the workflow does not
+   call for. Archiving the work item stays with the finish flow (`devbot:reconcile-work`): this run
+   ends at the hand-back, so the item is left in `active/`.
 
 6. **Hand back** — run `devbot:git-fixup-commits`'s hand-back gate against the published head, then
    stop and report what the workflow's last step leaves for the user; a pull request is always

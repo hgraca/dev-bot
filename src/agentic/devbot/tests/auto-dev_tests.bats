@@ -109,6 +109,50 @@ setup() {
   ! grep -q 'git status --porcelain' "$FLAT"
 }
 
+@test "command does the BUILD bookkeeping before the first edit" {
+  # Work that starts and never promotes its work item leaves the vault claiming
+  # nothing happened: the step is part of the run, not of the interactive flow.
+  grep -q 'entering BUILD, do its bookkeeping' "$FLAT"
+  grep -q 'before the first edit' "$FLAT"
+  # Archiving is the finish flow's, because this run ends at the hand-back.
+  grep -q 'Archiving the work item stays with the finish flow' "$FLAT"
+}
+
+@test "bookkeeping matches the lifecycle's own rules" {
+  # The root is the epic's when the item is nested, and a rootless run creates
+  # its item straight into active/ — never in todo/ waiting for a move.
+  grep -q 'the top-level folder directly under' "$FLAT"
+  grep -q 'enclosing epic' "$FLAT"
+  grep -q 'travels whole, with the' "$FLAT"
+  grep -q 'creates one directly in' "$FLAT"
+  grep -q 'never in' "$FLAT"
+  # Skills load before the list they govern, in the lifecycle's order.
+  grep -q "the stage.s context skills" "$FLAT"
+  grep -q 'Loaded before the list' "$FLAT"
+  # The list is required even when refinement was skipped, and carries its own
+  # shape: one item in progress, kept current.
+  grep -q 'the todo list' "$FLAT"
+  grep -q 'exactly one item' "$FLAT"
+  grep -q 'kept' "$FLAT"
+  grep -q 'refinement was skipped' "$FLAT"
+  # The vault paths are the lifecycle's own, spelled from the devbot dir.
+  grep -q '<devbot_dir>/memory/work/todo/' "$FLAT"
+  grep -q '<devbot_dir>/memory/work/active/' "$FLAT"
+  # The Jira step must not ask for insights a skipped refinement never produced.
+  grep -q 'when the run refined' "$FLAT"
+}
+
+@test "bookkeeping lists skills before the list it governs" {
+  # Order is the contract: the flattened prose is read by position, and the
+  # skills clause must precede the todo-list one, as the lifecycle orders them.
+  # Anchored on the bullets themselves: "the todo list" is also named earlier,
+  # in the refinement step, and that mention is not the one under test.
+  skills_line="$(grep -bo 'the stage.s context skills' "$FLAT" | head -1 | cut -d: -f1)"
+  list_line="$(grep -bo 'the todo list' "$FLAT" | tail -1 | cut -d: -f1)"
+  [ -n "$skills_line" ] && [ -n "$list_line" ]
+  [ "$skills_line" -lt "$list_line" ]
+}
+
 @test "command stops one step before the merge, for either workflow" {
   grep -q 'the stage just before merging to the default branch' "$FLAT"
   grep -q 'an open pull request whose review loop is clean' "$FLAT"
