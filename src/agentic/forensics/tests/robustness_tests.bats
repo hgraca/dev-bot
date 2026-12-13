@@ -16,12 +16,16 @@ setup() {
   mkdir -p "${project}/node_modules/typescript"
   echo '{"version":"7.0.2"}' >"${project}/node_modules/typescript/package.json"
 
-  run bash "${TS_PLUGIN}" doctor --project "${project}"
+  # An empty storage dir: with a scratch engine on offer the pin is skippable,
+  # so this test would otherwise be reading the machine's own storage.
+  run env FORENSICS_STORAGE_DIR="${BATS_TEST_TMPDIR}/no-engines" \
+    bash "${TS_PLUGIN}" doctor --project "${project}"
   [ "$status" -eq 1 ]
   [[ "$output" == *"not supported"* ]]
   [[ "$output" == *'"ok": false'* ]]
   # The collector reads engine.via to tell a fixable scratch engine from a pin.
   [[ "$output" == *'"via": "project"'* ]]
+  [[ "$output" == *"plugin.sh provision"* ]]
 }
 
 @test "doctor still blesses a supported typescript engine" {
@@ -32,6 +36,29 @@ setup() {
   run bash "${TS_PLUGIN}" doctor --project "${project}"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"ok": true'* ]]
+}
+
+@test "doctor falls back to the scratch engine when the project pins an unsupported one" {
+  local project="${BATS_TEST_TMPDIR}/ts7-pinned" storage="${BATS_TEST_TMPDIR}/storage"
+  mkdir -p "${project}/node_modules/typescript" "${storage}/ts/node_modules/typescript"
+  echo '{"version":"7.0.2"}' >"${project}/node_modules/typescript/package.json"
+  echo '{"version":"5.9.3"}' >"${storage}/ts/node_modules/typescript/package.json"
+
+  run env FORENSICS_STORAGE_DIR="${storage}" bash "${TS_PLUGIN}" doctor --project "${project}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok": true'* ]]
+  [[ "$output" == *'"via": "scratch"'* ]]
+}
+
+@test "doctor prefers the project's own supported engine over the scratch one" {
+  local project="${BATS_TEST_TMPDIR}/ts5-pinned" storage="${BATS_TEST_TMPDIR}/storage"
+  mkdir -p "${project}/node_modules/typescript" "${storage}/ts/node_modules/typescript"
+  echo '{"version":"5.9.3"}' >"${project}/node_modules/typescript/package.json"
+  echo '{"version":"5.9.3"}' >"${storage}/ts/node_modules/typescript/package.json"
+
+  run env FORENSICS_STORAGE_DIR="${storage}" bash "${TS_PLUGIN}" doctor --project "${project}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"via": "project"'* ]]
 }
 
 @test "mine reports failure when unit extraction failed for every file" {

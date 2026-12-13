@@ -6,8 +6,8 @@
 # Subcommands: meta | doctor | provision | units
 #
 # Engine: the TypeScript compiler API (`typescript`), driven by metrics.cjs.
-# The project's own typescript is preferred; a pinned scratch install is the
-# fallback. Runs in node:22-slim (or the project's declared node image).
+# The project's own typescript is preferred when it can drive that API; a pinned
+# scratch install is the fallback. Runs in node:22-slim (or the project's image).
 # =============================================================================
 
 set -euo pipefail
@@ -18,20 +18,6 @@ STORAGE_DIR="${FORENSICS_STORAGE_DIR:-${MODULE_DIR}/../../../storage/forensics}"
 
 _has_typescript() {
   [[ -f "$1/node_modules/typescript/package.json" ]]
-}
-
-# <via>\t<root> for the dir containing node_modules/typescript, or non-zero.
-_resolve_engine_root() {
-  local project="$1"
-  if _has_typescript "${project}"; then
-    printf 'project\t%s\n' "${project}"
-    return 0
-  fi
-  if _has_typescript "${STORAGE_DIR}/ts"; then
-    printf 'scratch\t%s\n' "${STORAGE_DIR}/ts"
-    return 0
-  fi
-  return 1
 }
 
 _version_from_package() {
@@ -55,14 +41,47 @@ _version_major() {
   echo "${version%%.*}"
 }
 
-# A project-pinned engine must be fixed in the project; the scratch one is
-# replaceable by provision. Both rejections give the same advice.
-_unsupported_hint() {
-  if [[ "$1" == "project" ]]; then
-    echo "pin the project's typescript to ^5, or remove it so the scratch engine is used"
-  else
-    echo "run: plugin.sh provision"
+# A 6+ engine dropped the compiler API; skip it so a
+# scratch install can outrank a pin nobody owns.
+_usable_engine() {
+  local major
+  major="$(_version_major "$1")"
+  [[ ! "${major}" =~ ^[0-9]+$ ]] || ((major < 6))
+}
+
+# <via>\t<root> for the dir containing a usable node_modules/typescript, or non-zero.
+_resolve_engine_root() {
+  local project="$1"
+  if _has_typescript "${project}" && _usable_engine "${project}"; then
+    printf 'project\t%s\n' "${project}"
+    return 0
   fi
+  if _has_typescript "${STORAGE_DIR}/ts" && _usable_engine "${STORAGE_DIR}/ts"; then
+    printf 'scratch\t%s\n' "${STORAGE_DIR}/ts"
+    return 0
+  fi
+  return 1
+}
+
+# <via>\t<root> for a present-but-unusable engine,
+# so a pin never reads as "nothing installed".
+_rejected_engine() {
+  local project="$1"
+  if _has_typescript "${project}" && ! _usable_engine "${project}"; then
+    printf 'project\t%s\n' "${project}"
+    return 0
+  fi
+  if _has_typescript "${STORAGE_DIR}/ts" && ! _usable_engine "${STORAGE_DIR}/ts"; then
+    printf 'scratch\t%s\n' "${STORAGE_DIR}/ts"
+    return 0
+  fi
+  return 1
+}
+
+# Provision fixes either engine: it leaves the
+# pin alone, and replaces a stale scratch one.
+_unsupported_hint() {
+  echo "run: plugin.sh provision — typescript 6 or newer cannot be mined"
 }
 
 _resolve_image() {
@@ -112,6 +131,19 @@ PY
 
   local resolved via root
   if ! resolved="$(_resolve_engine_root "${project}")"; then
+    local rejected
+    if rejected="$(_rejected_engine "${project}")"; then
+      via="${rejected%%$'\t'*}"
+      root="${rejected#*$'\t'}"
+      python3 - "${project}" "$(_version_major "${root}")" "$(_unsupported_hint)" "${via}" "${root}" <<'PY'
+import json, sys
+project, major, hint, via, root = sys.argv[1:6]
+print(json.dumps({"ok": False, "lang": "ts", "project": project,
+                  "error": "typescript %s.x is not supported (the compiler API was removed)" % major,
+                  "hint": hint, "engine": {"via": via, "path": root}}))
+PY
+      exit 1
+    fi
     python3 - "${project}" <<'PY'
 import json, sys
 print(json.dumps({"ok": False, "lang": "ts", "project": sys.argv[1], "error": "no TypeScript engine found", "hint": "add typescript to the project, or run: plugin.sh provision"}))
@@ -121,21 +153,8 @@ PY
   via="${resolved%%$'\t'*}"
   root="${resolved#*$'\t'}"
 
-  # The units path refuses a >= 6 engine. Reporting that engine as `ok` here
-  # sends a caller into a mine that extracts nothing and exits 0.
-  local major
-  major="$(_version_major "${root}")"
-  if [[ "${major}" =~ ^[0-9]+$ ]] && ((major >= 6)); then
-    python3 - "${project}" "${major}" "$(_unsupported_hint "${via}")" "${via}" "${root}" <<'PY'
-import json, sys
-project, major, hint, via, root = sys.argv[1:6]
-print(json.dumps({"ok": False, "lang": "ts", "project": project,
-                  "error": "typescript %s.x is not supported (the compiler API was removed)" % major,
-                  "hint": hint, "engine": {"via": via, "path": root}}))
-PY
-    exit 1
-  fi
-
+  # No version check: resolution rejects a 6+ engine
+  # so `ok` means the driver can parse its input.
   python3 - "${project}" "$(_resolve_image "${image}")" "${via}" "${root}" "$(_version_from_package "${root}")" <<'PY'
 import json, sys
 project, image, via, root, version = sys.argv[1:6]
@@ -230,19 +249,17 @@ except Exception:
 
   local resolved via root
   if ! resolved="$(_resolve_engine_root "${project}")"; then
+    local rejected
+    if rejected="$(_rejected_engine "${project}")"; then
+      root="${rejected#*$'\t'}"
+      echo "ERROR: typescript $(_version_major "${root}").x is not supported (the compiler API was removed) — $(_unsupported_hint)" >&2
+      exit 1
+    fi
     echo "ERROR: no TypeScript engine found — add typescript to the project, or run: plugin.sh provision" >&2
     exit 1
   fi
   via="${resolved%%$'\t'*}"
   root="${resolved#*$'\t'}"
-
-  # v6/v7 dropped the JS compiler API this driver needs; accept <= 5.x.
-  local major
-  major="$(_version_major "${root}")"
-  if [[ "${major}" =~ ^[0-9]+$ ]] && ((major >= 6)); then
-    echo "ERROR: typescript ${major}.x is not supported (the compiler API was removed) — $(_unsupported_hint "${via}")" >&2
-    exit 1
-  fi
 
   local image
   image="$(_resolve_image "")"

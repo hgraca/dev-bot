@@ -280,3 +280,84 @@ assert "no remaining contributor" in rows[2], rows[2]
 assert "exclude the developer(s) removed at the user" in section, section'
   [ "$status" -eq 0 ]
 }
+
+# A repo whose project pins a TypeScript the engine cannot use is mineable once a
+# scratch engine exists, so `ensure_engines` provisions instead of aborting.
+@test "ensure_engines provisions a scratch engine for a provisionable failure" {
+  local project="${BATS_TEST_TMPDIR}/repo" stub="${BATS_TEST_TMPDIR}/forensics.sh"
+  local counter="${BATS_TEST_TMPDIR}/provisioned"
+  mkdir -p "${project}/src"
+  printf 'export const a = 1;\n' >"${project}/src/a.ts"
+  git -C "${project}" init -q
+  git -C "${project}" add -A >/dev/null
+  git -C "${project}" -c user.email=t@example.com -c user.name=t commit -qm seed
+
+  cat >"${stub}" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  doctor)
+    if [[ -f "${COUNTER}" ]]; then
+      printf '{"ok":true,"doctor":[{"ok":true,"lang":"ts"}],"errors":[]}\n'
+      exit 0
+    fi
+    printf '%s\n' '{"ok":false,"doctor":[{"ok":false,"lang":"ts","error":"typescript 7.x is not supported (the compiler API was removed)","hint":"run: plugin.sh provision","engine":{"via":"project"},"provisionable":true}],"errors":[]}'
+    exit 1
+    ;;
+  provision)
+    : >"${COUNTER}"
+    printf '{"ok":true}\n'
+    exit 0
+    ;;
+esac
+exit 0
+STUB
+
+  run env PYTHONPATH="${MODULE}/lib" STUB="${stub}" PROJECT="${project}" COUNTER="${counter}" \
+    python3 -c '
+import os, team_report as t
+t.Forensics(os.environ["STUB"]).ensure_engines(os.environ["PROJECT"])
+'
+  [ "$status" -eq 0 ]
+  [ -f "${counter}" ]
+}
+
+@test "ensure_engines reports a failure that survives provisioning, after one attempt" {
+  local project="${BATS_TEST_TMPDIR}/repo" stub="${BATS_TEST_TMPDIR}/forensics.sh"
+  local counter="${BATS_TEST_TMPDIR}/provisions"
+  mkdir -p "${project}/src"
+  printf 'export const a = 1;\n' >"${project}/src/a.ts"
+  git -C "${project}" init -q
+  git -C "${project}" add -A >/dev/null
+  git -C "${project}" -c user.email=t@example.com -c user.name=t commit -qm seed
+
+  # Doctor never recovers: the loop must stop after one attempt per language
+  # rather than provisioning forever.
+  cat >"${stub}" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  doctor)
+    printf '%s\n' '{"ok":false,"doctor":[{"ok":false,"lang":"ts","error":"no TypeScript engine found","hint":"add typescript to the project"}],"errors":[]}'
+    exit 1
+    ;;
+  provision)
+    echo x >>"${COUNTER}"
+    printf '{"ok":true}\n'
+    exit 0
+    ;;
+esac
+exit 0
+STUB
+
+  run env PYTHONPATH="${MODULE}/lib" STUB="${stub}" PROJECT="${project}" COUNTER="${counter}" \
+    python3 -c '
+import os, team_report as t
+try:
+    t.Forensics(os.environ["STUB"]).ensure_engines(os.environ["PROJECT"])
+except RuntimeError as exc:
+    assert "no TypeScript engine found" in str(exc), exc
+else:
+    raise SystemExit("ensure_engines should have raised")
+'
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <"${counter}")" -eq 1 ]
+}

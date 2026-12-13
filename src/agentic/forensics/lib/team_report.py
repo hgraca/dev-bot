@@ -105,9 +105,10 @@ class Forensics:
 
         Engines live under the checkout's `storage/forensics/`, so a fresh worktree
         has none. Two bounds matter: provision only languages the repo actually
-        contains, and stop after one attempt per language — a project that pins an
-        unsupported TypeScript keeps resolving its own engine, and retrying cannot
-        change that.
+        contains, and stop after one attempt per language so a failure nothing can
+        fix is reported rather than retried. A project pin the plugin skips
+        (TypeScript 6+) is no exception — a provisioned scratch engine outranks it,
+        so one attempt is exactly what makes that repo mineable.
         """
         present = self._languages_present(project)
         tried = set()
@@ -123,17 +124,6 @@ class Forensics:
             missing = [d.get("lang") for d in broken if d.get("lang") in present]
             if not missing:
                 return
-            # A project-pinned engine outranks the scratch one, so provisioning
-            # cannot help; a stale scratch engine is replaced by it.
-            blocked = [d for d in broken if d.get("lang") in missing
-                       and "not supported" in (d.get("error") or "")
-                       and (d.get("engine") or {}).get("via") == "project"]
-            if blocked:
-                # Bumping the scratch engine cannot outrank the project's own one.
-                raise RuntimeError("; ".join(
-                    "%s: %s%s" % (d.get("lang"), d.get("error"),
-                                  " (%s)" % d["hint"] if d.get("hint") else "")
-                    for d in blocked))
             fresh = [lang for lang in missing if lang not in tried]
             if not fresh:
                 raise RuntimeError("; ".join(

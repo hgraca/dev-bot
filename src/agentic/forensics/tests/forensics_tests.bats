@@ -768,6 +768,27 @@ assert any(u["name"].startswith("<anonymous@") for u in doc["units"]), [u["name"
   rm -rf "$project" "$storage" "$req"
 }
 
+@test "ts plugin units: a project pin of 6+ falls back to the scratch engine" {
+  _ts_e2e_ready || skip "typescript engine + docker not available"
+
+  local project="${BATS_TEST_TMPDIR}/ts-pinned" req="${BATS_TEST_TMPDIR}/req"
+  # The fixture has no engine of its own, so the scratch one normally serves it.
+  # Shadowing it with a 6+ pin is the case that used to abort the mine.
+  cp -R "${TS_FIXTURES}" "${project}"
+  mkdir -p "${project}/node_modules/typescript"
+  printf '{"version":"7.0.2"}' >"${project}/node_modules/typescript/package.json"
+  printf '{"project":"%s","files":["src/calc.ts"]}' "${project}" >"${req}"
+
+  run bash "${TS_PLUGIN}" units <"${req}"
+  assert_success
+  echo "${output}" | python3 -c '
+import json, sys
+doc = json.load(sys.stdin)
+assert doc["ok"] is True, doc
+assert "Calc" in {u["name"] for u in doc["units"]}, doc
+'
+}
+
 @test "ts plugin units: invalid stdin is an ERROR" {
   run bash "${TS_PLUGIN}" units <<<"not json"
   assert_failure
