@@ -102,7 +102,11 @@ main() {
   # metacharacter in any of them would rewrite the command cron runs.
   local unsafe=""
   local value
-  for value in "${DEV_BOT_ROOT}" "${devbot}" "${log}" "${env_file}" "${state_home}" "${config_home}" ${path//:/ }; do
+  # Split PATH on `:` only: an unquoted word split would break a directory with a space before the
+  # check ever saw it, and the whole PATH is interpolated into the command cron runs.
+  local -a path_entries=()
+  IFS=':' read -r -a path_entries <<<"${path}"
+  for value in "${DEV_BOT_ROOT}" "${devbot}" "${log}" "${env_file}" "${state_home}" "${config_home}" "${path_entries[@]}"; do
     if [[ "${value}" =~ [^A-Za-z0-9_./:@+-] ]]; then
       unsafe="${value}"
       break

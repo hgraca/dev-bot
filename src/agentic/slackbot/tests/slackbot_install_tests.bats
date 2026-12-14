@@ -117,3 +117,16 @@ EOF
   assert_success
   assert [ ! -f "${CRONTAB_STORE}" ]
 }
+
+@test "refuses a PATH entry containing a space" {
+  # The installer derives the cron PATH from where each tool lives, so the tool has to be there.
+  mkdir -p "${SANDBOX}/with space"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${SANDBOX}/with space/bun"
+  chmod +x "${SANDBOX}/with space/bun"
+  PATH="${SANDBOX}/with space:${PATH}"
+
+  run bash "${MODULE_DIR}/install.sh"
+  assert_failure
+  assert_output --partial "unsafe path"
+  assert [ ! -f "${CRONTAB_STORE}" ]
+}
