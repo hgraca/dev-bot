@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 /**
- * devbot tool autobot — scheduled agent work for the projects a devbot harness runs in.
+ * devbot tool jirabot — unattended work on Jira tickets.
  *
- * `tick` is one locked pass of Slack replies, follow-ups and due prompts; `cleanup` reclaims
- * sessions; `comment` is a ticket run talking on its ticket; `say` is a scheduled task's message.
+ * `tick` is one locked pass of follow-ups; `cleanup` reclaims sessions; `comment` is a ticket run
+ * talking on its ticket.
  */
 
 import { runCleanupCommand, runCommentCommand, runTickCommand } from "./cli.ts";
@@ -37,7 +37,7 @@ async function main(argv: string[]): Promise<number> {
         console.log(JSON.stringify(result, null, 2));
         return 0;
     }
-    console.error(`usage: autobot <${COMMANDS.join("|")}>`);
+    console.error(`usage: jirabot <${COMMANDS.join("|")}>`);
     return 2;
 }
 
