@@ -253,7 +253,7 @@ describe("cleanup deletion guards", () => {
     });
 
     test("a malformed jirabot block keeps that project's sessions out of the candidates", async () => {
-        const home = mkdtempSync(join(tmpdir(), "jirabot-cleanup-"));
+        const home = tempDir("jirabot-cleanup-");
         const good = join(home, "good");
         const bad = join(home, "bad");
         for (const dir of [good, bad]) {
@@ -305,5 +305,34 @@ describe("cleanup deletion guards", () => {
         });
         expect(listed).toEqual([good]);
         expect(deleted).toEqual(["ses_good"]);
+    });
+
+    test("re-checks liveness once the locks are held", async () => {
+        const { root, env, state } = fixture(connected);
+        seedOwned(env);
+        writeFileSync(
+            join(root, ".agents", "state", "devbot", "4242.json"),
+            JSON.stringify({ pid: 4242, kind: "session" }),
+            "utf8",
+        );
+        // Gone on the first check, running by the time the locks are held.
+        let calls = 0;
+        const deleted: string[] = [];
+        const result = await runCleanupCommand(env, {
+            isAlive: () => {
+                calls += 1;
+                return calls > 1;
+            },
+            jiraTransport: transport().client as never,
+            listSessions: transport().listSessions,
+            deleteSession: async (id) => {
+                deleted.push(id);
+            },
+        });
+        expect(result).toEqual({ deleted: [], kept: 0 });
+        expect(deleted).toEqual([]);
+        expect(existsSync(join(state, "devbot", "jirabot", "tick.lock"))).toBe(
+            false,
+        );
     });
 });

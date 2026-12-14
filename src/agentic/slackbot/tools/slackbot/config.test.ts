@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
-import {
-    mkdirSync,
-    mkdtempSync,
-    rmSync,
-    writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -260,19 +255,20 @@ describe("slackConnections modes", () => {
         config: parse(block)!,
     });
 
-    test("polling mode skips a project that does not poll", () => {
+    test("polling mode keeps only the polling project, all keeps both", () => {
         const projects = [
             project("a", { ...SLACK, prompts: [] }),
             project("b", { poll_slack: true, ...SLACK, prompts: [] }),
         ];
-        expect(
-            slackConnections(projects).flatMap((g) => g.projects),
-        ).toHaveLength(1);
-        expect(
-            slackConnections(projects, (v) => v, "all").flatMap(
-                (g) => g.projects,
-            ),
-        ).toHaveLength(2);
+        const names = (groups: { projects: { name: string }[] }[]) =>
+            groups.flatMap((group) =>
+                group.projects.map((entry) => entry.name),
+            );
+        expect(names(slackConnections(projects))).toEqual(["b"]);
+        expect(names(slackConnections(projects, (v) => v, "all"))).toEqual([
+            "a",
+            "b",
+        ]);
     });
 
     test("a different person gets their own group", () => {

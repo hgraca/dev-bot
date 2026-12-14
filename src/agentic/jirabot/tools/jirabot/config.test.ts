@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import {
-    mkdirSync,
-    mkdtempSync,
-    rmSync,
-    writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -224,7 +219,9 @@ describe("loadProjects", () => {
                 },
             },
         );
-        expect(loadProjects(root)[0]?.config.jiraBaseUrl).toBe(CONN.jira_base_url);
+        expect(loadProjects(root)[0]?.config.jiraBaseUrl).toBe(
+            CONN.jira_base_url,
+        );
     });
 
     test("skips a project that configured only the other module", () => {

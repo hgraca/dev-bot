@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,12 @@ const projects: ManagedProject[] = [
     { name: "core", path: "/gete/core", devbotDir: ".agents" },
     { name: "dev-bot", path: "/gete/dev-bot", devbotDir: ".agents" },
 ];
+
+const dirs: string[] = [];
+afterEach(() => {
+    for (const dir of dirs.splice(0))
+        rmSync(dir, { recursive: true, force: true });
+});
 
 describe("repoReference", () => {
     test("finds the bracketed repo prefix", () => {
@@ -65,6 +71,7 @@ describe("comment", () => {
 
     function fixture(config: Record<string, unknown>) {
         const home = mkdtempSync(join(tmpdir(), "autobot-comment-"));
+        dirs.push(home);
         const root = join(home, "repo");
         mkdirSync(join(root, ".agents"), { recursive: true });
         writeFileSync(

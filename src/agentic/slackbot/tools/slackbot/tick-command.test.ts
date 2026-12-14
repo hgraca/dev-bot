@@ -206,6 +206,7 @@ describe("runTickCommand", () => {
         expect(report.slack.answered).toEqual(["daily"]);
         expect(agents).toHaveLength(1);
         expect(agents[0]?.prompt).toContain("yes please");
+        expect(agents[0]?.session).toBe("ses_1");
         expect(agents[0]?.env).toMatchObject({
             DEV_BOT_AUTOBOT_PROMPT: "daily",
             DEV_BOT_AUTOBOT_SESSION: "ses_1",
