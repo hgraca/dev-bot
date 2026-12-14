@@ -9,6 +9,28 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+/**
+ * Whether a parsed value is shaped like a park at all.
+ *
+ * Cleanup only needs the session, but a park missing the fields that make one (an identity, a
+ * thread) is damaged data: treating it as a readable park with no session would mark the set
+ * complete and let the session it names be deleted.
+ */
+function looksLikePark(value: unknown): value is Record<string, unknown> {
+    if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        return false;
+    }
+    const record = value as Record<string, unknown>;
+    return [
+        "ticket",
+        "project",
+        "channel",
+        "threadTs",
+        "phase",
+        "askedAt",
+    ].every((key) => typeof record[key] === "string" && record[key] !== "");
+}
+
 export interface ParkedSessions {
     sessions: string[];
     /**
@@ -41,9 +63,13 @@ export function parkedSessionIds(parksRoot: string): ParkedSessions {
         for (const file of files) {
             if (!file.endsWith(".json")) continue;
             try {
-                const park = JSON.parse(
+                const park: unknown = JSON.parse(
                     readFileSync(join(parksRoot, connection, file), "utf8"),
-                ) as Record<string, unknown>;
+                );
+                if (!looksLikePark(park)) {
+                    complete = false;
+                    continue;
+                }
                 if (typeof park.session === "string" && park.session !== "") {
                     sessions.push(park.session);
                 }

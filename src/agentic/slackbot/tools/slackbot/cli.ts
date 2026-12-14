@@ -117,15 +117,26 @@ function parksDir(env: CliEnv, key: string): string {
     return join(slackRoot(env), "parks", key);
 }
 
-function readParks(env: CliEnv, key: string): Park[] {
+/**
+ * The connection's parks, and whether every one of them could be read.
+ *
+ * A park that cannot be parsed is left on disk — deleting it would lose a question the user saw —
+ * but the set it was part of is then incomplete: a reply in its thread would match nothing, and a
+ * pass that carried on would advance the watermark past that answer for good.
+ */
+function readParks(
+    env: CliEnv,
+    key: string,
+): { parks: Park[]; complete: boolean } {
     const dir = parksDir(env, key);
     let names: string[] = [];
     try {
         names = readdirSync(dir);
     } catch {
-        return [];
+        return { parks: [], complete: true };
     }
     const parks: Park[] = [];
+    let complete = true;
     for (const name of names) {
         if (!name.endsWith(".json")) continue;
         try {
@@ -133,11 +144,11 @@ function readParks(env: CliEnv, key: string): Park[] {
                 parsePark(JSON.parse(readFileSync(join(dir, name), "utf8"))),
             );
         } catch {
-            // A park that cannot be read is left alone: deleting it would lose a question the user saw.
+            complete = false;
             console.warn(`WARN: unreadable park ${join(dir, name)}`);
         }
     }
-    return parks;
+    return { parks, complete };
 }
 
 function writePark(env: CliEnv, key: string, park: Park): void {
@@ -160,7 +171,7 @@ function attachSession(
     projectName: string,
 ): void {
     for (const group of groups) {
-        for (const park of readParks(env, group.key)) {
+        for (const park of readParks(env, group.key).parks) {
             if (park.ticket !== id || park.project !== projectName) continue;
             writePark(env, group.key, { ...park, session });
         }
@@ -369,11 +380,18 @@ export async function runTickCommand(env: CliEnv = process.env) {
                 env,
                 group.key,
             );
+            const parks = readParks(env, group.key);
+            if (!parks.complete) {
+                console.warn(
+                    `WARN: an unreadable park in ${group.key} — skipping the pass so no reply is lost`,
+                );
+                continue;
+            }
             const report = await runSlackPass({
                 channel: store.channelId,
                 connection: store.userId,
                 watermark: store.watermark,
-                parks: () => readParks(env, group.key),
+                parks: () => parks.parks,
                 history: (oldest) =>
                     group.client.history(store.channelId, oldest),
                 replies: (threadTs) =>
@@ -423,9 +441,19 @@ export async function runTickCommand(env: CliEnv = process.env) {
             const id = promptId(prompt);
             // A task waiting on an answer must not start a second run: it would write the same park
             // and the reply would resume whichever run happened to be there.
+            const readable = groups.map((group) => readParks(env, group.key));
+            if (readable.some((entry) => !entry.complete)) {
+                // An unreadable park may be this task's own question; starting again would overwrite
+                // it, and skipping loses nothing because the next tick retries.
+                return {
+                    kind: "prompt",
+                    performed: false,
+                    reason: "a park could not be read",
+                };
+            }
             if (
-                groups.some((group) =>
-                    taskIsParked(readParks(env, group.key), id, project.name),
+                readable.some((entry) =>
+                    taskIsParked(entry.parks, id, project.name),
                 )
             ) {
                 return {

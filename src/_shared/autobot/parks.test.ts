@@ -5,6 +5,19 @@ import { join } from "node:path";
 
 import { parkedSessionIds } from "./parks.ts";
 
+const park = (over: Record<string, unknown> = {}) =>
+    JSON.stringify({
+        ticket: "ARC-1",
+        project: "core",
+        connection: "U1",
+        channel: "D1",
+        threadTs: "1.1",
+        phase: "refining",
+        question: "Shall I?",
+        askedAt: "1.1",
+        ...over,
+    });
+
 describe("parkedSessionIds", () => {
     function fixture(files: Record<string, string>) {
         const root = mkdtempSync(join(tmpdir(), "parks-"));
@@ -18,8 +31,8 @@ describe("parkedSessionIds", () => {
 
     test("collects the session each park names", () => {
         const root = fixture({
-            "abc/a.json": JSON.stringify({ session: "ses_1" }),
-            "abc/b.json": JSON.stringify({}),
+            "abc/a.json": park({ session: "ses_1" }),
+            "abc/b.json": park(),
         });
         expect(parkedSessionIds(root)).toEqual({
             sessions: ["ses_1"],
@@ -29,12 +42,28 @@ describe("parkedSessionIds", () => {
 
     test("an unreadable park makes the set incomplete, not smaller", () => {
         const root = fixture({
-            "abc/a.json": JSON.stringify({ session: "ses_1" }),
+            "abc/a.json": park({ session: "ses_1" }),
             "abc/b.json": "{not json",
         });
         expect(parkedSessionIds(root)).toEqual({
             sessions: ["ses_1"],
             complete: false,
+        });
+    });
+
+    test("a park missing its identity fields is damaged, not empty", () => {
+        const root = fixture({ "abc/a.json": "{}" });
+        expect(parkedSessionIds(root)).toEqual({
+            sessions: [],
+            complete: false,
+        });
+    });
+
+    test("a park with no session yet is still a readable park", () => {
+        const root = fixture({ "abc/a.json": park() });
+        expect(parkedSessionIds(root)).toEqual({
+            sessions: [],
+            complete: true,
         });
     });
 
