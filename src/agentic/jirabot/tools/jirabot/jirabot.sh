@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# src/agentic/autobot/tools/autobot/autobot.sh
-# Thin CLI wrapper — delegates to autobot.ts via bun.
-# description: Run one AutoBot tick, comment on a ticket, or message the user over Slack.
+# src/agentic/jirabot/tools/jirabot/jirabot.sh
+# Thin CLI wrapper — delegates to jirabot.ts via bun.
+# description: Run one JiraBot tick, comment on a ticket, or clean up orphaned sessions.
 
 set -euo pipefail
 
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"autobot","description":"Run one AutoBot tick, comment on a ticket, or message the user over Slack","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: tick | cleanup | comment [--no-mention] [--ticket KEY] <text> | say [--ask --phase <phase>] [--ticket KEY] <message>"}},"required":["args"]}}
+{"name":"jirabot","description":"Run one JiraBot tick, comment on a ticket, or clean up orphaned sessions","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: tick | cleanup | comment [--no-mention] [--ticket KEY] <text>"}},"required":["args"]}}
 JSON
     exit 0
     ;;

@@ -35,6 +35,7 @@ import {
 import { resolveEnvReference } from "../../../../_shared/autobot/envref.ts";
 import {
     PARK_PHASES,
+    parkBelongsTo,
     parkFileName,
     parsePark,
     taskIsParked,
@@ -175,7 +176,8 @@ function attachSession(
 ): void {
     for (const group of groups) {
         for (const park of readParks(env, group.key).parks) {
-            if (park.ticket !== id || park.project !== projectName) continue;
+            // Task parks only: a ticket may share the id, and its park must not take this session.
+            if (!parkBelongsTo(park, "task", id, projectName)) continue;
             writePark(env, group.key, { ...park, session });
         }
     }

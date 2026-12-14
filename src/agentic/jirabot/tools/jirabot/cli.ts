@@ -429,7 +429,7 @@ export async function runCommentCommand(
     )[0];
     if (!group) {
         throw new Error(
-            `autobot comment: ${project.name} has no jira_base_url, jira_email and jira_api_token configured`,
+            `jirabot comment: ${project.name} has no jira_base_url, jira_email and jira_api_token configured`,
         );
     }
 
@@ -491,6 +491,21 @@ export async function runCleanupCommand(
             return { deleted: [], kept: 0 };
         }
         try {
+            // A harness can start between the first check and the locks: liveness is re-read here,
+            // where nothing this pass starts can race it.
+            const projects = loadCleanupProjects(root, (message) =>
+                console.warn(`WARN: ${message}`),
+            ).projects;
+            if (
+                projects.some((project) =>
+                    projectHasRunningDevbot(stateDirFor(project)),
+                )
+            ) {
+                console.warn(
+                    "WARN: a devbot harness is running — skipping cleanup",
+                );
+                return { deleted: [], kept: 0 };
+            }
             return await cleanupLocked(env, root);
         } finally {
             slackLock.release();

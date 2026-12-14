@@ -197,10 +197,14 @@ export function collectRegisteredProjects(
     for (const project of parseManagedProjects(globalConfig, source)) {
         try {
             const raw = readProjectConfig(project.path);
-            if (raw === null) continue;
+            // A project without its own config is kept with `raw: null`: it configures no module,
+            // but it is still a checkout a harness may be running in.
             projects.push({
                 ...project,
-                devbotDir: readDevbotDir(raw, project.devbotDir),
+                devbotDir:
+                    raw === null
+                        ? project.devbotDir
+                        : readDevbotDir(raw, project.devbotDir),
                 harness: harnessFor(raw, globalConfig),
                 raw,
             });

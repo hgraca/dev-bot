@@ -86,16 +86,19 @@ main() {
   fi
   local schedule="* * * * *"
 
-  # Cron has no environment of its own, so the credentials file is sourced by the entry itself.
+  # Cron has no environment of its own: the credentials file is sourced by the entry itself, and
+  # the XDG roots the installer resolved are carried across — a non-default state root would
+  # otherwise split locks, parks and the session index between cron and the local commands.
+  local xdg="XDG_STATE_HOME='${XDG_STATE_HOME:-${HOME}/.local/state}' XDG_CONFIG_HOME='${XDG_CONFIG_HOME:-${HOME}/.config}'"
   local tick_cmd
   # Housekeeping is JiraBot's: it is the pass that can prove a session unreferenced.
-  tick_cmd="[ -f \"${env_file}\" ] && . \"${env_file}\"; cd \"${DEV_BOT_ROOT}\" && exec \"${devbot}\" tool slackbot tick >> \"${log}\" 2>&1"
+  tick_cmd="${xdg} [ -f \"${env_file}\" ] && . \"${env_file}\"; cd \"${DEV_BOT_ROOT}\" && exec \"${devbot}\" tool slackbot tick >> \"${log}\" 2>&1"
 
   # The values are interpolated into a single-quoted sh -c string, so a quote, space or shell
   # metacharacter in any of them would rewrite the command cron runs.
   local unsafe=""
   local value
-  for value in "${DEV_BOT_ROOT}" "${devbot}" "${log}" "${env_file}" ${path//:/ }; do
+  for value in "${DEV_BOT_ROOT}" "${devbot}" "${log}" "${env_file}" "${xdg}" ${path//:/ }; do
     if [[ "${value}" =~ [^A-Za-z0-9_./:@+-] ]]; then
       unsafe="${value}"
       break

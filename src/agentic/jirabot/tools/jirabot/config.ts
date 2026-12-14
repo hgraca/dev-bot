@@ -395,6 +395,14 @@ export function loadCleanupProjects(
     const projects = registered.map((project) => {
         let config: JirabotConfig | null = null;
         let unknownJiraReferences = false;
+        if (project.raw === null) {
+            return {
+                ...project,
+                jirabotConfig: null,
+                slackConfigured: false,
+                unknownJiraReferences: false,
+            };
+        }
         try {
             config = parseJirabotConfig(
                 project.raw,
