@@ -25,9 +25,11 @@ Ask one more question before the run starts, in the same round:
 
 > Do you have any other adjustments — for example, exclude certain contributors?
 
-An answer naming people, addresses or logins is honoured by the collector's `--exclude` (step 5),
-and it applies to the per-developer tables only: their commits still count as repository activity.
-An answer of none is a normal answer — do not invent an exclusion, and do not ask again later.
+An answer naming people, addresses or logins is honoured by the collector's `--exclude` (step 5).
+It removes them from every per-developer table, from the Headline's automation remainder, and from
+the Repo-concentration totals and shares; their commits still count as repository activity in the
+per-repository figures. An answer of none is a normal answer — do not invent an exclusion, and do not
+ask again later.
 
 ## 2. Clone and register the untracked ones they chose
 

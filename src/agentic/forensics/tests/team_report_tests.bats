@@ -41,6 +41,12 @@ setup() {
   ! grep -qF 'Tornhill' "$COMMAND"
 }
 
+@test "the command says --exclude reaches the headline and concentration figures" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"Repo-concentration totals and shares"* ]]
+  [[ "$output" != *"per-developer tables only"* ]]
+}
+
 @test "test paths are excluded but names containing Test are production code" {
   run python3 -c '
 import team_report as t
@@ -197,5 +203,80 @@ assert t.resolve_exclusions(["ada@example.com"], folded) == {"Ada Lovelace"}
 assert t.resolve_exclusions(["alovelace"], folded) == {"alovelace", "Ada Lovelace"}
 all_three = t.resolve_exclusions(["Ada Lovelace", "grace@example.com", " "], folded)
 assert all_three == {"Ada Lovelace", "Grace Hopper"}, all_three'
+  [ "$status" -eq 0 ]
+}
+
+@test "render: an excluded developer is not counted as automation" {
+  run env PYTHONPATH="${MODULE}/lib" python3 -c '
+import types, team_report as t
+args = types.SimpleNamespace(since="2026-01-01", until="2026-02-01")
+
+def person(name, commits, prs):
+    return {"commits": commits, "prs": prs, "repos": {"r"}, "chg_c": [1], "chg_p": [1],
+            "ttm": [1], "per_day_c": 0, "per_day_p": 0, "added": 10, "removed": 2,
+            "files": 3, "display": name, "canonical": True}
+
+people = {"Ada": person("Ada", 5, 1), "Bob": person("Bob", 7, 2),
+          "Dependabot": person("Dependabot", 1, 0)}
+ctx = {"repos": {"r": {"commits": 13, "prs": 3, "added": 30, "removed": 6,
+                       "contributors": {"Ada": 5, "Bob": 7, "Dependabot": 1}}},
+       "seen": {"emails": set(), "logins": set()},
+       "automation": {"Dependabot"}, "excluded": {"Bob"}}
+body = t.render(args, people, ctx)
+headline = [line for line in body if line.startswith("- Human work:")][0]
+assert headline == ("- Human work: **5 commits / 1 PR**; automation accounts for "
+                    "1 commit and 0 PRs; 7 commits / 2 PRs from 1 excluded developer."), headline'
+  [ "$status" -eq 0 ]
+}
+
+@test "render: the excluded clause survives a window with no commits" {
+  run env PYTHONPATH="${MODULE}/lib" python3 -c '
+import types, team_report as t
+args = types.SimpleNamespace(since="2026-01-01", until="2026-02-01")
+
+def person(name, commits, prs):
+    return {"commits": commits, "prs": prs, "repos": {"r"}, "chg_c": [], "chg_p": [1],
+            "ttm": [1], "per_day_c": 0, "per_day_p": 0, "added": 0, "removed": 0,
+            "files": 0, "display": name, "canonical": True}
+
+people = {"Ada": person("Ada", 0, 1), "Bob": person("Bob", 0, 2)}
+ctx = {"repos": {"r": {"commits": 0, "prs": 3, "added": 0, "removed": 0,
+                       "contributors": {}}},
+       "seen": {"emails": set(), "logins": set()},
+       "automation": set(), "excluded": {"Bob"}}
+body = t.render(args, people, ctx)
+headline = [line for line in body if line.startswith("- Human work:")][0]
+assert "**0 commits / 1 PR**" in headline, headline
+assert "2 PRs from 1 excluded developer" in headline, headline'
+  [ "$status" -eq 0 ]
+}
+
+@test "render: repo concentration is recomputed without the excluded developer" {
+  run env PYTHONPATH="${MODULE}/lib" python3 -c '
+import types, team_report as t
+args = types.SimpleNamespace(since="2026-01-01", until="2026-02-01")
+
+def person(name, commits, prs):
+    return {"commits": commits, "prs": prs, "repos": {"r"}, "chg_c": [1], "chg_p": [1],
+            "ttm": [1], "per_day_c": 0, "per_day_p": 0, "added": 10, "removed": 2,
+            "files": 3, "display": name, "canonical": True}
+
+people = {"Ada": person("Ada", 5, 1), "Bob": person("Bob", 7, 2), "Cy": person("Cy", 10, 3)}
+ctx = {"repos": {"alpha": {"commits": 25, "prs": 3, "added": 30, "removed": 6,
+                           "contributors": {"Ada": 5, "Bob": 20}},
+                 "beta": {"commits": 10, "prs": 3, "added": 10, "removed": 2,
+                          "contributors": {"Cy": 10}},
+                 "gamma": {"commits": 3, "prs": 0, "added": 3, "removed": 0,
+                           "contributors": {"Bob": 3}}},
+       "seen": {"emails": set(), "logins": set()},
+       "automation": set(), "excluded": {"Bob"}}
+body = t.render(args, people, ctx)
+section = "\n".join(body).split("## Repo concentration")[1].split("## Analysis")[0]
+rows = [line for line in section.splitlines() if line.startswith("| alpha") or
+        line.startswith("| beta") or line.startswith("| gamma")]
+assert [r.split("|")[1].strip() for r in rows] == ["beta", "alpha", "gamma"], rows
+assert rows[1].startswith("| alpha | 5 | 1 |"), rows[1]
+assert "no remaining contributor" in rows[2], rows[2]
+assert "exclude the developer(s) removed at the user" in section, section'
   [ "$status" -eq 0 ]
 }

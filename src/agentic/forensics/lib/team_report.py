@@ -430,6 +430,10 @@ def build(args):
                     "automation": automation, "excluded": excluded}
 
 
+def _count(value: int, noun: str) -> str:
+    return f"{value:,} {noun}" + ("" if value == 1 else "s")
+
+
 def render(args, people, ctx):
     repo_stats, seen = ctx["repos"], ctx["seen"]
     excluded = ctx.get("excluded") or set()
@@ -439,6 +443,10 @@ def render(args, people, ctx):
     hp = sum(v["prs"] for v in humans.values())
     tc = sum(v["commits"] for v in people.values())
     tp = sum(v["prs"] for v in people.values())
+    left_out = [(w, v) for w, v in people.items()
+                if w in excluded and not is_automation(w, ctx["automation"])]
+    ec = sum(v["commits"] for _, v in left_out)
+    ep = sum(v["prs"] for _, v in left_out)
     fmt_loc = lambda v: f"{v:,}"
 
     out = [f"# Developer productivity — {', '.join(sorted(repo_stats))}", ""]
@@ -447,9 +455,14 @@ def render(args, people, ctx):
     out += ["## Headline", ""]
     out += [f"- **{fmt_loc(tc)} commits** and **{fmt_loc(tp)} merged PRs** across "
             f"{len(repo_stats)} repos."]
-    if tc:
-        out += [f"- Human work: **{fmt_loc(hc)} commits / {fmt_loc(hp)} PRs**; automation "
-                f"accounts for {fmt_loc(tc - hc)} commits and {fmt_loc(tp - hp)} PRs."]
+    if tc or tp:
+        line = (f"- Human work: **{_count(hc, 'commit')} / {_count(hp, 'PR')}**; automation "
+                f"accounts for {_count(tc - hc - ec, 'commit')} and {_count(tp - hp - ep, 'PR')}")
+        if left_out:
+            line += (f"; {_count(ec, 'commit')} / {_count(ep, 'PR')} from "
+                     f"{len(left_out)} excluded developer"
+                     + ("" if len(left_out) == 1 else "s"))
+        out += [line + "."]
     if hc:
         top = max(humans.items(), key=lambda kv: kv[1]["commits"])
         out += [f"- Largest human contributor: **{label(top[1], top[0])}** — "
@@ -477,8 +490,6 @@ def render(args, people, ctx):
         out += [f"| {w} | {v['commits']} | {v['prs']} |"
                 for w, v in sorted(bots, key=lambda kv: -kv[1]["commits"])]
         out += [""]
-    left_out = [(w, v) for w, v in people.items()
-                if w in excluded and not is_automation(w, ctx["automation"])]
     if left_out:
         out += ["Excluded at the user's request: " + "; ".join(
             "%s (%d commits, %d PRs)" % (label(v, w), v["commits"], v["prs"])
@@ -502,13 +513,26 @@ def render(args, people, ctx):
     out += ["", "## Repo concentration", "",
             "| Repo | Human commits | Contributors | Largest share |",
             "| --- | ---: | ---: | --- |"]
-    for repo, stat in sorted(repo_stats.items(), key=lambda kv: -sum(kv[1]["contributors"].values())):
-        total = sum(stat["contributors"].values())
+    dropped = False
+    entries = []
+    for repo, stat in repo_stats.items():
+        shares = {who: n for who, n in stat["contributors"].items() if who not in excluded}
+        dropped = dropped or len(shares) != len(stat["contributors"])
+        total = sum(shares.values())
         if not total:
+            if shares or stat["contributors"]:
+                entries.append((0, f"| {repo} | 0 | 0 | _(no remaining contributor)_ |"))
             continue
-        top = max(stat["contributors"].items(), key=lambda kv: kv[1])
-        out += [f"| {repo} | {total} | {len(stat['contributors'])} | "
-                f"{label(people.get(top[0], {}), top[0])} {100.0 * top[1] / total:.0f} % |"]
+        top = max(shares.items(), key=lambda kv: kv[1])
+        entries.append((total, f"| {repo} | {total} | {len(shares)} | "
+                               f"{label(people.get(top[0], {}), top[0])} "
+                               f"{100.0 * top[1] / total:.0f} % |"))
+    # Sorted on the same figure the table prints, so a filtered repo cannot
+    # outrank one with more remaining commits.
+    out += [line for _, line in sorted(entries, key=lambda entry: -entry[0])]
+    if dropped:
+        out += ["", "_Commits, contributor counts and shares here exclude the developer(s) "
+                "removed at the user's request._"]
     out += ["", "## Analysis & recommendations", "",
             "_(the agent fills this in from the figures above and the mined views below)_", ""]
     return out
