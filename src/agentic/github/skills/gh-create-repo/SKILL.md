@@ -70,8 +70,10 @@ It sets, in one idempotent pass:
   body, squash merging titled with the PR title, rebase merging, suggest updating PR branches, and
   auto-merge;
 - merged head branches deleted on merge;
-- one `default-branch` ruleset: no force pushes, no deletion, changes only via pull request with one
-  approving review and conversation resolution.
+- a `default-branch` ruleset: no force pushes, no deletion, changes only via pull request with one
+  approving review and conversation resolution — the ruleset the override applies to;
+- once checks exist, a `default-branch-checks` ruleset: the required status checks, with no bypass
+  actor, so an override can skip the review but never merge a red check.
 
 It reads back the effective rules and the override role from the API, so there is no manual
 verification step here — if the configuration did not take effect, the tool fails.
