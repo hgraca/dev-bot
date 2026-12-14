@@ -51,6 +51,20 @@ describe("parkedSessionIds", () => {
         });
     });
 
+    test("a park missing a required field is damaged", () => {
+        const { question: _q, ...rest } = JSON.parse(
+            park({ session: "ses_1" }),
+        );
+        const root = fixture({
+            "abc/a.json": JSON.stringify(rest),
+            "abc/b.json": park({ phase: "bogus", session: "ses_2" }),
+        });
+        expect(parkedSessionIds(root)).toEqual({
+            sessions: [],
+            complete: false,
+        });
+    });
+
     test("a park missing its identity fields is damaged, not empty", () => {
         const root = fixture({ "abc/a.json": "{}" });
         expect(parkedSessionIds(root)).toEqual({

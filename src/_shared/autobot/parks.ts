@@ -9,6 +9,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+/** The phases a park may carry, mirroring SlackBot's `PARK_PHASES`. */
+const PARK_PHASES = ["refining", "awaiting_restate", "awaiting_plan"];
+
 /**
  * Whether a parsed value is shaped like a park at all.
  *
@@ -21,12 +24,15 @@ function looksLikePark(value: unknown): value is Record<string, unknown> {
         return false;
     }
     const record = value as Record<string, unknown>;
+    // Aligned with `parsePark`: every field it requires, and the phase it accepts.
     const required = [
         "ticket",
         "project",
+        "connection",
         "channel",
         "threadTs",
         "phase",
+        "question",
         "askedAt",
     ];
     if (
@@ -36,11 +42,16 @@ function looksLikePark(value: unknown): value is Record<string, unknown> {
     ) {
         return false;
     }
-    // `session` is optional, but present-and-wrong means damaged: a waiting task's record with an
+    if (!PARK_PHASES.includes(record.phase as (typeof PARK_PHASES)[number])) {
+        return false;
+    }
+    // Optional fields, when present, must still be well-formed: a waiting task's record with an
     // unreadable session id must not read as "no session".
-    if (record.session !== undefined) {
-        if (typeof record.session !== "string" || record.session === "")
-            return false;
+    for (const key of ["session", "prompt"]) {
+        if (record[key] !== undefined) {
+            if (typeof record[key] !== "string" || record[key] === "")
+                return false;
+        }
     }
     return true;
 }
