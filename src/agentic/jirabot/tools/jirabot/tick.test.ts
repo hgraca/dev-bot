@@ -133,11 +133,24 @@ describe("runTick", () => {
         expect(calls).toContain("pollGithub:2");
     });
 
-    test("skips a prompt that is not due", async () => {
+    test("ignores a project with no running devbot when another is live", async () => {
         const { deps, calls } = fakeDeps({
-            projects: [project("a", {})],
+            projects: [project("a", { pollJira: true }), project("b", {})],
+            runningDevbot: (project) => project.name === "a",
         });
-        await runTick(deps);
+        const report = await runTick(deps);
+        expect(report.projects).toEqual(["a"]);
+        expect(calls).toContain("pollJira");
+    });
+
+    test("polls nothing when only the stopped project would have polled", async () => {
+        const { deps, calls } = fakeDeps({
+            projects: [project("a", { pollJira: true }), project("b", {})],
+            runningDevbot: (project) => project.name === "b",
+        });
+        const report = await runTick(deps);
+        expect(report.projects).toEqual(["b"]);
+        expect(calls).not.toContain("pollJira");
         expect(calls).toEqual(["release"]);
     });
 

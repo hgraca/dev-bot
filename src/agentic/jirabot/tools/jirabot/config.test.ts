@@ -8,6 +8,7 @@ import {
     effectiveAssignees,
     isJirabotActive,
     jiraConnections,
+    loadCleanupProjects,
     loadProjects,
     parseJirabotConfig,
     parseJirabotProfiles,
@@ -227,5 +228,161 @@ describe("loadProjects", () => {
             [],
         );
         expect(messages[0]).toContain("jira_assignees");
+    });
+});
+
+describe("loadCleanupProjects", () => {
+    function fixture(
+        projectConfig: Record<string, unknown> | null,
+        global: Record<string, unknown> = {},
+        name = "core",
+    ) {
+        const home = mkdtempSync(join(tmpdir(), "jirabot-cleanup-cfg-"));
+        const root = join(home, name);
+        mkdirSync(join(root, ".agents"), { recursive: true });
+        writeFileSync(
+            join(root, ".devbot.global.jsonc"),
+            JSON.stringify({ projects: [root], ...global }),
+            "utf8",
+        );
+        if (projectConfig !== null) {
+            writeFileSync(
+                join(root, ".devbot.project.jsonc"),
+                typeof projectConfig === "string"
+                    ? projectConfig
+                    : JSON.stringify(projectConfig),
+                "utf8",
+            );
+        }
+        return root;
+    }
+
+    test("resolves the jirabot config and sees the Slack connection", () => {
+        const root = fixture({
+            jirabot: { poll_jira: true, ...CONN, jira_assignees: [] },
+            slackbot: { slack_user_email: "a@b.c", slack_bot_token: "t" },
+        });
+        const loaded = loadCleanupProjects(root);
+        expect(loaded.complete).toBe(true);
+        expect(loaded.projects[0]?.jirabotConfig?.jiraBaseUrl).toBe(
+            CONN.jira_base_url,
+        );
+        expect(loaded.projects[0]?.slackConfigured).toBe(true);
+        expect(loaded.projects[0]?.unknownJiraReferences).toBe(false);
+    });
+
+    test("sees a Slack connection declared through a global profile", () => {
+        const root = fixture(
+            { slackbot: "gete-slack" },
+            { slackbot: { "gete-slack": { slack_bot_token: "t" } } },
+        );
+        expect(loadCleanupProjects(root).projects[0]?.slackConfigured).toBe(
+            true,
+        );
+    });
+
+    test("a slackbot-only project has no JiraBot config but its Slack is seen", () => {
+        const root = fixture({
+            slackbot: { slack_user_email: "a@b.c", slack_bot_token: "t" },
+        });
+        const project = loadCleanupProjects(root).projects[0];
+        expect(project?.jirabotConfig).toBeNull();
+        expect(project?.slackConfigured).toBe(true);
+    });
+
+    test("a malformed jirabot block marks references unknown and reports it", () => {
+        const root = fixture({
+            jirabot: { poll_jira: true },
+            slackbot: { slack_bot_token: "t" },
+        });
+        const messages: string[] = [];
+        const loaded = loadCleanupProjects(root, (message) =>
+            messages.push(message),
+        );
+        expect(loaded.projects[0]?.unknownJiraReferences).toBe(true);
+        expect(loaded.complete).toBe(true);
+        expect(messages[0]).toContain("jira_assignees");
+    });
+
+    test("a project without its own config is kept for its harness lock", () => {
+        const root = fixture(null);
+        const loaded = loadCleanupProjects(root);
+        expect(loaded.complete).toBe(true);
+        expect(loaded.projects).toHaveLength(1);
+        expect(loaded.projects[0]?.raw).toBeNull();
+        expect(loaded.projects[0]?.jirabotConfig).toBeNull();
+        expect(loaded.projects[0]?.slackConfigured).toBe(false);
+    });
+
+    test("an unreadable project config makes the read incomplete", () => {
+        const root = fixture(
+            "{ not json" as unknown as Record<string, unknown>,
+        );
+        const messages: string[] = [];
+        const loaded = loadCleanupProjects(root, (message) =>
+            messages.push(message),
+        );
+        expect(loaded.complete).toBe(false);
+        expect(messages[0]).toContain("core");
+    });
+});
+
+describe("jirabot profile and validation edges", () => {
+    test("refuses an unknown, empty or inherited profile name", () => {
+        expect(() => parseJirabotConfig({ jirabot: "nope" }, "p", {})).toThrow(
+            'unknown profile "nope"',
+        );
+        expect(() => parseJirabotConfig({ jirabot: "  " }, "p", {})).toThrow(
+            "names an empty profile",
+        );
+        expect(() =>
+            parseJirabotConfig({ jirabot: "__proto__" }, "p", {}),
+        ).toThrow("unknown profile");
+    });
+
+    test("refuses a null profile target, a bad flags type and a bad block", () => {
+        expect(() =>
+            parseJirabotConfig({ jirabot: "p" }, "p", { p: null }),
+        ).toThrow("must be an object or a name");
+        expect(() =>
+            parse({ poll_jira: "yes", ...CONN, jira_assignees: [] }),
+        ).toThrow("must be a boolean");
+        expect(() => parseJirabotConfig({ jirabot: [] }, "p")).toThrow(
+            "must be an object or a name",
+        );
+        expect(() => parseJirabotConfig("nope", "p")).toThrow(
+            "project config must be a JSON object",
+        );
+    });
+
+    test("refuses a non-array assignee list and a blank entry", () => {
+        expect(() => parse({ ...CONN, jira_assignees: "a@b.c" })).toThrow(
+            "must be an array",
+        );
+        expect(() => parse({ ...CONN, jira_assignees: [""] })).toThrow(
+            "must be a non-empty string",
+        );
+    });
+
+    test("refuses a blank connection value and a bad profiles map", () => {
+        expect(() => parse({ ...CONN, jira_base_url: "" })).toThrow(
+            "must be a non-empty string",
+        );
+        expect(() => parseJirabotProfiles({ jirabot: [] })).toThrow(
+            "must be a map of profiles",
+        );
+    });
+
+    test("the cleanup view includes a project that polls nothing", () => {
+        const project = {
+            name: "a",
+            path: "/a",
+            devbotDir: ".agents",
+            harness: "opencode" as const,
+            config: parse({ ...CONN, jira_assignees: [] })!,
+        };
+        // No poll switches: the tick skips it, cleanup must still reach its site.
+        expect(jiraConnections([project])).toHaveLength(0);
+        expect(jiraConnections([project], (v) => v, "all")).toHaveLength(1);
     });
 });

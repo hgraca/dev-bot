@@ -251,31 +251,6 @@ export function isJirabotActive(config: JirabotConfig): boolean {
 }
 
 /**
- * Every registered project, for the clean-up pass: it lists sessions from the shared store, so it
- * must see the projects of both modules, not only the ones that poll tickets.
- */
-export function loadAllProjects(
-    root: string,
-    onError?: (message: string) => void,
-): RegisteredProject[] {
-    const globalPath = join(root, ".devbot.global.jsonc");
-    if (!existsSync(globalPath)) {
-        throw new Error(`no global configuration at ${globalPath}`);
-    }
-    return collectRegisteredProjects(
-        parseJsonc(readFileSync(globalPath, "utf8")),
-        (projectPath) => {
-            const file = join(projectPath, ".devbot.project.jsonc");
-            return existsSync(file)
-                ? parseJsonc(readFileSync(file, "utf8"))
-                : null;
-        },
-        "global config",
-        onError,
-    );
-}
-
-/**
  * The projects whose `jirabot` block is active, read from the install's global config.
  *
  * Every module needs the same walk, so the shared core owns the loop and this only supplies the

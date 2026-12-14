@@ -15,17 +15,25 @@ const project = (
     config: { pollSlack: false, prompts, ...over },
 });
 
-function fakeDeps(over: Partial<SlackTickDeps> = {}): SlackTickDeps {
-    return {
+function fakeDeps(over: Partial<SlackTickDeps> = {}): SlackTickDeps & {
+    released: () => boolean;
+} {
+    let released = false;
+    const deps = {
         projects: [project("a")],
         now: new Date(2026, 10, 11, 9, 0, 0),
         runningDevbot: () => true,
-        tryLock: () => ({ release: () => {} }),
+        tryLock: () => ({
+            release: () => {
+                released = true;
+            },
+        }),
         handleSlack: async () => ({ answered: [] }),
         runPrompt: async () => ({ kind: "prompt", performed: true }),
         log: () => {},
         ...over,
     };
+    return Object.assign(deps, { released: () => released });
 }
 
 describe("runTick", () => {
@@ -92,5 +100,21 @@ describe("runTick", () => {
         expect(result.skipped).toBe("no running devbot");
         expect(result.slack.answered).toEqual(["task-1"]);
         expect(ran).toEqual([]);
+    });
+
+    test("releases the lock after a normal pass", async () => {
+        const deps = fakeDeps();
+        await runTick(deps);
+        expect(deps.released()).toBe(true);
+    });
+
+    test("releases the lock when a pass throws", async () => {
+        const deps = fakeDeps({
+            handleSlack: async () => {
+                throw new Error("slack down");
+            },
+        });
+        await expect(runTick(deps)).rejects.toThrow("slack down");
+        expect(deps.released()).toBe(true);
     });
 });

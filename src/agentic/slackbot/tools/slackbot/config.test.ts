@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import {
     defaultSlackbotConfig,
     isSlackbotActive,
+    loadProjects,
     parseSlackbotConfig,
     parseSlackbotProfiles,
     promptId,
@@ -154,5 +159,137 @@ describe("parseSlackbotProfiles", () => {
     test("is an empty map when the global config declares none", () => {
         expect(parseSlackbotProfiles({})).toEqual({});
         expect(parseSlackbotProfiles(null)).toEqual({});
+    });
+});
+
+describe("slackbot profiles and validation", () => {
+    test("resolves a profile declared in the global config", () => {
+        const profiles = parseSlackbotProfiles({
+            slackbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
+        });
+        expect(
+            parseSlackbotConfig({ slackbot: "team" }, "p", profiles),
+        ).toEqual({
+            pollSlack: true,
+            prompts: [],
+            slackUserEmail: SLACK.slack_user_email,
+            slackBotToken: SLACK.slack_bot_token,
+        });
+    });
+
+    test("refuses an unknown or empty profile, and an inherited name", () => {
+        expect(() =>
+            parseSlackbotConfig({ slackbot: "nope" }, "p", {}),
+        ).toThrow('unknown profile "nope"');
+        expect(() => parseSlackbotConfig({ slackbot: "  " }, "p", {})).toThrow(
+            "names an empty profile",
+        );
+        // Own properties only: `__proto__` must not resolve through the prototype chain.
+        expect(() =>
+            parseSlackbotConfig({ slackbot: "__proto__" }, "p", {}),
+        ).toThrow("unknown profile");
+    });
+
+    test("refuses a non-boolean switch, a malformed entry and a bad name", () => {
+        expect(() => parse({ poll_slack: "yes" })).toThrow("must be a boolean");
+        expect(() => parse({ prompts: "nope" })).toThrow("must be an array");
+        expect(() => parse({ prompts: ["nope"] })).toThrow("must be an object");
+        expect(() => parse({ prompts: [{ prompt: "x" }] })).toThrow("schedule");
+        expect(() =>
+            parse({
+                prompts: [{ schedule: "0 9 * * *", prompt: "x", name: "" }],
+            }),
+        ).toThrow('"name" must be a non-empty string');
+    });
+
+    test("refuses a non-object profiles map and non-object block", () => {
+        expect(() => parseSlackbotProfiles({ slackbot: [] })).toThrow(
+            "must be a map of profiles",
+        );
+        expect(() => parseSlackbotConfig({ slackbot: [] }, "p")).toThrow(
+            "must be an object or a name",
+        );
+        expect(() => parseSlackbotConfig("nope", "p")).toThrow(
+            "project config must be a JSON object",
+        );
+    });
+});
+
+describe("slackConnections modes", () => {
+    const project = (name: string, block: Record<string, unknown>) => ({
+        name,
+        path: `/${name}`,
+        devbotDir: ".agents",
+        harness: "opencode" as const,
+        config: parse(block)!,
+    });
+
+    test("polling mode skips a project that does not poll", () => {
+        const projects = [
+            project("a", { ...SLACK, prompts: [] }),
+            project("b", { poll_slack: true, ...SLACK, prompts: [] }),
+        ];
+        expect(
+            slackConnections(projects).flatMap((g) => g.projects),
+        ).toHaveLength(1);
+        expect(
+            slackConnections(projects, (v) => v, "all").flatMap(
+                (g) => g.projects,
+            ),
+        ).toHaveLength(2);
+    });
+
+    test("a different person gets their own group", () => {
+        const projects = [
+            project("a", { poll_slack: true, ...SLACK, prompts: [] }),
+            project("b", {
+                poll_slack: true,
+                slack_user_email: "other@example.com",
+                slack_bot_token: "xoxb-1",
+                prompts: [],
+            }),
+        ];
+        expect(slackConnections(projects, (v) => v, "all")).toHaveLength(2);
+    });
+});
+
+describe("loadProjects", () => {
+    function fixture(config: Record<string, unknown>, name = "core") {
+        const home = mkdtempSync(join(tmpdir(), "slackbot-cfg-"));
+        const root = join(home, name);
+        mkdirSync(join(root, ".agents"), { recursive: true });
+        writeFileSync(
+            join(root, ".devbot.global.jsonc"),
+            JSON.stringify({ projects: [root] }),
+            "utf8",
+        );
+        writeFileSync(
+            join(root, ".devbot.project.jsonc"),
+            JSON.stringify(config),
+            "utf8",
+        );
+        return root;
+    }
+
+    test("keeps only projects whose slackbot block is active", () => {
+        const root = fixture({
+            slackbot: { poll_slack: true, ...SLACK, prompts: [] },
+        });
+        expect(loadProjects(root).map((project) => project.name)).toEqual([
+            "core",
+        ]);
+    });
+
+    test("skips a project that configures only jirabot", () => {
+        const root = fixture({
+            jirabot: {
+                poll_jira: true,
+                jira_base_url: "https://x",
+                jira_email: "a@b.c",
+                jira_api_token: "t",
+                jira_assignees: [],
+            },
+        });
+        expect(loadProjects(root)).toEqual([]);
     });
 });

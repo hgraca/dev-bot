@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # =============================================================================
-# src/agentic/autobot/tests/autobot_install_tests.bats
+# src/agentic/slackbot/tests/slackbot_install_tests.bats
 # Cron registration for the tick: idempotent, user-level, nothing duplicated.
 # =============================================================================
 
@@ -49,9 +49,10 @@ teardown() {
   assert_output --partial "# >>> devbot:slackbot >>>"
   assert_output --partial "${DEV_BOT_ROOT}/bin/devbot"
   assert_output --partial "tool slackbot tick"
-  assert_output --partial "tool slackbot tick"
   assert_output --partial "${XDG_STATE_HOME}/devbot/slackbot.log"
   assert_output --partial "autobot.env"
+  assert_output --partial "XDG_STATE_HOME='${XDG_STATE_HOME}'"
+  assert_output --partial "XDG_CONFIG_HOME='${XDG_CONFIG_HOME}'"
 }
 
 @test "is idempotent across runs" {
@@ -108,6 +109,7 @@ EOF
   run bash "${MODULE_DIR}/install.sh"
   assert_failure
   assert_output --partial "unsafe path"
+  assert_output --partial "dev bot"
   assert [ ! -f "${CRONTAB_STORE}" ]
 }
 
@@ -128,5 +130,21 @@ EOF
   run bash "${MODULE_DIR}/install.sh"
   assert_failure
   assert_output --partial "unsafe path"
+  assert_output --partial "with space"
   assert [ ! -f "${CRONTAB_STORE}" ]
+}
+
+@test "drops a leftover autobot cron block" {
+  cat >"${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:autobot >>>
+* * * * * old entry
+# <<< devbot:autobot <<<
+0 1 * * * unrelated job
+CRON
+
+  run bash "${MODULE_DIR}/install.sh"
+  assert_success
+  run cat "${CRONTAB_STORE}"
+  refute_output --partial "devbot:autobot"
+  assert_output --partial "unrelated job"
 }

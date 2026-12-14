@@ -167,7 +167,7 @@ function writePark(env: CliEnv, key: string, park: Park): void {
  * A question asked during the run that creates the session cannot name it, so this is where the id
  * becomes known.
  */
-function attachSession(
+export function attachSession(
     env: CliEnv,
     groups: Array<{ key: string }>,
     id: string,
@@ -242,10 +242,12 @@ function projectFor(
  * task that no longer exists.
  */
 export function resumeEnv(
-    park: Pick<Park, "ticket" | "session">,
+    park: Pick<Park, "ticket" | "prompt" | "session">,
 ): Record<string, string> {
     return {
-        DEV_BOT_AUTOBOT_PROMPT: park.ticket,
+        ...(park.prompt === undefined
+            ? { DEV_BOT_AUTOBOT_TICKET: park.ticket }
+            : { DEV_BOT_AUTOBOT_PROMPT: park.prompt }),
         ...(park.session === undefined
             ? {}
             : { DEV_BOT_AUTOBOT_SESSION: park.session }),

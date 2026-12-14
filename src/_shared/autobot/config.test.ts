@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { parseJsonc, parseManagedProjects, stripJsonc } from "./config.ts";
+import {
+    collectProjects,
+    parseJsonc,
+    parseManagedProjects,
+    stripJsonc,
+} from "./config.ts";
 
 describe("stripJsonc", () => {
     test("leaves plain JSON untouched", () => {
@@ -114,5 +119,68 @@ describe("parseManagedProjects", () => {
         expect(() => parseManagedProjects({ projects: [42] })).toThrow(
             /projects\[0\] must be a non-empty path/,
         );
+    });
+});
+
+describe("collectProjects", () => {
+    const parse = (raw: unknown) => {
+        if (raw === null || typeof raw !== "object") return null;
+        const block = (raw as Record<string, unknown>).thing;
+        return block === undefined || block === null
+            ? null
+            : (block as { on?: boolean });
+    };
+    const active = (config: { on?: boolean }) => config.on === true;
+
+    test("keeps active projects and skips the rest", () => {
+        const projects = collectProjects(
+            { projects: ["/a", "/b"] },
+            (path) => ({ thing: path === "/a" ? { on: true } : { on: false } }),
+            parse,
+            active,
+            {},
+        );
+        expect(projects.map((project) => project.name)).toEqual(["a"]);
+    });
+
+    test("reports a bad project without failing the list", () => {
+        const messages: string[] = [];
+        const projects = collectProjects(
+            { projects: ["/a", "/b"] },
+            (path) => {
+                if (path === "/a") throw new Error("broken");
+                return { thing: { on: true } };
+            },
+            parse,
+            active,
+            {},
+            "global config",
+            (message) => messages.push(message),
+        );
+        expect(projects.map((project) => project.name)).toEqual(["b"]);
+        expect(messages[0]).toContain("broken");
+    });
+
+    test("rejects two active projects sharing a basename", () => {
+        expect(() =>
+            collectProjects(
+                { projects: ["/one/core", "/two/core"] },
+                () => ({ thing: { on: true } }),
+                parse,
+                active,
+                {},
+            ),
+        ).toThrow("duplicate project name");
+    });
+
+    test("a project devbot_dir overrides the global default", () => {
+        const projects = collectProjects(
+            { projects: ["/a"] },
+            () => ({ thing: { on: true }, devbot_dir: ".custom" }),
+            parse,
+            active,
+            {},
+        );
+        expect(projects[0]?.devbotDir).toBe(".custom");
     });
 });
