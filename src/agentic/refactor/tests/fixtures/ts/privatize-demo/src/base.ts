@@ -1,36 +1,36 @@
 export class Base {
-  internalOnly(): number {
-    this.accessor = 1;
-    return this.helper() + this.value;
-  }
+    internalOnly(): number {
+        this.accessor = 1;
+        return this.helper() + this.value;
+    }
 
-  helper(): number {
-    return 1;
-  }
+    helper(): number {
+        return 1;
+    }
 
-  value = 2;
+    value = 2;
 
-  unusedHere(): number {
-    return 3;
-  }
+    unusedHere(): number {
+        return 3;
+    }
 
-  private alreadyPrivate(): number {
-    return 4;
-  }
+    private alreadyPrivate(): number {
+        return 4;
+    }
 
-  usedBySubclass(): number {
-    return 5;
-  }
+    usedBySubclass(): number {
+        return 5;
+    }
 
-  overriddenBySubclass(): number {
-    return 6;
-  }
+    overriddenBySubclass(): number {
+        return 6;
+    }
 
-  get accessor(): number {
-    return this.value;
-  }
+    get accessor(): number {
+        return this.value;
+    }
 
-  set accessor(v: number) {
-    this.value = v;
-  }
+    set accessor(v: number) {
+        this.value = v;
+    }
 }

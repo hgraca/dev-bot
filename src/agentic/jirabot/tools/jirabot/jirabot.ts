@@ -6,12 +6,7 @@
  * sessions; `comment` is a ticket run talking on its ticket; `say` is a scheduled task's message.
  */
 
-import {
-    runCleanupCommand,
-    runCommentCommand,
-    runSayCommand,
-    runTickCommand,
-} from "./cli.ts";
+import { runCleanupCommand, runCommentCommand, runTickCommand } from "./cli.ts";
 
 /** Every subcommand, named once so the dispatch and its refusal cannot drift apart. */
 export const COMMANDS = ["tick", "cleanup", "comment"] as const;

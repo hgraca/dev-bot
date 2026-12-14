@@ -18,8 +18,6 @@ const project = (
     config: {
         pollJira: false,
         pollGithub: false,
-        pollSlack: false,
-        prompts: [],
         ...over,
         jiraAssignees: [],
     },
@@ -30,9 +28,9 @@ const ticket = (key: string): JiraPollItem => ({
     summary: "",
     status: "",
     assigneeId: "bot",
+    pendingComments: [],
     reporterId: "reporter",
     state: null,
-    newestHumanComment: null,
 });
 
 function fakeDeps(overrides: Partial<TickDeps> = {}) {
@@ -70,23 +68,11 @@ function fakeDeps(overrides: Partial<TickDeps> = {}) {
 }
 
 describe("mergeConfigs", () => {
-    test("ORs the poll switches and concatenates the prompts", () => {
-        const merged = mergeConfigs([
-            project("a", {
-                pollJira: true,
-                prompts: [{ schedule: "* * * * *", prompt: "x" }],
-            }),
-            project("b", { pollGithub: true }),
-        ]);
-        expect(merged.pollJira).toBe(true);
-        expect(merged.pollGithub).toBe(true);
-        expect(merged).not.toHaveProperty("prompts");
-    });
-
     test("is all-off when every project is off", () => {
         expect(mergeConfigs([project("a")])).toEqual({
             pollJira: false,
             pollGithub: false,
+            jiraAssignees: [],
         });
     });
 });
@@ -149,24 +135,7 @@ describe("runTick", () => {
 
     test("skips a prompt that is not due", async () => {
         const { deps, calls } = fakeDeps({
-            projects: [
-                project("a", {
-                    prompts: [{ schedule: "0 3 * * *", prompt: "nightly" }],
-                }),
-            ],
-        });
-        await runTick(deps);
-        expect(calls).toEqual(["release"]);
-    });
-
-    test("ignores prompts on a project without a running devbot", async () => {
-        const { deps, calls } = fakeDeps({
-            projects: [
-                project("a", {
-                    prompts: [{ schedule: "* * * * *", prompt: "tick" }],
-                }),
-            ],
-            runningDevbot: () => false,
+            projects: [project("a", {})],
         });
         await runTick(deps);
         expect(calls).toEqual(["release"]);
@@ -184,4 +153,3 @@ describe("runTick", () => {
         expect(wasReleased()).toBe(true);
     });
 });
-

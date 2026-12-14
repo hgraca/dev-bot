@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-    childEnv,
-    extractSessionId,
-    parsePullRequests,
-    parseReviews,
-    parseSessionList,
-} from "./transports.ts"
+import { parsePullRequests, parseReviews } from "./transports.ts";
 import {
     childEnv,
     extractSessionId,
     parseSessionList,
     runAgent,
-} from "../../../../_shared/autobot/opencode.ts";;
+} from "../../../../_shared/autobot/opencode.ts";
 
 describe("extractSessionId", () => {
     // Captured from `opencode2 run --format json`: the id sits at the top level of every event.

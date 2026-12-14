@@ -1,5 +1,5 @@
 export default class Widget {
-  tag(): string {
-    return "default";
-  }
+    tag(): string {
+        return "default";
+    }
 }

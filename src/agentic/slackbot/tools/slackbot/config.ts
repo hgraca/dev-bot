@@ -65,6 +65,15 @@ function readFlag(value: unknown, key: string, where: string): boolean {
     return value;
 }
 
+/** A five-field cron expression, returned as written so the due check can re-read it. */
+function validateSchedule(value: unknown, where: string): string {
+    if (typeof value !== "string" || value.trim() === "") {
+        throw new Error(`${where}: "schedule" must be a non-empty string`);
+    }
+    parseSchedule(value, where);
+    return value;
+}
+
 function validatePrompt(value: unknown, where: string): string {
     if (typeof value !== "string" || value.trim() === "") {
         throw new Error(`${where}: "prompt" must be a non-empty string`);
@@ -85,7 +94,7 @@ function readPrompts(value: unknown, where: string): SlackbotPrompt[] {
     if (!Array.isArray(value)) {
         throw new Error(`${where}: "slackbot.prompts" must be an array`);
     }
-    const prompts = value.map((item, index) => {
+    const prompts: SlackbotPrompt[] = value.map((item, index) => {
         const at = `${where}: slackbot.prompts[${index}]`;
         if (item === null || typeof item !== "object" || Array.isArray(item)) {
             throw new Error(
@@ -94,7 +103,7 @@ function readPrompts(value: unknown, where: string): SlackbotPrompt[] {
         }
         const entry = item as Record<string, unknown>;
         return {
-            schedule: parseSchedule(entry.schedule, at),
+            schedule: validateSchedule(entry.schedule, at),
             prompt: validatePrompt(entry.prompt, at),
             ...(entry.name === undefined
                 ? {}
@@ -168,8 +177,16 @@ export function parseSlackbotConfig(
         pollSlack: readFlag(block.poll_slack, "poll_slack", source),
         prompts: readPrompts(block.prompts, source),
     };
-    const email = optionalString(block.slack_user_email, "slack_user_email", source);
-    const token = optionalString(block.slack_bot_token, "slack_bot_token", source);
+    const email = optionalString(
+        block.slack_user_email,
+        "slack_user_email",
+        source,
+    );
+    const token = optionalString(
+        block.slack_bot_token,
+        "slack_bot_token",
+        source,
+    );
     // Both or neither: a half-configured pair is a typo, not a preference.
     if ((email === undefined) !== (token === undefined)) {
         throw new Error(

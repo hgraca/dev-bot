@@ -301,8 +301,7 @@ describe("executeAction — review", () => {
             config: {
                 pollJira: true,
                 pollGithub: true,
-                pollSlack: false,
-                prompts: [],
+
                 jiraAssignees: [],
             },
             instance: "me",

@@ -93,13 +93,17 @@ export function toTicket(
     if (typeof raw.key !== "string" || raw.key.trim() === "") {
         throw new Error("jirabot jira: an issue without a key");
     }
-    const fields = raw.fields ?? {};
+    const fields: Record<string, unknown> = raw.fields ?? {};
     return {
         key: raw.key,
         summary: typeof fields.summary === "string" ? fields.summary : "",
-        status: fields.status?.name ?? "",
-        assigneeId: fields.assignee?.accountId ?? null,
-        reporterId: fields.reporter?.accountId ?? null,
+        status: (fields.status as { name?: string } | undefined)?.name ?? "",
+        assigneeId:
+            (fields.assignee as { accountId?: string } | null)?.accountId ??
+            null,
+        reporterId:
+            (fields.reporter as { accountId?: string } | null)?.accountId ??
+            null,
         state: parseState(fields[stateFieldId]),
     };
 }

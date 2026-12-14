@@ -9,7 +9,7 @@
  * is seen by the next tick, so nothing is lost and nothing is invoked twice for the same change.
  */
 
-import type { AutobotConfig } from "./config.ts";
+import type { JirabotConfig } from "./config.ts";
 import type { GhPullRequest, GhReview, GithubPollItem } from "./github.ts";
 import type { JiraComment, JiraPollItem } from "./jira.ts";
 import { isTerminalPhase } from "./state.ts";
@@ -31,7 +31,7 @@ export type FollowupAction =
 export interface FollowupInput {
     jira: JiraPollItem[];
     github: GithubPollItem[];
-    config: AutobotConfig;
+    config: JirabotConfig;
     /** This harness's instance id, as written into the state field. */
     instance: string;
     /** Instances whose sessions are still reachable; defaults to this one. */
@@ -50,11 +50,11 @@ function isNewerTimestamp(candidate: string, previous?: string): boolean {
  * submitted in the same second. The list is stable, so advancing past the last handled review's
  * position is monotonic: A then B then nothing, never A, B, A.
  */
-function nextReview(
-    reviews: Array<{ submittedAt: string; id: string }>,
+function nextReview<T extends { submittedAt: string; id: string }>(
+    reviews: T[],
     previousAt?: string,
     previousId?: string,
-): { submittedAt: string; id: string } | null {
+): T | null {
     if (previousAt === undefined || previousAt === "")
         return reviews[0] ?? null;
     const handled = previousId

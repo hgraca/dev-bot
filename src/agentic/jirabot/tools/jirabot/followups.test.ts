@@ -13,8 +13,7 @@ import type { AutobotState } from "./state.ts";
 const config = (over: Partial<JirabotConfig> = {}): JirabotConfig => ({
     pollJira: true,
     pollGithub: true,
-    pollSlack: false,
-    prompts: [],
+
     ...over,
     jiraAssignees: [],
 });

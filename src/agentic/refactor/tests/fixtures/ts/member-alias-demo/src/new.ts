@@ -1,5 +1,5 @@
 export class New {
-  existing(): number {
-    return 1;
-  }
+    existing(): number {
+        return 1;
+    }
 }

@@ -9,8 +9,8 @@ import {
     loadProjects,
     type JirabotProject,
     type JiraConnection,
-    type ManagedProject,
 } from "./config.ts";
+import type { ManagedProject } from "../../../../_shared/autobot/config.ts";
 import {
     cleanupSessions,
     referencedSessions,
@@ -30,7 +30,10 @@ import {
     resolveAgentBinary,
     type Harness,
 } from "../../../../_shared/autobot/harness.ts";
-import { renderCommand, stripFrontmatter } from "../../../../_shared/autobot/command-body.ts";
+import {
+    renderCommand,
+    stripFrontmatter,
+} from "../../../../_shared/autobot/command-body.ts";
 import { resolveEnvReference } from "../../../../_shared/autobot/envref.ts";
 import {
     deleteOpencodeSession,
@@ -51,7 +54,10 @@ import {
 } from "../../../../_shared/autobot/runtime.ts";
 import { parkedSessionIds } from "../../../../_shared/autobot/parks.ts";
 import { pollJira } from "./jira.ts";
-import { projectHasRunningDevbot, sweepDeadLocks } from "../../../../_shared/autobot/lock.ts";
+import {
+    projectHasRunningDevbot,
+    sweepDeadLocks,
+} from "../../../../_shared/autobot/lock.ts";
 import { acquireMutex } from "../../../../_shared/autobot/mutex.ts";
 import { serialiseState } from "./state.ts";
 import { runTick, type TickReport } from "./tick.ts";
@@ -151,6 +157,17 @@ const FALLBACK_START_PROMPT =
     "`devbot:jirabot-mode` for everything the unattended run changes. " +
     "Sign every comment with `authored by AutoBot`.";
 
+function startPromptFor(root: string, ticketKey: string): string {
+    let body = FALLBACK_START_PROMPT;
+    try {
+        body = stripFrontmatter(
+            readFileSync(join(root, START_COMMAND_FILE), "utf8"),
+        );
+    } catch {
+        // A missing command file is a broken install, not a reason to skip the ticket.
+    }
+    return renderCommand(body || FALLBACK_START_PROMPT, ticketKey);
+}
 
 export async function runTickCommand(
     env: CliEnv = process.env,
@@ -197,8 +214,11 @@ export async function runTickCommand(
         }
         const reference = repoReference(item.summary, projects);
         if (reference.kind === "found") {
-            return projectHasRunningDevbot(stateDirFor(reference.project))
-                ? reference.project.path
+            const project = projects.find(
+                (candidate) => candidate.name === reference.project.name,
+            );
+            return project && projectHasRunningDevbot(stateDirFor(project))
+                ? project.path
                 : null;
         }
         if (reference.kind === "unknown") return null;
@@ -269,7 +289,14 @@ export async function runTickCommand(
                 : { kind: "none" };
             // A prefix is an instruction: an unknown or not-live repository is a miss, never the root.
             if (reference.kind === "found")
-                return toRef(usable(reference.project));
+                return toRef(
+                    usable(
+                        projects.find(
+                            (candidate) =>
+                                candidate.name === reference.project.name,
+                        ) ?? null,
+                    ),
+                );
             if (reference.kind === "unknown") return null;
             return toRef(rootProject);
         },
@@ -293,7 +320,6 @@ export async function runTickCommand(
             acquireMutex(
                 join(stateRoot(env), "devbot", "jirabot", "tick.lock"),
             ),
-        handleSlack,
         pollJira: async () => {
             if (jiraGroups.length === 0) {
                 throw new Error(
@@ -339,7 +365,8 @@ function projectFor(env: CliEnv, cwd: string, command: string): JirabotProject {
     const project =
         projects.find((candidate) => candidate.path === cwd) ??
         projects.find((candidate) => cwd.startsWith(`${candidate.path}/`));
-    if (!project) throw new Error(`${command}: ${cwd} is not a managed project`);
+    if (!project)
+        throw new Error(`${command}: ${cwd} is not a managed project`);
     return project;
 }
 

@@ -23,7 +23,6 @@ export interface ProjectRef {
     path: string;
 }
 
-
 export interface ExecutionOutcome {
     kind: string;
     performed: boolean;

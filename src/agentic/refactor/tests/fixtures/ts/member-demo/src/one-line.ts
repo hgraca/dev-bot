@@ -1,1 +1,5 @@
-export class Slim { existing(): number { return 1; } }
+export class Slim {
+    existing(): number {
+        return 1;
+    }
+}

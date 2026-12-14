@@ -3,9 +3,9 @@
  * tool must report it rather than leave it behind silently.
  */
 const HANDLERS: Record<string, string> = {
-  primary: "greet",
+    primary: "greet",
 };
 
 export function handlerName(key: string): string {
-  return HANDLERS[key] ?? "";
+    return HANDLERS[key] ?? "";
 }

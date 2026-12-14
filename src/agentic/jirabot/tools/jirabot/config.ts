@@ -57,7 +57,9 @@ function optionalString(
 ): string | undefined {
     if (value === undefined || value === null) return undefined;
     if (typeof value !== "string" || value.trim() === "") {
-        throw new Error(`${where}: "jirabot.${key}" must be a non-empty string`);
+        throw new Error(
+            `${where}: "jirabot.${key}" must be a non-empty string`,
+        );
     }
     return value;
 }
@@ -65,7 +67,9 @@ function optionalString(
 /** Required, and each entry a non-empty string: an empty list is a deliberate pause. */
 function readAssignees(value: unknown, where: string): string[] {
     if (value === undefined || value === null) {
-        throw new Error(`${where}: "jirabot.jira_assignees" is required — [] picks up nothing`);
+        throw new Error(
+            `${where}: "jirabot.jira_assignees" is required — [] picks up nothing`,
+        );
     }
     if (!Array.isArray(value)) {
         throw new Error(`${where}: "jirabot.jira_assignees" must be an array`);

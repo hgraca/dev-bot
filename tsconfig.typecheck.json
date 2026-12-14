@@ -6,7 +6,13 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
     "types": ["node", "bun"]
   },
-  "include": ["src/harnesses/opencode-v2/hooks/herdr-pane-title/**/*.ts"]
+  "include": [
+    "src/harnesses/opencode-v2/hooks/herdr-pane-title/**/*.ts",
+    "src/agentic/jirabot/tools/jirabot/**/*.ts",
+    "src/agentic/slackbot/tools/slackbot/**/*.ts",
+    "src/_shared/autobot/**/*.ts"
+  ]
 }

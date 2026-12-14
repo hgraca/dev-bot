@@ -1,5 +1,5 @@
 export class Impl {
-  greet(name: string): string {
-    return name;
-  }
+    greet(name: string): string {
+        return name;
+    }
 }

@@ -1,5 +1,5 @@
 export class User {
-  Marker(): string {
-    return "m";
-  }
+    Marker(): string {
+        return "m";
+    }
 }

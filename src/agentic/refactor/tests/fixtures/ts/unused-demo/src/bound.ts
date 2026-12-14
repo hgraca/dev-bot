@@ -1,5 +1,5 @@
 export function bound(first: string, spare: string): string {
-  return first;
+    return first;
 }
 
 const rebound = bound.bind(null);

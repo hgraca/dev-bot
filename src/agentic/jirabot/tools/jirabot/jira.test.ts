@@ -112,7 +112,6 @@ describe("toTicket", () => {
                 last_review_at: undefined,
                 inflight: undefined,
                 phase: undefined,
-                pr_url: undefined,
                 requested_by: undefined,
             },
         });
@@ -135,7 +134,10 @@ describe("toTicket", () => {
 
     test("propagates a malformed state payload", () => {
         expect(() =>
-            toTicket({ key: "ARC-3", fields: { [STATE_FIELD_ID]: "{nope" } }),
+            toTicket({
+                key: "ARC-3",
+                fields: { [STATE_FIELD_ID]: "{nope", assignee: null },
+            }),
         ).toThrow(/not valid JSON/);
     });
 });
@@ -176,11 +178,15 @@ describe("pendingComments", () => {
 describe("pollJira", () => {
     const newIssue: RawJiraIssue = {
         key: "ARC-10",
-        fields: { summary: "new" },
+        fields: { summary: "new", assignee: null },
     };
     const continuedIssue: RawJiraIssue = {
         key: "ARC-11",
-        fields: { summary: "ongoing", [STATE_FIELD_ID]: JSON.stringify(state) },
+        fields: {
+            summary: "ongoing",
+            [STATE_FIELD_ID]: JSON.stringify(state),
+            assignee: null,
+        },
     };
 
     test("returns new work and continuations, fetching comments for both", async () => {

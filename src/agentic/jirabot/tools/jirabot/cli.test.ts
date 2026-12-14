@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { repoReference, runCommentCommand } from "./cli.ts";
-import type { ManagedProject } from "./config.ts";
+import type { ManagedProject } from "../../../../_shared/autobot/config.ts";
 
 const projects: ManagedProject[] = [
     { name: "core", path: "/gete/core", devbotDir: ".agents" },
@@ -54,7 +54,6 @@ describe("repoReference", () => {
         );
     });
 });
-
 
 describe("comment", () => {
     const jira = {
@@ -214,6 +213,3 @@ describe("comment", () => {
         expect(tokens).toEqual(["from-file"]);
     });
 });
-
-
-

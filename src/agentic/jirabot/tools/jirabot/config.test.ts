@@ -74,22 +74,20 @@ describe("parseJirabotConfig", () => {
         const profiles = parseJirabotProfiles({
             jirabot: { gete: { poll_jira: true, ...CONN, jira_assignees: [] } },
         });
-        expect(parseJirabotConfig({ jirabot: "gete" }, "p", profiles)).toEqual(
-            {
-                pollJira: true,
-                pollGithub: false,
-                jiraAssignees: [],
-                jiraBaseUrl: CONN.jira_base_url,
-                jiraEmail: CONN.jira_email,
-                jiraApiToken: CONN.jira_api_token,
-            },
-        );
+        expect(parseJirabotConfig({ jirabot: "gete" }, "p", profiles)).toEqual({
+            pollJira: true,
+            pollGithub: false,
+            jiraAssignees: [],
+            jiraBaseUrl: CONN.jira_base_url,
+            jiraEmail: CONN.jira_email,
+            jiraApiToken: CONN.jira_api_token,
+        });
     });
 
     test("refuses an unknown profile rather than falling back", () => {
-        expect(() =>
-            parseJirabotConfig({ jirabot: "nope" }, "p", {}),
-        ).toThrow('unknown profile "nope"');
+        expect(() => parseJirabotConfig({ jirabot: "nope" }, "p", {})).toThrow(
+            'unknown profile "nope"',
+        );
     });
 });
 
@@ -99,9 +97,9 @@ describe("isJirabotActive", () => {
     });
 
     test("either poll activates it", () => {
-        expect(isJirabotActive({ ...defaultJirabotConfig(), pollJira: true })).toBe(
-            true,
-        );
+        expect(
+            isJirabotActive({ ...defaultJirabotConfig(), pollJira: true }),
+        ).toBe(true);
         expect(
             isJirabotActive({ ...defaultJirabotConfig(), pollGithub: true }),
         ).toBe(true);
@@ -121,7 +119,11 @@ describe("jiraConnections", () => {
         const groups = jiraConnections(
             [
                 project("a", { poll_jira: true, ...CONN, jira_assignees: [] }),
-                project("b", { poll_github: true, ...CONN, jira_assignees: [] }),
+                project("b", {
+                    poll_github: true,
+                    ...CONN,
+                    jira_assignees: [],
+                }),
                 project("c", {
                     poll_jira: true,
                     jira_base_url: "https://other.atlassian.net",
@@ -197,7 +199,11 @@ describe("loadProjects", () => {
 
     test("skips a project that configured only the other module", () => {
         const root = fixture({
-            slackbot: { poll_slack: true, slack_user_email: "a@b.c", slack_bot_token: "t" },
+            slackbot: {
+                poll_slack: true,
+                slack_user_email: "a@b.c",
+                slack_bot_token: "t",
+            },
         });
         expect(loadProjects(root)).toEqual([]);
     });

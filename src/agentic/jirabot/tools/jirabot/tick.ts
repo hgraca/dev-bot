@@ -34,13 +34,12 @@ export interface TickReport {
     actions: ExecutionOutcome[];
 }
 
-/** The poll switches of every running project, OR-ed together. */
-export function mergeConfigs(
-    projects: JirabotProject[],
-): Pick<JirabotConfig, "pollJira" | "pollGithub"> {
+/** The poll switches of every running project, OR-ed together, as a config the decision can read. */
+export function mergeConfigs(projects: JirabotProject[]): JirabotConfig {
     return {
         pollJira: projects.some((project) => project.config.pollJira),
         pollGithub: projects.some((project) => project.config.pollGithub),
+        jiraAssignees: [],
     };
 }
 

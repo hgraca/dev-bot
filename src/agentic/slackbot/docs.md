@@ -37,9 +37,15 @@ share a session store and nothing else.
       "poll_slack": true,
       "slack_user_email": "you@example.com",
       "slack_bot_token": "${SLACK_BOT_TOKEN}",
-      "prompts": [{ "name": "daily-triage", "schedule": "0 9 * * 1-5", "prompt": "Triage the queue." }]
-    }
-  }
+      "prompts": [
+        {
+          "name": "daily-triage",
+          "schedule": "0 9 * * 1-5",
+          "prompt": "Triage the queue.",
+        },
+      ],
+    },
+  },
 }
 ```
 

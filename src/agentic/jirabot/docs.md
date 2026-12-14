@@ -27,6 +27,9 @@ AutoBot`. That signature is how the next tick tells JiraBot's own comments from 
   comment and starts a run with it attached.
 - Nothing is repeated. A question is asked once; a ticket waiting on an answer shows it in its
   comments.
+- The tag is a link, not a notification: the comment is posted as that same Jira account, and Jira
+  does not notify an account of its own change. Someone who must be pushed rather than pulled needs a
+  separate actor.
 
 Scheduled tasks — the recurring prompts on a cron schedule — are [SlackBot](/modules/agentic/slackbot)'s.
 The two modules share a session store and nothing else.

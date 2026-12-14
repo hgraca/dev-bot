@@ -205,12 +205,17 @@ function stateDirFor(project: SlackbotProject): string {
 }
 
 /** The managed project a command runs inside: an exact path, or a directory below one. */
-function projectFor(env: CliEnv, cwd: string, command: string): SlackbotProject {
+function projectFor(
+    env: CliEnv,
+    cwd: string,
+    command: string,
+): SlackbotProject {
     const projects = loadProjects(required(env, "DEV_BOT_ROOT"));
     const project =
         projects.find((candidate) => candidate.path === cwd) ??
         projects.find((candidate) => cwd.startsWith(`${candidate.path}/`));
-    if (!project) throw new Error(`${command}: ${cwd} is not a managed project`);
+    if (!project)
+        throw new Error(`${command}: ${cwd} is not a managed project`);
     return project;
 }
 
@@ -220,7 +225,9 @@ function projectFor(env: CliEnv, cwd: string, command: string): SlackbotProject 
  * Exported because getting it wrong fails quietly: the run would simply message a thread keyed by a
  * task that no longer exists.
  */
-export function resumeEnv(park: Pick<Park, "ticket" | "session">): Record<string, string> {
+export function resumeEnv(
+    park: Pick<Park, "ticket" | "session">,
+): Record<string, string> {
     return {
         DEV_BOT_AUTOBOT_PROMPT: park.ticket,
         ...(park.session === undefined
@@ -344,6 +351,7 @@ export async function runTickCommand(env: CliEnv = process.env) {
     ).map((group) => ({
         ...group,
         key: connectionKey(group.connection.email, group.connection.token),
+        client: createSlackClient(group.connection.token),
     }));
 
     // Not `live`: a parked question stays answerable after the harness exits, and a reply still
@@ -406,8 +414,7 @@ export async function runTickCommand(env: CliEnv = process.env) {
         runningDevbot: (project) =>
             projectHasRunningDevbot(stateDirFor(project)),
         handleSlack,
-        tryLock: () =>
-            acquireMutex(join(slackRoot(env), "tick.lock")),
+        tryLock: () => acquireMutex(join(slackRoot(env), "tick.lock")),
         runPrompt: async (project, prompt) => {
             const id = promptId(prompt);
             // A task waiting on an answer must not start a second run: it would write the same park
@@ -449,7 +456,11 @@ export async function runTickCommand(env: CliEnv = process.env) {
      */
     async function withAgent(
         project: SlackbotProject,
-        request: { session: string | null; prompt: string; env: Record<string, string> },
+        request: {
+            session: string | null;
+            prompt: string;
+            env: Record<string, string>;
+        },
     ) {
         try {
             return await runAgent(
@@ -467,4 +478,3 @@ export async function runTickCommand(env: CliEnv = process.env) {
         }
     }
 }
-

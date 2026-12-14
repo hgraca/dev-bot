@@ -80,7 +80,9 @@ export function readEnvFile(contents: string): Record<string, string> {
     for (const raw of contents.split("\n")) {
         const line = raw.trim();
         if (line === "" || line.startsWith("#")) continue;
-        const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line);
+        const match = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(
+            line,
+        );
         if (match === null) continue;
         const [, key, rest] = match as unknown as [string, string, string];
         let value = rest.trim();
