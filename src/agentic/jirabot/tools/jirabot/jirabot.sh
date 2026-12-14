@@ -21,4 +21,4 @@ if command -v readlink >/dev/null 2>&1 && readlink -f "$_src" >/dev/null 2>&1; t
 fi
 SCRIPT_DIR="$(cd "$(dirname "$_src")" && pwd)"
 
-exec bun run "${SCRIPT_DIR}/autobot.ts" "$@"
+exec bun run "${SCRIPT_DIR}/jirabot.ts" "$@"

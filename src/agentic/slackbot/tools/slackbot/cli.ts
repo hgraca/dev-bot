@@ -133,8 +133,10 @@ function readParks(
     let names: string[] = [];
     try {
         names = readdirSync(dir);
-    } catch {
-        return { parks: [], complete: true };
+    } catch (error) {
+        // Only a missing directory is an empty set; any other failure hides parks.
+        const code = (error as { code?: string }).code;
+        return { parks: [], complete: code === "ENOENT" };
     }
     const parks: Park[] = [];
     let complete = true;
