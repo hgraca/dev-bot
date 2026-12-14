@@ -17,7 +17,18 @@ import pathlib
 import subprocess
 import unittest
 
+from launchers import NO_META
+
 ROOT = pathlib.Path(__file__).resolve().parents[4]  # repo root
+
+
+def tool_scripts() -> list[pathlib.Path]:
+    """Every tool script — server launchers excluded (they exec node/docker)."""
+    return [
+        script
+        for script in sorted(ROOT.glob("src/**/*.mcp.sh"))
+        if script.relative_to(ROOT).as_posix() not in NO_META
+    ]
 
 
 def meta_of(script: pathlib.Path) -> dict | None:
@@ -37,10 +48,17 @@ def meta_of(script: pathlib.Path) -> dict | None:
 
 
 class ToolMetaContractTest(unittest.TestCase):
+    def test_server_launchers_are_not_invoked_for_meta(self):
+        """A launcher in the scan would start a real server/container."""
+        scanned = {s.relative_to(ROOT).as_posix() for s in tool_scripts()}
+        self.assertEqual(scanned & NO_META, set())
+        for rel in NO_META:
+            self.assertTrue((ROOT / rel).is_file(), f"{rel} is gone")
+
     def test_every_tool_exposes_only_the_args_array(self):
         offenders = []
         checked = 0
-        for script in sorted(ROOT.glob("src/**/*.mcp.sh")):
+        for script in tool_scripts():
             meta = meta_of(script)
             if not meta:
                 continue

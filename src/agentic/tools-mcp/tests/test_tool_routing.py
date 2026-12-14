@@ -17,6 +17,8 @@ import re
 import subprocess
 import unittest
 
+from launchers import NO_META
+
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 
 # The markdown a skill, an agent or a command shows a model.
@@ -28,12 +30,6 @@ CORPUS_GLOBS = (
     "src/tools/**/skills/**/*.md",
     "src/tools/**/commands/*.md",
 )
-
-# Server launchers, not tools: they exec node/docker, so never run them.
-NO_META = {
-    "src/agentic/chrome-devtools/serve.mcp.sh",
-    "src/agentic/sonarqube/serve.mcp.sh",
-}
 
 # A skill's own `name: devbot:<tool>` frontmatter
 # is not a routing.
