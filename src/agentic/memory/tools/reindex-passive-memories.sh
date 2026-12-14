@@ -33,6 +33,8 @@
 #   status           report running/idle from the pidfile; never builds
 #   --file <path>    triggering file, for the log line only
 #   --worktree <dir> project root (default: $PWD)
+#   --project <dir|name>  project to reindex — a directory or a registered
+#                    project name (alias of --worktree, same resolution)
 #   --path <file>    resolve the owning registered project from a touched file;
 #                    overrides --worktree when the file is inside one
 # =============================================================================
@@ -71,7 +73,7 @@ while [[ $# -gt 0 ]]; do
     --file)
       FILE="${2:-}"
       if (( $# >= 2 )); then shift 2; else shift; fi ;;
-    --worktree)
+    --worktree | --project)
       WORKTREE="${2:-}"
       if (( $# >= 2 )); then shift 2; else shift; fi ;;
     # --path <file>: resolve the owning registered project from a touched file
@@ -91,6 +93,13 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -n "${WORKTREE}" ]]; then
+  WORKTREE="$(_devbot_resolve_project_dir "${WORKTREE}")" || exit 1
+  [[ -d "${WORKTREE}" ]] || {
+    echo "ERROR: not a directory: ${WORKTREE}" >&2
+    exit 2
+  }
+fi
 if ! WORKTREE="$(cd "${WORKTREE:-$(pwd)}" 2>/dev/null && pwd -P)"; then
   WORKTREE="$(pwd -P)"
 fi

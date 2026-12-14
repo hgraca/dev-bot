@@ -705,6 +705,66 @@ EOF
   [ ! -f "$sup/.agents/logs/memory-index-branch.json" ]
 }
 
+@test "passive script: --project takes a registered project name" {
+  # The MCP server's cwd is fixed, so a registered name is the only way to
+  # reindex a sibling project without a path.
+  local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
+  local proj="$WORK/projects/named-project" sup="$WORK/sup"
+  mkdir -p "$proj/.agents/memory/latent" "$proj/.mdctx" "$sup/.agents/logs"
+  printf 'x\n' > "$proj/.agents/memory/latent/x.md"
+  cat > "$WORK/global.jsonc" <<EOF
+{ "projects": ["$proj"], "devbot_dir": ".agents" }
+EOF
+
+  cd "$WORK"
+  run env -u DEV_BOT_ROOT \
+    DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
+    XDG_CACHE_HOME="$WORK" \
+    PATH="$STUB_DIR:$PATH" \
+    bash "$pass" --sync --project named-project
+
+  assert_success
+  [ -f "$proj/.agents/logs/memory-index-branch.json" ]
+  [ ! -f "$sup/.agents/logs/memory-index-branch.json" ]
+}
+
+@test "passive script: --project with an unknown name fails" {
+  local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
+  printf '{ "projects": [], "devbot_dir": ".agents" }\n' > "$WORK/global.jsonc"
+
+  cd "$WORK"
+  run env -u DEV_BOT_ROOT \
+    DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
+    PATH="$STUB_DIR:$PATH" \
+    bash "$pass" --sync --project nosuchproject
+
+  assert_failure
+  assert_output --partial "no registered project name"
+}
+
+@test "passive script: a registered project whose directory is gone fails" {
+  # The resolver returns the registered path even when it no longer exists;
+  # the run must stop there and never fall back to indexing cwd.
+  local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
+  local gone="$WORK/ghost-project"
+  mkdir -p "$gone/.agents/memory/latent" "$WORK/session/.agents/memory/latent"
+  cat > "$WORK/global.jsonc" <<EOF
+{ "projects": ["$gone"], "devbot_dir": ".agents" }
+EOF
+  rmdir "$gone/.agents/memory/latent" "$gone/.agents/memory" "$gone/.agents" "$gone"
+
+  cd "$WORK/session"
+  run env -u DEV_BOT_ROOT \
+    DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
+    XDG_CACHE_HOME="$WORK" \
+    PATH="$STUB_DIR:$PATH" \
+    bash "$pass" --sync --project ghost-project
+
+  assert_failure 2
+  assert_output --partial "not a directory"
+  [ ! -f "$WORK/session/.agents/logs/memory-index-branch.json" ]
+}
+
 @test "passive script: --path outside any registered project falls back to --worktree" {
   local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
   local sup="$WORK/sup"

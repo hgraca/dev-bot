@@ -321,6 +321,37 @@ SCRIPT
   rm -rf "$mockdir"
 }
 
+@test "--project <value> two-token form: value forwarded, not treated as query" {
+  local mockdir
+  mockdir="$(mktemp -d "$FIXTURES/tmp.XXXXXX")"
+  cat > "$mockdir/python3" <<'SCRIPT'
+#!/bin/bash
+echo "$*"
+SCRIPT
+  chmod +x "$mockdir/python3"
+
+  PATH="$mockdir:/usr/bin:/bin" run "$BASH" "$TOOL" --project kosmos "test-query"
+
+  assert_success
+  assert_output --regexp "\-\-project[[:space:]]+kosmos"
+  assert_output --regexp "\-\-query.*test-query"
+  # the project name must NOT become a query value
+  refute_output --regexp "\-\-query[[:space:]]+kosmos"
+
+  rm -rf "$mockdir"
+}
+
+@test "--project: an unknown registered name exits 2 before searching" {
+  command -v python3 &>/dev/null || skip "python3 not installed"
+  local cfg="$FIXTURES/global.jsonc"
+  printf '{"projects": []}\n' > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" "$BASH" "$TOOL" --project nosuchproject "test-query"
+
+  assert_failure 2
+  assert_output --partial "no registered project name"
+}
+
 @test "both two-token forms together: --collection X --max-results N query" {
   local mockdir
   mockdir="$(mktemp -d "$FIXTURES/tmp.XXXXXX")"

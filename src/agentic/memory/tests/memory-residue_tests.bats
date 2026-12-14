@@ -75,6 +75,26 @@ assert meta["parameters"]["required"] == ["args"], meta
   assert_output --partial ".agents/memory/latent/ADRs/20260101000000-a-note.md"
 }
 
+@test "--cwd takes a registered project name" {
+  local proj="$BATS_TEST_TMPDIR/projects/named-repo"
+  mkdir -p "$proj/.agents/memory/latent/ADRs"
+  git init -q -b main "$proj"
+  printf 'v1\n' >"$proj/.agents/memory/latent/ADRs/20260101000000-a-note.md"
+  git -C "$proj" add -A
+  git -C "$proj" commit -q -m first
+  git -C "$proj" update-ref refs/remotes/origin/main "$(git -C "$proj" rev-parse HEAD)"
+  git -C "$proj" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+  printf 'v2\n' >"$proj/.agents/memory/latent/ADRs/20260101000000-a-note.md"
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  printf '{"projects": ["%s"]}\n' "$proj" >"$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" "$BASH" "$TOOL" --cwd named-repo
+
+  assert_success
+  assert_output --partial "orphan"
+  assert_output --partial ".agents/memory/latent/ADRs/20260101000000-a-note.md"
+}
+
 @test "--json lists the orphan under its bucket" {
   printf 'v2\n' >"$REPO/.agents/memory/latent/ADRs/20260101000000-a-note.md"
 

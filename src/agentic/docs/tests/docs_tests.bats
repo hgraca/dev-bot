@@ -175,6 +175,30 @@ teardown_mock() {
   assert_success
 }
 
+@test "--project-root accepts a registered project name" {
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  local name
+  name="$(basename "$FIXTURES")"
+  printf '{"projects": ["%s"]}\n' "$FIXTURES" >"$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL_SH" --project-root "$name"
+
+  assert_success
+  assert_output --partial '"title"'
+}
+
+@test "--project-root: an unknown registered project name is a usage error" {
+  # The flag takes a directory or a registered project name; a bare unknown
+  # word fails with the resolver's message, not "project root not found".
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  printf '{"projects": []}\n' >"$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL_SH" --project-root nosuchproject
+
+  assert_failure 2
+  assert_output --partial "no registered project name"
+}
+
 @test "output is valid JSON" {
   setup_mock
 

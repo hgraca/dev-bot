@@ -94,6 +94,145 @@ class ResolveProjectTest(unittest.TestCase):
         )
 
 
+class ResolveDirOrNameTest(unittest.TestCase):
+    """A path flag that takes a directory OR a registered project name."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = os.path.realpath(self.tmp.name)
+        self.kosmos = os.path.join(self.base, "kosmos")
+        self.other = os.path.join(self.base, "other")
+        self.dup = os.path.join(self.base, "nested", "kosmos")
+        for d in (self.kosmos, self.other, self.dup):
+            os.makedirs(d, exist_ok=True)
+        self.projects = [self.kosmos, self.other]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_existing_directory_passes_through(self):
+        sub = os.path.join(self.kosmos, "src")
+        os.makedirs(sub, exist_ok=True)
+        self.assertEqual(
+            resolve_project.resolve_dir_or_name(sub, self.projects), (sub, [])
+        )
+
+    def test_project_name_resolves(self):
+        self.assertEqual(
+            resolve_project.resolve_dir_or_name("kosmos", self.projects),
+            (self.kosmos, []),
+        )
+
+    def test_unknown_name_is_not_found(self):
+        self.assertEqual(resolve_project.resolve_dir_or_name("nope", self.projects), ("", []))
+
+    def test_missing_path_never_name_matches(self):
+        # A value with a separator is a path: /nonexistent/kosmos must not be
+        # answered with the registered project whose basename is "kosmos".
+        self.assertEqual(
+            resolve_project.resolve_dir_or_name("/nonexistent/kosmos", self.projects),
+            ("", []),
+        )
+
+    def test_ambiguous_name_lists_both_candidates(self):
+        resolved, candidates = resolve_project.resolve_dir_or_name(
+            "kosmos", [self.kosmos, self.dup]
+        )
+        self.assertEqual(resolved, "")
+        self.assertEqual(candidates, [self.kosmos, self.dup])
+
+    def test_same_path_registered_twice_is_not_ambiguous(self):
+        self.assertEqual(
+            resolve_project.resolve_dir_or_name("kosmos", [self.kosmos, self.kosmos]),
+            (self.kosmos, []),
+        )
+
+    def test_dir_arg_takes_directory_or_name(self):
+        cfg = self._write_config(self.projects)
+        self.assertEqual(resolve_project.resolve_dir_arg(self.other, cfg), self.other)
+        self.assertEqual(resolve_project.resolve_dir_arg("kosmos", cfg), self.kosmos)
+
+    def test_dir_arg_raises_on_unknown_name(self):
+        cfg = self._write_config(self.projects)
+        with self.assertRaises(ValueError) as ctx:
+            resolve_project.resolve_dir_arg("nope", cfg)
+        self.assertIn("no registered project name", str(ctx.exception))
+
+    def test_dir_arg_raises_on_ambiguous_name(self):
+        cfg = self._write_config([self.kosmos, self.dup])
+        with self.assertRaises(ValueError) as ctx:
+            resolve_project.resolve_dir_arg("kosmos", cfg)
+        self.assertIn(self.kosmos, str(ctx.exception))
+        self.assertIn(self.dup, str(ctx.exception))
+
+    def test_resolve_name_if_needed_leaves_a_path_alone(self):
+        cfg = self._write_config(self.projects)
+        self.assertEqual(
+            resolve_project.resolve_name_if_needed("/nonexistent/x", "--cwd", cfg),
+            "/nonexistent/x",
+        )
+        self.assertEqual(
+            resolve_project.resolve_name_if_needed(self.other, "--cwd", cfg), self.other
+        )
+
+    def test_resolve_name_if_needed_resolves_a_bare_name(self):
+        cfg = self._write_config(self.projects)
+        self.assertEqual(
+            resolve_project.resolve_name_if_needed("kosmos", "--cwd", cfg), self.kosmos
+        )
+
+    def test_resolve_flag_exits_2_with_the_flag_name(self):
+        cfg = self._write_config(self.projects)
+        self.assertEqual(
+            resolve_project.resolve_flag("kosmos", "--cwd", cfg), self.kosmos
+        )
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as ctx:
+            resolve_project.resolve_flag("nope", "--cwd", cfg)
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn("ERROR: --cwd: ", err.getvalue())
+
+    def _main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = resolve_project.main(argv)
+        return rc, out.getvalue().strip(), err.getvalue()
+
+    def _write_config(self, projects):
+        cfg = os.path.join(self.base, "global.jsonc")
+        with open(cfg, "w") as f:
+            f.write(json.dumps({"projects": projects}))
+        return cfg
+
+    def test_cli_resolves_name(self):
+        cfg = self._write_config(self.projects)
+        rc, out, _ = self._main(["--dir-or-name", "kosmos", "--config", cfg])
+        self.assertEqual((rc, out), (0, self.kosmos))
+
+    def test_cli_exits_3_on_unknown(self):
+        cfg = self._write_config(self.projects)
+        rc, out, err = self._main(["--dir-or-name", "nope", "--config", cfg])
+        self.assertEqual(rc, 3)
+        self.assertEqual(out, "")
+        self.assertIn("no registered project name", err)
+
+    def test_cli_missing_path_reports_missing_directory(self):
+        cfg = self._write_config(self.projects)
+        rc, _, err = self._main(
+            ["--dir-or-name", "/nonexistent/kosmos", "--config", cfg]
+        )
+        self.assertEqual(rc, 3)
+        self.assertIn("no such project directory", err)
+
+    def test_cli_exits_4_on_ambiguous(self):
+        cfg = self._write_config([self.kosmos, self.dup])
+        rc, out, err = self._main(["--dir-or-name", "kosmos", "--config", cfg])
+        self.assertEqual(rc, 4)
+        self.assertEqual(out, "")
+        self.assertIn(self.dup, err)
+        self.assertIn(self.kosmos, err)
+
+
 class ResolveSettingTest(unittest.TestCase):
     """The one implementation of project-first → global → default.
 

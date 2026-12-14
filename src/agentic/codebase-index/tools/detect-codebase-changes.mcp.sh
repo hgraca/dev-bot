@@ -8,7 +8,7 @@
 # (codebase-memory or opencodebase-index) is chosen by `codebase_index_provider`; this shim only declares
 # the tool and hands the arguments to the dispatcher.
 #
-# Usage: devbot tool detect-codebase-changes [--depth <n>] [--direction inbound|outbound|both] [--project <dir>]
+# Usage: devbot tool detect-codebase-changes [--depth <n>] [--direction inbound|outbound|both] [--project <dir|name>]
 # =============================================================================
 
 set -euo pipefail
@@ -16,7 +16,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name": "detect-codebase-changes", "description": "Map a change to its blast radius \u2014 the symbols a diff touches and the callers that depend on them.", "parameters": {"type": "object", "properties": {"args": {"type": "array", "items": {"type": "string"}, "description": "CLI args: [--depth <n>] [--direction inbound|outbound|both] [--project <dir>]"}}, "required": ["args"]}}
+{"name": "detect-codebase-changes", "description": "Map a change to its blast radius \u2014 the symbols a diff touches and the callers that depend on them.", "parameters": {"type": "object", "properties": {"args": {"type": "array", "items": {"type": "string"}, "description": "CLI args: [--depth <n>] [--direction inbound|outbound|both] [--project <dir|name>]"}}, "required": ["args"]}}
 JSON
     exit 0
     ;;

@@ -1225,6 +1225,14 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--project",
+        default="",
+        help=(
+            "Project directory or registered project name whose vault to search "
+            "(default: the current directory's project)"
+        ),
+    )
+    parser.add_argument(
         "--max-results",
         type=int,
         default=5,
@@ -1247,6 +1255,18 @@ def main() -> None:
     args = parser.parse_args()
 
     project_root = Path(os.getcwd())
+    if args.project:
+        # --project takes a directory OR a registered project name, so a sibling
+        # project's vault is searchable from the session's fixed cwd.
+        resolver = _import_shared("resolve_project")
+        if resolver is None:  # pragma: no cover — a partial install lacks it
+            print("ERROR: --project needs src/_shared/resolve_project.py", file=sys.stderr)
+            sys.exit(2)
+        try:
+            project_root = Path(resolver.resolve_dir_arg(args.project))
+        except ValueError as exc:
+            print(f"ERROR: --project: {exc}", file=sys.stderr)
+            sys.exit(2)
     provider = resolve_provider()
 
     # A polyrepo session scopes memory to the projects the session touches

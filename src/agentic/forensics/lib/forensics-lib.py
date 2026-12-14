@@ -24,6 +24,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "_shared")
+)
 
 import analyse  # noqa: E402
 import commitparse  # noqa: E402
@@ -32,6 +35,7 @@ import metrics  # noqa: E402
 import ownership  # noqa: E402
 import prstore  # noqa: E402
 import report  # noqa: E402
+import resolve_project  # noqa: E402
 import store  # noqa: E402
 import szz  # noqa: E402
 import trends  # noqa: E402
@@ -467,11 +471,30 @@ def _parse_modules(spec: str) -> list:
     return rows
 
 
+def _repo_arg(positionals: list) -> str | None:
+    """The positional repo — a directory, or a registered project name.
+
+    A value that is not an existing directory and carries no separator is tried
+    as a registered project name, so `forensics mine kosmos` works without
+    knowing the checkout path. None means the resolver already reported why.
+    """
+    value = positionals[0] if positionals else os.getcwd()
+    if os.path.isdir(value) or os.sep in value:
+        return value
+    try:
+        return resolve_project.resolve_dir_arg(value)
+    except ValueError as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
+        return None
+
+
 def cmd_mine(args: list) -> int:
     fmt = _parse_format(args)
     opts, positionals = _parse_args(args)
 
-    repo = positionals[0] if positionals else os.getcwd()
+    repo = _repo_arg(positionals)
+    if repo is None:
+        return 1
     if not os.path.isdir(repo):
         print("ERROR: not a directory: %s" % repo, file=sys.stderr)
         return 1
@@ -834,7 +857,9 @@ def cmd_prs(args: list) -> int:
     fmt = _parse_format(args)
     opts, positionals = _parse_args(args)
 
-    repo = positionals[0] if positionals else os.getcwd()
+    repo = _repo_arg(positionals)
+    if repo is None:
+        return 1
     if not os.path.isdir(repo):
         print("ERROR: not a directory: %s" % repo, file=sys.stderr)
         return 1
@@ -949,7 +974,9 @@ def cmd_commits(args: list) -> int:
     fmt = _parse_format(args)
     opts, positionals = _parse_args(args)
 
-    repo = positionals[0] if positionals else os.getcwd()
+    repo = _repo_arg(positionals)
+    if repo is None:
+        return 1
     if not os.path.isdir(repo):
         print("ERROR: not a directory: %s" % repo, file=sys.stderr)
         return 1
@@ -1206,7 +1233,9 @@ def cmd_run(args: list) -> int:
     fmt = _parse_format(args)
     opts, positionals = _parse_args(args)
 
-    repo = positionals[0] if positionals else os.getcwd()
+    repo = _repo_arg(positionals)
+    if repo is None:
+        return 1
     if not os.path.isdir(repo):
         print("ERROR: not a directory: %s" % repo, file=sys.stderr)
         return 1

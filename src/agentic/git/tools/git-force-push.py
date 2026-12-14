@@ -238,7 +238,11 @@ def redact_credentials(text: str) -> str:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Force-push a branch, gated")
-    parser.add_argument("--cwd", default=os.getcwd(), help="repository or worktree")
+    parser.add_argument(
+        "--cwd",
+        default=os.getcwd(),
+        help="repository or worktree, or a registered project name",
+    )
     parser.add_argument("--branch", default=None, help="branch to push (default: HEAD)")
     parser.add_argument("--remote", default="origin", help="remote to push to")
     parser.add_argument(
@@ -253,6 +257,8 @@ def main(argv: list[str]) -> int:
         help="print nothing when the push succeeds",
     )
     args = parser.parse_args(argv)
+
+    args.cwd = resolve_project.resolve_name_if_needed(args.cwd, "--cwd")
 
     if not os.path.isdir(args.cwd):
         print(f"ERROR: not a directory: {args.cwd}", file=sys.stderr)

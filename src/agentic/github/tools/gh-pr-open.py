@@ -40,6 +40,14 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "_shared")
+)
+try:
+    import resolve_project  # noqa: E402
+except ImportError:  # a partial install keeps only the tool script
+    resolve_project = None  # type: ignore[assignment]
+
 EXIT_OK = 0
 EXIT_FAIL = 1
 EXIT_USAGE = 2
@@ -488,8 +496,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--remote", default="origin", help="the remote to push to (default: origin)")
     parser.add_argument("--repo", default=None, help="owner/name the pull request belongs to")
     parser.add_argument("--branch", default=None, help="the branch to publish; needed on a detached HEAD")
-    parser.add_argument("--cwd", default=None, help="the checkout to act on; required with --type")
+    parser.add_argument(
+        "--cwd",
+        default=None,
+        help="the checkout to act on — a directory or a registered project name; required with --type",
+    )
     args = parser.parse_args(argv)
+
+    if args.cwd and resolve_project is not None:
+        args.cwd = resolve_project.resolve_name_if_needed(args.cwd, "--cwd")
 
     if args.type and args.title is not None:
         print("ERROR: --type carries its own title", file=sys.stderr)

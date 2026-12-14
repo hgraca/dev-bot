@@ -49,6 +49,28 @@ make_fixture() {
   refute_output --partial "cache.json"
 }
 
+@test "a registered project name is resolved as the target" {
+  # Nested, not $BATS_TEST_TMPDIR/kosmos: the relative path must not answer
+  # before the resolver runs.
+  local dir="$BATS_TEST_TMPDIR/projects/kosmos"
+  make_fixture "$dir"
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  printf '{"projects": ["%s"]}\n' "$dir" > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" kosmos
+  assert_success
+  assert_output --partial "All valid"
+}
+
+@test "an unknown project name fails without a path" {
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  printf '{"projects": []}\n' > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" nosuchproject
+  assert_failure
+  assert_output --partial "no registered project name"
+}
+
 @test "directory sweep reports valid in JSON format when only the manifest is gathered" {
   local dir="$BATS_TEST_TMPDIR/project"
   make_fixture "$dir"

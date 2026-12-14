@@ -18,7 +18,8 @@
 #
 # Usage:
 #   reload-datasources.mcp.sh                     # TOOLS_MCP_PROJECT_DIR, else cwd
-#   reload-datasources.mcp.sh --project <dir>     # another project (polyrepo)
+#   reload-datasources.mcp.sh --project <dir>     # another project
+#   reload-datasources.mcp.sh --project <name>    # a registered project by name
 #
 # Dependencies: docker, curl (the reload's own preflight)
 # =============================================================================
@@ -29,7 +30,7 @@ set -uo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"reload-datasources","description":"Re-evaluate the datasource catalogue against the network as it is now and verify the shared gateway serves it. Use when a datasource was unreachable when the session started (a VPN that was down, a local database not yet up) and its MCP tool is failing to connect: this starts what became reachable, renders the config and proves every selected source answers, without restarting the session. Reports per-source results and a final 'reload: complete', 'reload: not complete' (the render applied, a source is still unserved) or 'reload: not applied' (nothing ran, no config changed) line.","timeoutMs":900000,"parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: [--project <dir>] — the project whose datasources to reload; defaults to the session project"}},"required":["args"]}}
+{"name":"reload-datasources","description":"Re-evaluate the datasource catalogue against the network as it is now and verify the shared gateway serves it. Use when a datasource was unreachable when the session started (a VPN that was down, a local database not yet up) and its MCP tool is failing to connect: this starts what became reachable, renders the config and proves every selected source answers, without restarting the session. Reports per-source results and a final 'reload: complete', 'reload: not complete' (the render applied, a source is still unserved) or 'reload: not applied' (nothing ran, no config changed) line.","timeoutMs":900000,"parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: [--project <dir|name>] — the project whose datasources to reload, a path or a registered project name; defaults to the session project"}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -50,16 +51,14 @@ project="${TOOLS_MCP_PROJECT_DIR:-$(pwd)}"
 if [[ "${1:-}" == "--project" ]]; then
   project="${2:-}"
   if [[ -z "${project}" ]]; then
-    echo "ERROR: --project needs a directory" >&2
+    echo "ERROR: --project needs a directory or a registered project name" >&2
     exit 2
   fi
   shift 2
 fi
 
-project="$(cd "${project}" 2>/dev/null && pwd)" || {
-  echo "ERROR: no such project directory: ${project}" >&2
-  exit 2
-}
+# Directory or registered project name; the resolver reports its own error.
+project="$(python3 "${SCRIPT_DIR}/../../../_shared/resolve_project.py" --dir-or-name "${project}")" || exit 2
 
 # A plain directory has no selection, so the reload would verify nothing and
 # report a clean result. Refuse it instead of confirming an empty run.

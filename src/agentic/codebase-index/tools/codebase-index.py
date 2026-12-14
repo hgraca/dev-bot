@@ -594,7 +594,18 @@ def main(argv):
             )
             return 2
 
-    project = os.path.realpath(opts.get("project") or os.getcwd())
+    project_arg = opts.get("project") or ""
+    if project_arg:
+        # --project takes a directory OR a registered project name.
+        resolve_project = _import_shared("resolve_project")
+        if resolve_project is not None:
+            try:
+                project_arg = resolve_project.resolve_dir_arg(project_arg)
+            except ValueError as exc:
+                print("ERROR: --project: %s" % exc, file=sys.stderr)
+                return 2
+        opts["project"] = project_arg
+    project = os.path.realpath(project_arg or os.getcwd())
     selected = provider(project)
     try:
         if selected == "codebase-memory":

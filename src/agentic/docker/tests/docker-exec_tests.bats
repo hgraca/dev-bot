@@ -20,6 +20,7 @@ setup() {
     cat >"$STUBS/docker" <<STUB
 #!/usr/bin/env bash
 printf '%s\\n' "\$@" >>"$RECORD"
+printf 'PWD=%s\\n' "\$PWD" >>"$RECORD"
 case "\$*" in
   "compose ps"*) printf '%s\\n' "\${DOCKER_PS_ROWS:-}" ;;
   "exec "*) exit 0 ;;
@@ -35,6 +36,23 @@ STUB
     assert_success
     assert_output --partial '"name":"docker-exec"'
     assert_output --partial 'without naming it'
+}
+
+@test "--path takes a registered project name" {
+    local proj="$BATS_TEST_TMPDIR/projects/sibling"
+    mkdir -p "$proj"
+    # Physical spelling: the child bash resets $PWD to getcwd(), which on macOS
+    # differs from the /var/folders symlink the resolver keeps.
+    proj="$(cd "$proj" && pwd -P)"
+    local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+    printf '{"projects": ["%s"]}\n' "$proj" >"$cfg"
+    export DOCKER_PS_ROWS='{"Name":"app-1","Service":"app","State":"running"}'
+
+    run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --path sibling php -v
+
+    assert_success
+    run cat "$RECORD"
+    assert_output --partial "PWD=${proj}"
 }
 
 @test "a single running container is picked without --service" {

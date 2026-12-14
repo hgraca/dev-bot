@@ -19,8 +19,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "_shared")
+)
+try:
+    import resolve_project  # noqa: E402
+except ImportError:  # a partial install keeps only the tool script
+    resolve_project = None  # type: ignore[assignment]
 
 EXIT_MATCH = 0
 EXIT_NO_MATCH = 1
@@ -143,8 +152,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--max-files", type=int, default=30)
     parser.add_argument("--fixed-strings", action="store_true")
     parser.add_argument("--ignore-case", "-i", action="store_true")
-    parser.add_argument("--cwd", default=None)
+    parser.add_argument(
+        "--cwd", default=None, help="directory to search from, or a registered project name"
+    )
     args = parser.parse_args(argv)
+
+    if args.cwd and resolve_project is not None:
+        args.cwd = resolve_project.resolve_name_if_needed(args.cwd, "--cwd")
 
     if args.max_per_file < 1 or args.max_files < 1:
         print("ERROR: --max-per-file and --max-files must be positive", file=sys.stderr)

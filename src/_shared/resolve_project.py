@@ -20,12 +20,17 @@ project-memory, search-memories) import `resolve_setting` directly.
 
 Usage:
   resolve_project.py <path> [--config <global.jsonc>] [--default <dir>]
+  resolve_project.py --dir-or-name <dir|name> [--config <global.jsonc>]
   resolve_project.py --setting <name> [--section <block>]
                      [--project-root <dir>] [--config <global.jsonc>]
                      [--default <value>]
 
-Exit codes: 0 always (a missing/unreadable config fails open to --default);
-2 on a usage error.
+--dir-or-name is the inverse lookup: a tool's path flag is fed here so it takes
+either a directory or the last component of a registered project path. Exit 0
+with the absolute path, 3 when nothing matches, 4 when the name is ambiguous.
+
+Exit codes: 0 normally (a missing/unreadable config fails open to --default);
+2 on a usage error; 3/4 from --dir-or-name as above.
 """
 
 import argparse
@@ -44,6 +49,9 @@ DEFAULT_DEVBOT_DIR = ".agents"
 
 
 def _default_config() -> str:
+    override = os.environ.get("DEV_BOT_GLOBAL_CONFIG")
+    if override:
+        return override
     root = os.environ.get("DEV_BOT_ROOT") or os.path.abspath(
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
     )
@@ -63,6 +71,84 @@ def resolve_project(target: str, projects: list) -> str:
             best = project
             best_len = len(p)
     return best
+
+
+def resolve_dir_or_name(value: str, projects: list) -> tuple[str, list[str]]:
+    """A directory's absolute path, or the registered project whose last
+    component matches `value`. Returns `(resolved, candidates)`; several
+    matches return no path, so the caller refuses."""
+    if not value:
+        return "", []
+    expanded = os.path.expanduser(value)
+    if os.path.isdir(expanded):
+        # Abspath, not realpath: the caller's own path (through a symlink)
+        # keeps naming the same checkout, and reports back as they passed it.
+        return os.path.abspath(expanded), []
+    # A value with a separator is a path, not a name: a missing directory must
+    # fail as a missing directory, never match a registered project's basename.
+    if os.sep in value or (os.altsep and os.altsep in value):
+        return "", []
+    matches = []
+    seen = set()
+    for project in projects:
+        if not isinstance(project, str) or not project:
+            continue
+        if os.path.basename(os.path.normpath(project)) != value:
+            continue
+        absolute = os.path.abspath(os.path.expanduser(project))
+        real = os.path.realpath(absolute)
+        if real in seen:
+            continue
+        seen.add(real)
+        matches.append(absolute)
+    if len(matches) == 1:
+        return matches[0], []
+    return "", matches
+
+
+def resolve_dir_arg(value: str, config_path: str = "") -> str:
+    """A path flag's value as an absolute path; ValueError when it is neither a
+    directory nor a unique registered project name (candidates listed). A
+    removed registered project resolves to the missing path."""
+    resolved, candidates = resolve_dir_or_name(
+        value, load_projects(config_path or _default_config())
+    )
+    if resolved:
+        return resolved
+    if candidates:
+        raise ValueError(
+            f"ambiguous project name '{value}' — "
+            f"{len(candidates)} registered projects match:\n"
+            + "\n".join(f"  {candidate}" for candidate in candidates)
+        )
+    if os.sep in value or (os.altsep and os.altsep in value):
+        raise ValueError(f"no such project directory: {value}")
+    raise ValueError(f"no such directory and no registered project name: '{value}'")
+
+
+def resolve_flag(value: str, flag: str = "", config_path: str = "") -> str:
+    """resolve_dir_arg, printing the reason and exiting 2 when it cannot."""
+    try:
+        return resolve_dir_arg(value, config_path)
+    except ValueError as exc:
+        label = f"{flag}: " if flag else ""
+        print(f"ERROR: {label}{exc}", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def resolve_name_if_needed(value: str, flag: str = "", config_path: str = "") -> str:
+    """Resolve as a project name only when `value` is not a path, so a mistyped
+    path keeps the caller's own not-a-directory message."""
+    if not value:
+        return value
+    expanded = os.path.expanduser(value)
+    if (
+        os.path.isdir(expanded)
+        or os.sep in value
+        or (os.altsep and os.altsep in value)
+    ):
+        return value
+    return resolve_flag(value, flag, config_path)
 
 
 def load_projects(config_path: str) -> list[str]:
@@ -159,6 +245,15 @@ def main(argv: list[str] | None = None) -> int:
         help="Printed when no project matches (path mode) or nothing is set (setting mode)",
     )
     parser.add_argument(
+        "--dir-or-name",
+        default="",
+        metavar="VALUE",
+        help=(
+            "Resolve a directory or a registered project name to its absolute path "
+            "(exit 3 when unknown, 4 when the name is ambiguous)"
+        ),
+    )
+    parser.add_argument(
         "--setting",
         default="",
         metavar="NAME",
@@ -177,6 +272,39 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     config_path = args.config or _default_config()
+
+    if args.dir_or_name:
+        if args.path:
+            parser.error("--dir-or-name takes no path argument")
+        resolved, candidates = resolve_dir_or_name(
+            args.dir_or_name, load_projects(config_path)
+        )
+        if resolved:
+            print(resolved)
+            return 0
+        if candidates:
+            print(
+                f"ERROR: ambiguous project name '{args.dir_or_name}' — "
+                f"{len(candidates)} registered projects match:",
+                file=sys.stderr,
+            )
+            for candidate in candidates:
+                print(f"  {candidate}", file=sys.stderr)
+            return 4
+        if os.sep in args.dir_or_name or (
+            os.altsep and os.altsep in args.dir_or_name
+        ):
+            print(
+                f"ERROR: no such project directory: {args.dir_or_name}",
+                file=sys.stderr,
+            )
+            return 3
+        print(
+            f"ERROR: no such directory and no registered project name: "
+            f"'{args.dir_or_name}'",
+            file=sys.stderr,
+        )
+        return 3
 
     if args.setting:
         if args.path:

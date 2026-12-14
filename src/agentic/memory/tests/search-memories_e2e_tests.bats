@@ -157,6 +157,31 @@ MARKDOWN
   assert_output --partial "Snippets only"
 }
 
+@test "e2e: --project takes a registered project name" {
+  local proj="$E2E_TMPDIR/projects/named"
+  mkdir -p "$proj/.agents/memory/latent/ADRs"
+  printf '{ "project_name": "named", "devbot_dir": ".agents" }\n' >"$proj/.devbot.project.jsonc"
+  cat > "$proj/.agents/memory/latent/ADRs/20260101000000-note.md" <<'MARKDOWN'
+---
+tags: [sibling]
+description: A note in the sibling vault
+---
+# Sibling note
+
+zebra peculiar token lives here.
+MARKDOWN
+  qmd collection add "$proj/.agents/memory/latent" --name named --mask "**/*.md" >/dev/null 2>&1
+  qmd update >/dev/null 2>&1
+  local cfg="$E2E_TMPDIR/global.jsonc"
+  printf '{"projects": ["%s"], "devbot_dir": ".agents"}\n' "$proj" >"$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --project named --max-results 5 "zebra peculiar token"
+
+  assert_success
+  assert_output --partial "Sibling note"
+  qmd collection remove named >/dev/null 2>&1 || true
+}
+
 @test "e2e: --full returns the complete note body" {
   setup_e2e_collection
 

@@ -557,6 +557,21 @@ _devbot_resolve_project_for_path() {
   python3 "${args[@]}" 2>/dev/null || { [[ -n "${default_dir}" ]] && (cd "${default_dir}" && pwd -P); }
 }
 
+# ── Path flag that takes a directory OR a registered project name ──────────────
+#
+# _devbot_resolve_project_dir <dir|name>
+#   Directory path or registered project name → its absolute path.
+#   Exit 3 unknown, 4 ambiguous (candidates on stderr).
+_devbot_resolve_project_dir() {
+  local value="${1:?Usage: _devbot_resolve_project_dir <dir|registered-project-name>}"
+  local helper="${DEV_BOT_ROOT}/src/_shared/resolve_project.py"
+  if [[ ! -f "${helper}" ]]; then
+    helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/resolve_project.py"
+  fi
+  python3 "${helper}" --dir-or-name "${value}" \
+    --config "$(_devbot_global_config)"
+}
+
 # ── Cross-process bounded lock ─────────────────────────────────────────────────
 #
 # _devbot_lock_wait <lockfile|dir> [cap_seconds] [warning_message]

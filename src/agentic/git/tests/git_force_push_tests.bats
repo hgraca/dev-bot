@@ -97,6 +97,20 @@ _remote_head() {
   [ "$(_remote_head feat/x)" != "$remote_before" ]
 }
 
+@test "--cwd takes a registered project name" {
+  _allow true
+  local remote_before
+  remote_before="$(_remote_head feat/x)"
+  _rewrite
+  local cfg="$TMP/registry.jsonc"
+  printf '{"projects": ["%s"]}\n' "$REPO" >"$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --cwd repo --branch feat/x --expect "$remote_before"
+
+  assert_success
+  assert_equal "$(_remote_head feat/x)" "$(git -C "$REPO" rev-parse HEAD)"
+}
+
 @test "a successful push reports the branch, the ls-remote output and the head" {
   _allow true
   local remote_before new_head

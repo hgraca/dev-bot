@@ -47,6 +47,17 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "_shared"
+    ),
+)
+try:
+    import resolve_project  # noqa: E402
+except ImportError:  # a partial install keeps only the tool script
+    resolve_project = None  # type: ignore[assignment]
+
 VAULT = ".agents/memory"
 STORE = "storage/global-memories"
 
@@ -516,7 +527,11 @@ def main(argv: list[str]) -> int:
         prog="memory-residue",
         description="Report memory notes a checkout holds unpublished, pending or landed.",
     )
-    parser.add_argument("--cwd", default=".", help="checkout to classify (default: .)")
+    parser.add_argument(
+        "--cwd",
+        default=".",
+        help="checkout to classify — a directory or a registered project name (default: .)",
+    )
     parser.add_argument("--vault", default=VAULT, help=f"vault dir (default: {VAULT})")
     parser.add_argument("--store", default=STORE, help=f"global store (default: {STORE})")
     parser.add_argument(
@@ -528,6 +543,9 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
+
+    if args.cwd and resolve_project is not None:
+        args.cwd = resolve_project.resolve_name_if_needed(args.cwd, "--cwd")
 
     try:
         prs = parse_prs(args.pr)

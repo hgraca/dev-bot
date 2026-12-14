@@ -40,6 +40,19 @@ setup() {
     refute_output --partial "vendor"
 }
 
+@test "--cwd takes a registered project name" {
+    local proj="$BATS_TEST_TMPDIR/projects/named-repo"
+    mkdir -p "$proj/src"
+    printf 'needle one\nneedle two\n' >"$proj/src/n.txt"
+    local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+    printf '{"projects": ["%s"]}\n' "$proj" >"$cfg"
+
+    run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" needle --cwd named-repo
+
+    assert_success
+    assert_output --partial "2 match(es) in 1 file(s)"
+}
+
 @test "no matches exits 1 and says so on stderr" {
     run bash "$TOOL" definitely-not-present --path "$REPO"
     assert_equal "$status" 1

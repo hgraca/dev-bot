@@ -26,7 +26,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"git-commit","description":"Stage exactly the named paths and commit them in one call: never a whole tree, a pathspec keeps any foreign staged entry out, --fixup records a correction for an earlier commit, and --whole-rename commits both sides of a rename you staged.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [--message-file <path> | -m <message> | --fixup <sha>] [--whole-rename] [--cwd <dir>] -- <paths...>."}},"required":["args"]}}
+{"name":"git-commit","description":"Stage exactly the named paths and commit them in one call: never a whole tree, a pathspec keeps any foreign staged entry out, --fixup records a correction for an earlier commit, and --whole-rename commits both sides of a rename you staged.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [--message-file <path> | -m <message> | --fixup <sha>] [--whole-rename] [--cwd <dir|name>] -- <paths...>."}},"required":["args"]}}
 JSON
     exit 0
     ;;

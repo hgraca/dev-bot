@@ -18,6 +18,7 @@
 #   git-report.mcp.sh --log-count 20                     # show 20 recent commits
 #   git-report.mcp.sh ../sibling                         # inspect another repo/worktree
 #   git-report.mcp.sh --cwd ../sibling                   # the same, by flag
+#   git-report.mcp.sh --cwd sibling                      # a registered project name
 #
 # Dependencies: python3, git
 # =============================================================================
@@ -27,7 +28,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"git-report","description":"Capture a snapshot of a git repository's state: repository path, current branch, default branch, recent commits, working tree status, staged diff, commits unique to the current branch, and index integrity. With --commits RANGE it instead reports per-commit subject, author and stat for a revision range — one call where the agent would otherwise run git show per commit. Pass a repository path positionally or with --cwd to inspect a sibling repo or worktree.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"Options passed to git-report (e.g. --commits origin/main..HEAD, --paths src/x, --log-count 20, --cwd /path/to/repo)"}},"required":["args"]}}
+{"name":"git-report","description":"Capture a snapshot of a git repository's state: repository path, current branch, default branch, recent commits, working tree status, staged diff, commits unique to the current branch, and index integrity. With --commits RANGE it instead reports per-commit subject, author and stat for a revision range — one call where the agent would otherwise run git show per commit. Pass a repository path or registered project name positionally or with --cwd to inspect a sibling repo or worktree.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"Options passed to git-report (e.g. --commits origin/main..HEAD, --paths src/x, --log-count 20, --cwd <path|project-name>)"}},"required":["args"]}}
 JSON
     exit 0
     ;;

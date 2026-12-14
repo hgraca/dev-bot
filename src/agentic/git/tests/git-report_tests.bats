@@ -89,6 +89,30 @@ run_tool() {
   assert_output --partial "other repo commit"
 }
 
+@test "--cwd: a registered project name resolves to its path" {
+  # The flag takes a directory or a registered project name, so a sibling
+  # checkout is reachable from the MCP server's fixed cwd without `cd`.
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  printf '{"projects": ["%s"]}\n' "$OTHER" >"$cfg"
+  local name
+  name="$(basename "$OTHER")"
+
+  run bash -c "cd '$REPO' && DEV_BOT_GLOBAL_CONFIG='$cfg' bash '$TOOL' --cwd '$name'"
+
+  assert_success
+  assert_output --partial "**Repository:** \`$(cd "$OTHER" && pwd -P)\`"
+  assert_output --partial "other repo commit"
+}
+
+@test "--cwd: an unknown project name is a usage error" {
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  printf '{"projects": []}\n' >"$cfg"
+
+  run -2 bash -c "cd '$REPO' && DEV_BOT_GLOBAL_CONFIG='$cfg' bash '$TOOL' --cwd 'nosuchproject'"
+
+  assert_output --partial "no registered project name"
+}
+
 @test "--cwd: a missing directory is an error" {
   run -2 bash -c "cd '$REPO' && bash '$TOOL' --cwd /nonexistent/repo"
 

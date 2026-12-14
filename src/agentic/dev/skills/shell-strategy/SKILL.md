@@ -71,6 +71,24 @@ returns a digest or an exit code, needs no `jq`, and keeps the work visible; a h
 | Check a completion marker                          | reading the marker table by eye                   | `agent-communication`                                                                                                              |
 | Diagnose the server's own memory                   | `kill -USR2`, `--inspect`                         | `heap-snapshot`                                                                                                                    |
 
+## Targeting another project
+
+Do not prefix a command with `cd <checkout> &&` to reach a sibling project or worktree:
+`devbot tool` resolves from the install, and the MCP server's cwd is fixed at start, so an
+argument is the only channel that reaches another project.
+
+- **GitHub tools take the repository**: `gh-pr-watch owner/repo#N` (or `--repo owner/repo`),
+  `gh-deploy-watch --repo owner/repo`. `gh-pr-open`'s `--repo` only names the pull request's
+  repository — its `--cwd` selects the checkout.
+- **Every path flag takes a directory or a registered project name** (`.devbot.global.jsonc`
+  `projects`, by last folder name): `git-report`, `git-commit`, `git-force-push`,
+  `gh-pr-open --cwd`, `memory-residue`, `search --cwd`, `docker-exec --path`,
+  `codebase-index` tools `--project`, `reload-datasources --project`,
+  `search-memories --project`, `reindex-memories --project`, `use-case-map --project-root`,
+  `lint-k8s <path>`, `forensics <repo>`. An unknown or ambiguous name fails loudly; a
+  worktree is not registered, so pass its path.
+- Use `cd` (or the tool's `workdir`) only when the tool has no such flag.
+
 ## Keep the output visible
 
 The user watches the tool's output; you read the tool result. Both are lost when the command's output is redirected or piped away.

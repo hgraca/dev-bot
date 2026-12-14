@@ -9,11 +9,13 @@
 #
 # Usage:
 #   lint-k8s.mcp.sh <path>                    # file or directory
+#   lint-k8s.mcp.sh <project-name>            # a registered project's root
 #   lint-k8s.mcp.sh --json <path>             # JSON output
 #   lint-k8s.mcp.sh --schema <location> <path> # kubeconform schema override
 #
 # Parameters:
-# - path (string, required): file or directory path containing YAML/YML manifests
+# - path (string, required): file or directory path containing YAML/YML manifests,
+#   or a registered project name (resolved through the global config's `projects`)
 # - schema (string, optional): kubeconform schema location override (e.g., 'default', 'kubernetes')
 # - format (string, optional): 'text' (default), 'json' or 'markdown'
 # - changed (flag): lint only manifests changed against --base (default HEAD)
@@ -24,10 +26,20 @@
 
 set -euo pipefail
 
+# Script's real dir: tools are symlinked into .opencode/tools.
+_SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "${_SOURCE}" ]]; do
+  _DIR="$(cd -P "$(dirname "${_SOURCE}")" && pwd)"
+  _SOURCE="$(readlink "${_SOURCE}")"
+  [[ "${_SOURCE}" != /* ]] && _SOURCE="${_DIR}/${_SOURCE}"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "${_SOURCE}")" && pwd)"
+RESOLVE_PROJECT="${SCRIPT_DIR}/../../../../_shared/resolve_project.py"
+
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"lint-k8s","description":"Audit Kubernetes, Kustomize, or Helm manifests using kubeconform (schema validation) and kube-linter (best practices). Skips kinds with no bundled schema (CRDs) unless --schema is explicit.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path> [--json] [--format text|json|markdown] [--schema <location>] [--changed] [--base <ref>]"}},"required":["args"]}}
+{"name":"lint-k8s","description":"Audit Kubernetes, Kustomize, or Helm manifests using kubeconform (schema validation) and kube-linter (best practices). Skips kinds with no bundled schema (CRDs) unless --schema is explicit.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path|project-name> [--json] [--format text|json|markdown] [--schema <location>] [--changed] [--base <ref>]"}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -110,6 +122,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 TARGET="${TARGET:-.}"
+
+# A bare word that is not a path may name a registered project; the resolver
+# reports its own unknown/ambiguous error.
+if [[ ! -e "$TARGET" && "$TARGET" != */* ]]; then
+  if ! resolved="$(python3 "${RESOLVE_PROJECT}" --dir-or-name "$TARGET")"; then
+    exit 2
+  fi
+  TARGET="$resolved"
+fi
 
 if [[ ! -e "$TARGET" ]]; then
   echo "lint-k8s: path not found: $TARGET" >&2

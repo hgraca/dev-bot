@@ -103,3 +103,45 @@ teardown() {
   assert_success
   assert_output "worktrees"
 }
+
+# ── _devbot_resolve_project_dir — a path flag that takes dir OR name ─────────
+
+@test "_devbot_resolve_project_dir: resolves an existing directory to its path" {
+  run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
+    "source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_resolve_project_dir '$A'"
+  assert_success
+  assert_output "$A"
+}
+
+@test "_devbot_resolve_project_dir: resolves a registered project name" {
+  run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
+    "source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_resolve_project_dir a"
+  assert_success
+  assert_output "$A"
+}
+
+@test "_devbot_resolve_project_dir: an unknown name fails loudly" {
+  run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
+    "source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_resolve_project_dir nosuchproject"
+  assert_failure 3
+  assert_output --partial "no registered project name"
+}
+
+@test "_devbot_resolve_project_dir: a missing path is not name-matched" {
+  run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
+    "source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_resolve_project_dir '/nonexistent/a'"
+  assert_failure 3
+  assert_output --partial "no such project directory"
+}
+
+@test "_devbot_resolve_project_dir: an ambiguous name lists the candidates" {
+  local twin="$BASE/nested2/a"
+  mkdir -p "$twin"
+  printf '{ "projects": ["%s", "%s"] }\n' "$A" "$twin" >"$BASE/global.jsonc"
+
+  run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
+    "source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_resolve_project_dir a"
+  assert_failure 4
+  assert_output --partial "ambiguous project name 'a'"
+  assert_output --partial "$twin"
+}

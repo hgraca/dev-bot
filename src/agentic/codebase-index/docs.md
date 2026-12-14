@@ -35,7 +35,7 @@ implementation detail is the whole point of this module.
 | `summarize-codebase-architecture` | Languages, packages, entry points, hotspots   |
 | `query-codebase-graph <cypher>`   | Read-only multi-hop graph queries             |
 
-Every verb takes `--project <dir>`, defaulting to the working directory.
+Every verb takes `--project <dir|name>` — a directory, or a registered project name from `.devbot.global.jsonc` `projects` (matched by last folder name) — defaulting to the working directory.
 
 ## Scoping — workspaces and workflows
 

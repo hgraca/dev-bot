@@ -136,6 +136,19 @@ make_dev_bot_root() {
     assert_output --partial "gh pr create"
 }
 
+@test "--cwd takes a registered project name" {
+    local dir="$BATS_TEST_TMPDIR/named-checkout"
+    mkdir -p "$dir"
+    local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+    printf '{"projects": ["%s"]}\n' "$dir" >"$cfg"
+
+    run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" \
+        --title "feat(x): a thing" --body-file "$BODY" --cwd named-checkout
+
+    assert_success
+    assert_output --partial '"pr": "opened"'
+}
+
 @test "a fixup-bearing head is refused before the pull request is created" {
     export COMMIT_SUBJECTS=$'feat: a thing\nfixup! feat: a thing'
     run bash "$TOOL" --title "t" --body-file "$BODY"

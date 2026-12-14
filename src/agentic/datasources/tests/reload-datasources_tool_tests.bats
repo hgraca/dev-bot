@@ -111,6 +111,33 @@ SH
   assert_output --partial "not a devbot project"
 }
 
+@test "tool reload-datasources: --project takes a registered project name" {
+  # The MCP server's cwd is fixed, so a flag is the only way to target a
+  # sibling project — name or path, resolved through the global registry.
+  _write_stub 0
+  mkdir -p "${WORK}/sibling"
+  local other
+  other="$(cd "${WORK}/sibling" && pwd -P)"
+  printf '{"datasources": []}\n' >"${other}/.devbot.project.jsonc"
+  export DEV_BOT_GLOBAL_CONFIG="${WORK}/global.jsonc"
+  printf '{"projects": ["%s"]}\n' "${other}" >"${DEV_BOT_GLOBAL_CONFIG}"
+
+  run bash "$TOOL" --project sibling
+  assert_success
+  assert_output --partial "project: ${other}"
+  assert_output --partial "stub reload for ${other}"
+}
+
+@test "tool reload-datasources: an unknown --project name fails the call" {
+  _write_stub 0
+  export DEV_BOT_GLOBAL_CONFIG="${WORK}/global.jsonc"
+  printf '{"projects": []}\n' >"${DEV_BOT_GLOBAL_CONFIG}"
+
+  run bash "$TOOL" --project nosuchproject
+  assert_failure
+  assert_output --partial "no registered project name"
+}
+
 @test "tool reload-datasources: a missing project directory fails the call" {
   _write_stub 0
   run bash "$TOOL" --project "/nonexistent/project"

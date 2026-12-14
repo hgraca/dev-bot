@@ -29,7 +29,7 @@ Everything an agent needs to make safe, reviewable commits — and to inspect or
 
 ## What git-report reports
 
-- Repository path (pass it positionally or with `--cwd` to inspect a sibling repo or linked worktree)
+- Repository path (pass it positionally or with `--cwd` to inspect a sibling repo or linked worktree; the value may also be a registered project name from `.devbot.global.jsonc` `projects`)
 - Current branch and default remote branch
 - Recent commit history
 - Working-tree status (modified, staged, untracked)

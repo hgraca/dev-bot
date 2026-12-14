@@ -21,6 +21,14 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "_shared")
+)
+try:
+    import resolve_project  # noqa: E402
+except ImportError:  # a partial install keeps only the tool script
+    resolve_project = None  # type: ignore[assignment]
+
 EXIT_OK = 0
 EXIT_GIT = 1
 EXIT_USAGE = 2
@@ -99,8 +107,13 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="also commit the old path of a staged rename you named the new side of",
     )
-    parser.add_argument("--cwd", default=None, help="repository directory")
+    parser.add_argument(
+        "--cwd", default=None, help="repository directory or registered project name"
+    )
     args = parser.parse_args(argv)
+
+    if args.cwd and resolve_project is not None:
+        args.cwd = resolve_project.resolve_name_if_needed(args.cwd, "--cwd")
 
     if args.fixup and (args.message_file or args.message):
         print("ERROR: --fixup writes its own message; drop -m and --message-file", file=sys.stderr)

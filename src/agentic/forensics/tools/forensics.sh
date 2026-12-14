@@ -50,7 +50,7 @@ Usage:
   forensics <command> [options]
 
 Commands:
-  mine [<repo>] [--since <date>] [--until <date>] [--db <path>]
+  mine [<repo>|<project-name>] [--since <date>] [--until <date>] [--db <path>]
        [--lang auto|php,ts,java,go] [--granularity file|unit] [--no-defects]
        [--trends] [--trend-interval day|week|month|quarter|year] [--defects <csv>]
        [--modules name=prefix,...] [--all]
@@ -65,7 +65,7 @@ Commands:
   report <db> [--out <dir|file>] [--format md|json|html] [--with-prs] [--with-analysis]
                         Full Tornhill + commit-history report. A --out path
                         ending .md/.json/.html is the file itself.
-  run [<repo>] [--since <date>] [--until <date>] [--out <file>] [--db <path>]
+  run [<repo>|<project-name>] [--since <date>] [--until <date>] [--out <file>] [--db <path>]
       [--all] [--trends] [--defects <csv>] [--modules name=prefix,...]
                         Mine and report in one step, writing a single
                         self-contained document (activity + analysis section).
@@ -77,10 +77,10 @@ Commands:
                         Install a pinned engine into storage/forensics/<lang>.
   sources [doctor] [--source <name>] [--format md|json]
                         List provider adapters, or doctor their engine (e.g. gh).
-  prs [<repo>] [--source github] [--since <date>] [--until <date>]
+  prs [<repo>|<project-name>] [--source github] [--since <date>] [--until <date>]
       [--refresh] [--db <path>] [--format md|json|csv]
                         Merged PR metrics per author + total, from the PR cache.
-  commits [<repo>] [--since <date>] [--until <date>] [--format md|json|csv]
+  commits [<repo>|<project-name>] [--since <date>] [--until <date>] [--format md|json|csv]
                         Commit metrics per author + total, folded via .mailmap.
 
 Every metric is bound to the window `mine` ran with — the last month by default.

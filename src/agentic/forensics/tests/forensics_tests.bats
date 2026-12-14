@@ -144,6 +144,26 @@ _build_repo() {
     git -C "$dir" commit -q -m "chore: add b"
 }
 
+@test "commits: a registered project name is resolved as the repository" {
+  # A repo argument that is not a path is tried as a registered project name,
+  # so a sibling repo is reachable from the session's fixed cwd.
+  local parent repo cfg
+  parent="$(mktemp -d)"
+  repo="${parent}/kosmos"
+  mkdir -p "$repo"
+  _build_repo "$repo"
+  cfg="${parent}/global.jsonc"
+  printf '{"projects": ["%s"]}\n' "$repo" > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" commits kosmos --format json
+  assert_success
+  echo "$output" | python3 -c 'import json, sys; assert json.load(sys.stdin)["ok"] is True'
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" commits nosuchproject
+  assert_failure
+  assert_output --partial "no registered project name"
+}
+
 @test "gitmine log: returns every commit with author, date and churn" {
   local repo
   repo="$(mktemp -d)"

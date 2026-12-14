@@ -26,7 +26,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"search","description":"Search the repository with a digest instead of raw ripgrep output: repo-safe exclusions and a per-file summary — file, match count, first few matches — so one call replaces the re-runs caused by an unreadable first result.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: <pattern> [--path <dir>] [--glob <g>] [--exclude <dir>] [--max-per-file n] [--max-files n] [--fixed-strings] [--ignore-case] [--no-default-excludes]."}},"required":["args"]}}
+{"name":"search","description":"Search the repository with a digest instead of raw ripgrep output: repo-safe exclusions and a per-file summary — file, match count, first few matches — so one call replaces the re-runs caused by an unreadable first result.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: <pattern> [--path <dir>] [--cwd <dir|name>] [--glob <g>] [--exclude <dir>] [--max-per-file n] [--max-files n] [--fixed-strings] [--ignore-case] [--no-default-excludes]."}},"required":["args"]}}
 JSON
     exit 0
     ;;

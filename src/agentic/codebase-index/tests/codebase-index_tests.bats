@@ -117,6 +117,29 @@ assert payload["parameters"]["required"] == ["args"]
   assert_output --partial "ERROR: gateway unreachable"
 }
 
+@test "--project takes a registered project name" {
+  # Nested under projects/ so no relative directory of that name can answer,
+  # and the engine stub echoes the --project path it was actually handed.
+  local sibling="${SANDBOX}/projects/sibling"
+  mkdir -p "${sibling}"
+  local real
+  real="$(cd "${sibling}" && pwd -P)"
+  local stub="${SANDBOX}/cbi-stub.sh"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*"\n' > "${stub}"
+  chmod +x "${stub}"
+  _global "{\"codebase_index_provider\": \"opencodebase-index\", \"projects\": [\"${sibling}\"]}"
+
+  run env CODEBASE_INDEX_CBI="${stub}" \
+    bash "${TOOLS}/search-codebase.mcp.sh" "retry policy" --project sibling
+  assert_success
+  assert_output --partial "--project ${real}"
+
+  run env CODEBASE_INDEX_CBI="${stub}" \
+    bash "${TOOLS}/search-codebase.mcp.sh" "retry policy" --project nosuchproject
+  assert_failure 2
+  assert_output --partial "no registered project name"
+}
+
 @test "the dispatcher runs without a config at all (defaults to the graph engine)" {
   run python3 "${TOOLS}/codebase-index.py" report-codebase-status \
     --project "${SANDBOX}"

@@ -18,6 +18,14 @@ import os
 import subprocess
 import sys
 
+sys.path.insert(
+    0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "_shared")
+)
+try:
+    import resolve_project  # noqa: E402
+except ImportError:  # a partial install keeps only the tool script
+    resolve_project = None  # type: ignore[assignment]
+
 
 def run(cmd: list[str], cwd: str | None = None) -> tuple[str, int]:
     """Run a shell command, return (stdout, returncode). Never raises."""
@@ -325,6 +333,8 @@ def main() -> None:
     if args.cwd is None:
         args.cwd = args.path
         source = "positional path"
+    if args.cwd is not None and resolve_project is not None:
+        args.cwd = resolve_project.resolve_name_if_needed(args.cwd, source)
 
     if args.cwd is not None:
         if not os.path.isdir(args.cwd):

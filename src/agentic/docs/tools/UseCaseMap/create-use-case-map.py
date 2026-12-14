@@ -12,7 +12,7 @@ Reads PHP dispatch/call statements for call-chain tracing.
 Outputs a schema-compliant JSON file at the specified path.
 
 Usage:
-  ./create-use-case-map.py [--project-root DIR] [--output FILE] [--component NAME]
+  ./create-use-case-map.py [--project-root DIR|NAME] [--output FILE] [--component NAME]
 
 Requirements:
   - graphify-out/graph.json at project root (from graphify extract)
@@ -29,6 +29,17 @@ import sys
 from collections import defaultdict, OrderedDict
 from dataclasses import dataclass, field
 from typing import Optional
+
+sys.path.insert(
+    0,
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "_shared"
+    ),
+)
+try:
+    import resolve_project  # noqa: E402
+except ImportError:  # a partial install keeps only the tool script
+    resolve_project = None  # type: ignore[assignment]
 
 
 # ---------------------------------------------------------------------------
@@ -1814,7 +1825,10 @@ def main():
         description="Generate use-case-map JSON from PHP codebase"
     )
     parser.add_argument(
-        "--project-root", "-r", default=".", help="PHP project root directory"
+        "--project-root",
+        "-r",
+        default=".",
+        help="PHP project root directory or registered project name",
     )
     parser.add_argument(
         "--output", "-o", default="", help="Output file path (default: stdout)"
@@ -1849,6 +1863,10 @@ def main():
     )
     args = parser.parse_args()
 
+    if resolve_project is not None:
+        args.project_root = resolve_project.resolve_name_if_needed(
+            args.project_root, "--project-root"
+        )
     project_root = os.path.abspath(args.project_root)
     if not os.path.isdir(project_root):
         print(f"Error: project root not found: {project_root}", file=sys.stderr)

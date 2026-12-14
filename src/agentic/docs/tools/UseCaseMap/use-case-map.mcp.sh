@@ -8,7 +8,7 @@
 # Delegates to create-use-case-map.py.
 #
 # Usage:
-#   use-case-map.mcp.sh [--project-root <dir>] [--output <file>] [--component <name>]
+#   use-case-map.mcp.sh [--project-root <dir|name>] [--output <file>] [--component <name>]
 #                   [--title <title>] [--subtitle <subtitle>] [--copy-visualizer <path>]
 #
 # Parameters:
@@ -25,7 +25,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"use-case-map","description":"Generate a UseCaseMap architecture diagram JSON from a PHP codebase. Traces call chains from entry points through commands, handlers, ports, adapters, and HTTP clients. Requires a PHP project (composer.json) and a local PHP CLI or Docker for full command/handler/event resolution; without them only declaration-based discovery runs.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: [--project-root <dir>] [--output <file>] [--component <name>] [--title <title>] [--subtitle <subtitle>] [--copy-visualizer <path>]"}},"required":["args"]}}
+{"name":"use-case-map","description":"Generate a UseCaseMap architecture diagram JSON from a PHP codebase. Traces call chains from entry points through commands, handlers, ports, adapters, and HTTP clients. Requires a PHP project (composer.json) and a local PHP CLI or Docker for full command/handler/event resolution; without them only declaration-based discovery runs.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: [--project-root <dir|name>] [--output <file>] [--component <name>] [--title <title>] [--subtitle <subtitle>] [--copy-visualizer <path>]"}},"required":["args"]}}
 JSON
     exit 0
     ;;

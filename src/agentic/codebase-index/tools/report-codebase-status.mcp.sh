@@ -8,7 +8,7 @@
 # (codebase-memory or opencodebase-index) is chosen by `codebase_index_provider`; this shim only declares
 # the tool and hands the arguments to the dispatcher.
 #
-# Usage: devbot tool report-codebase-status [--project <dir>]
+# Usage: devbot tool report-codebase-status [--project <dir|name>]
 # =============================================================================
 
 set -euo pipefail
@@ -16,7 +16,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name": "report-codebase-status", "description": "Report the code index health for this checkout: coverage, node counts and whether the index is current.", "parameters": {"type": "object", "properties": {"args": {"type": "array", "items": {"type": "string"}, "description": "CLI args: [--project <dir>]"}}, "required": ["args"]}}
+{"name": "report-codebase-status", "description": "Report the code index health for this checkout: coverage, node counts and whether the index is current.", "parameters": {"type": "object", "properties": {"args": {"type": "array", "items": {"type": "string"}, "description": "CLI args: [--project <dir|name>]"}}, "required": ["args"]}}
 JSON
     exit 0
     ;;

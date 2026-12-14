@@ -45,6 +45,25 @@ setup() {
     git -C "$REPO" log -1 --format=%s | grep -q "test: a message"
 }
 
+@test "--cwd takes a registered project name" {
+    local proj="$BATS_TEST_TMPDIR/projects/named-repo"
+    mkdir -p "$proj"
+    git -C "$proj" init -q --initial-branch=main
+    git -C "$proj" config user.email "test@test.com"
+    git -C "$proj" config user.name "Test"
+    git -C "$proj" config commit.gpgsign false
+    echo "one" >"$proj/one.txt"
+    git -C "$proj" add -A && git -C "$proj" commit -q -m "initial"
+    echo "changed" >>"$proj/one.txt"
+    local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+    printf '{"projects": ["%s"]}\n' "$proj" >"$cfg"
+
+    run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --message-file "$MSG" --cwd named-repo one.txt
+
+    assert_success
+    git -C "$proj" log -1 --format=%s | grep -q "test: a message"
+}
+
 @test "an unstaged sibling never rides along" {
     echo "changed" >>"$REPO/one.txt"
     echo "sibling" >>"$REPO/two.txt"

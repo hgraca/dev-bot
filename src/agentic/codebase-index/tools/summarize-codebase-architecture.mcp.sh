@@ -8,7 +8,7 @@
 # (codebase-memory or opencodebase-index) is chosen by `codebase_index_provider`; this shim only declares
 # the tool and hands the arguments to the dispatcher.
 #
-# Usage: devbot tool summarize-codebase-architecture [--aspects <a,b>] [--project <dir>]
+# Usage: devbot tool summarize-codebase-architecture [--aspects <a,b>] [--project <dir|name>]
 # =============================================================================
 
 set -euo pipefail
@@ -16,7 +16,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name": "summarize-codebase-architecture", "description": "Summarize the indexed architecture: languages, packages, entry points, hotspots and clusters. Answer an unsupported envelope when the selected engine cannot build one.", "parameters": {"type": "object", "properties": {"args": {"type": "array", "items": {"type": "string"}, "description": "CLI args: [--aspects <a,b>] [--project <dir>]"}}, "required": ["args"]}}
+{"name": "summarize-codebase-architecture", "description": "Summarize the indexed architecture: languages, packages, entry points, hotspots and clusters. Answer an unsupported envelope when the selected engine cannot build one.", "parameters": {"type": "object", "properties": {"args": {"type": "array", "items": {"type": "string"}, "description": "CLI args: [--aspects <a,b>] [--project <dir|name>]"}}, "required": ["args"]}}
 JSON
     exit 0
     ;;
