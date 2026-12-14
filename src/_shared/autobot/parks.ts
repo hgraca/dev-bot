@@ -9,19 +9,33 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export function parkedSessionIds(parksRoot: string): string[] {
+export interface ParkedSessions {
+    sessions: string[];
+    /**
+     * False when a park could not be read, so the list may be missing a reference.
+     *
+     * A caller that deletes on this list must skip the whole pass: a session whose only record is an
+     * unreadable park would otherwise look unreferenced.
+     */
+    complete: boolean;
+}
+
+export function parkedSessionIds(parksRoot: string): ParkedSessions {
     const sessions: string[] = [];
+    let complete = true;
     let connections: string[] = [];
     try {
         connections = readdirSync(parksRoot);
     } catch {
-        return sessions;
+        // No parks directory at all is an empty set, not an unreadable one.
+        return { sessions, complete: true };
     }
     for (const connection of connections) {
         let files: string[] = [];
         try {
             files = readdirSync(join(parksRoot, connection));
         } catch {
+            complete = false;
             continue;
         }
         for (const file of files) {
@@ -34,9 +48,10 @@ export function parkedSessionIds(parksRoot: string): string[] {
                     sessions.push(park.session);
                 }
             } catch {
-                // An unreadable park is left alone: cleanup keeps what it cannot interpret.
+                // Keep reading what is readable, but say the picture is incomplete.
+                complete = false;
             }
         }
     }
-    return sessions;
+    return { sessions, complete };
 }

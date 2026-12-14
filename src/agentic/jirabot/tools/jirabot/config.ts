@@ -305,3 +305,88 @@ export function loadProjects(
         onError,
     );
 }
+
+/** A registered project with the two facts the clean-up pass needs, profiles resolved. */
+export interface CleanupProject extends RegisteredProject {
+    /** The project's own JiraBot config, parsed — absent block is `null`, inactive is still parsed. */
+    jirabotConfig: JirabotConfig | null;
+    /** True when the project configures a Slack connection, inline or through a profile. */
+    slackConfigured: boolean;
+}
+
+/**
+ * Resolve whether a project declares a Slack connection, inline or through a global profile.
+ *
+ * Read loosely: the block is SlackBot's, and JiraBot only needs to know whether task sessions can
+ * be referenced at all before it dares delete one.
+ */
+function slackConfigured(
+    raw: unknown,
+    profiles: Record<string, unknown>,
+): boolean {
+    if (raw === null || typeof raw !== "object") return false;
+    let block = (raw as Record<string, unknown>).slackbot;
+    if (typeof block === "string") block = profiles[block];
+    if (block === null || typeof block !== "object" || Array.isArray(block)) {
+        return false;
+    }
+    return (
+        typeof (block as Record<string, unknown>).slack_bot_token === "string"
+    );
+}
+
+/**
+ * Every registered project, for the clean-up pass, with its configurations resolved.
+ *
+ * Clean-up lists sessions from the shared store and polls every site it can reach, so it works from
+ * the registered set: a project switched off (`poll_jira: false`) or configuring only SlackBot still
+ * owns sessions that must be accounted for.
+ */
+export function loadCleanupProjects(
+    root: string,
+    onError?: (message: string) => void,
+): CleanupProject[] {
+    const globalPath = join(root, ".devbot.global.jsonc");
+    if (!existsSync(globalPath)) {
+        throw new Error(`no global configuration at ${globalPath}`);
+    }
+    const globalConfig = parseJsonc(readFileSync(globalPath, "utf8"));
+    const jiraProfiles = parseJirabotProfiles(globalConfig);
+    const slackProfilesRaw = (globalConfig as Record<string, unknown>).slackbot;
+    const slackProfiles =
+        slackProfilesRaw !== null &&
+        typeof slackProfilesRaw === "object" &&
+        !Array.isArray(slackProfilesRaw)
+            ? (slackProfilesRaw as Record<string, unknown>)
+            : {};
+    const registered = collectRegisteredProjects(
+        globalConfig,
+        (projectPath) => {
+            const file = join(projectPath, ".devbot.project.jsonc");
+            return existsSync(file)
+                ? parseJsonc(readFileSync(file, "utf8"))
+                : null;
+        },
+        "global config",
+        onError,
+    );
+    return registered.map((project) => {
+        let config: JirabotConfig | null = null;
+        try {
+            config = parseJirabotConfig(
+                project.raw,
+                `${project.path}/.devbot.project.jsonc`,
+                jiraProfiles,
+            );
+        } catch (error) {
+            // A malformed JiraBot block is reported and its project is left out of the Jira poll;
+            // it still has no known references unless Slack says otherwise.
+            onError?.(`${project.path}: ${(error as Error).message}`);
+        }
+        return {
+            ...project,
+            jirabotConfig: config,
+            slackConfigured: slackConfigured(project.raw, slackProfiles),
+        };
+    });
+}

@@ -6,8 +6,9 @@ import { createHash } from "node:crypto";
 import {
     effectiveAssignees,
     jiraConnections,
-    loadAllProjects,
+    loadCleanupProjects,
     loadProjects,
+    type JirabotConfig,
     type JirabotProject,
     type JiraConnection,
 } from "./config.ts";
@@ -133,7 +134,7 @@ function jiraClients(
 }
 
 /** The module's per-project runtime directory, holding the harness lock and state. */
-function stateDirFor(project: JirabotProject): string {
+function stateDirFor(project: { path: string; devbotDir: string }): string {
     return join(project.path, project.devbotDir, "state", "devbot");
 }
 
@@ -451,7 +452,9 @@ export async function runCleanupCommand(
 
     // A live harness owns the opencode store: deleting sessions or vacuuming under it can block or
     // corrupt the database. Cleanup waits for a quiet machine.
-    const managed = loadProjects(root, (message) =>
+    // Every registered project, not only the ticket pollers: a harness running in a SlackBot-only
+    // project owns the same OpenCode store.
+    const managed = loadCleanupProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
     if (
@@ -492,17 +495,21 @@ async function cleanupLocked(
     env: CliEnv,
     root: string,
 ): Promise<CleanupReport> {
-    const managed = loadProjects(root, (message) =>
+    // Every registered project with its configurations resolved: clean-up lists sessions from the
+    // shared store and polls every site it can reach, so a project switched off or configuring only
+    // SlackBot still has to be accounted for.
+    const registered = loadCleanupProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
-    // Every registered project, not only the ones polling tickets: a session SlackBot started is in
-    // the same store and would otherwise never be considered.
-    const registered = loadAllProjects(root, (message) =>
-        console.warn(`WARN: ${message}`),
-    );
+    const jiraProjects: JirabotProject[] = registered
+        .filter((project) => project.jirabotConfig?.jiraBaseUrl !== undefined)
+        .map((project) => ({
+            ...project,
+            config: project.jirabotConfig as JirabotConfig,
+        }));
     // Cleanup must cover every site it scans, so it polls all configured connections, not only the
     // ones whose poll switches are on.
-    const groups = jiraClients(managed, env, "all");
+    const groups = jiraClients(jiraProjects, env, "all");
     if (groups.length === 0) {
         // Without a connection the referenced sessions cannot be known, and deleting blind is worse than
         // not cleaning.
@@ -536,24 +543,34 @@ async function cleanupLocked(
     // deleting one would strand a question the user has not answered yet.
     const parked = parkedSessionIds(
         join(stateRoot(env), "devbot", "slackbot", "parks"),
-    ).map((session) => ({ session }));
-    const referenced = referencedSessions(items, parked);
+    );
+    if (!parked.complete) {
+        // A session whose only record is an unreadable park would look unreferenced.
+        console.warn(
+            "WARN: a park could not be read — skipping cleanup this run",
+        );
+        return { deleted: [], kept: 0 };
+    }
+    const referenced = referencedSessions(
+        items,
+        parked.sessions.map((session) => ({ session })),
+    );
 
     // Only sessions this module created are candidates: the index is written when a session starts, so
     // a developer's own sessions in the same project directory are never touched.
     const owned = readSessionIndex(env);
-    const projectBySession = new Map<string, JirabotProject>();
+    const projectBySession = new Map<
+        string,
+        { path: string; harness: Harness }
+    >();
     const sessions: SessionSummary[] = [];
     for (const project of registered) {
         // A session is referenced through a ticket's state or a task's park. A project that configures
         // neither cannot have its references known, so its sessions are never candidates — deleting
-        // them would be deleting on partial evidence.
-        const raw = project.raw as Record<string, unknown> | null;
-        const jira = raw?.jirabot as Record<string, unknown> | undefined;
-        const slack = raw?.slackbot as Record<string, unknown> | undefined;
+        // them would be deleting on partial evidence. Profiles are resolved before this question.
         const referencesKnown =
-            typeof jira?.jira_base_url === "string" ||
-            typeof slack?.slack_bot_token === "string";
+            project.jirabotConfig?.jiraBaseUrl !== undefined ||
+            project.slackConfigured;
         if (!referencesKnown) {
             console.warn(
                 `WARN: ${project.name} configures neither a Jira nor a Slack connection — its sessions are excluded from cleanup`,

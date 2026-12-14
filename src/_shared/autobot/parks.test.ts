@@ -1,0 +1,46 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { parkedSessionIds } from "./parks.ts";
+
+describe("parkedSessionIds", () => {
+    function fixture(files: Record<string, string>) {
+        const root = mkdtempSync(join(tmpdir(), "parks-"));
+        for (const [name, content] of Object.entries(files)) {
+            const [connection, file] = name.split("/");
+            mkdirSync(join(root, connection!), { recursive: true });
+            writeFileSync(join(root, connection!, file!), content, "utf8");
+        }
+        return root;
+    }
+
+    test("collects the session each park names", () => {
+        const root = fixture({
+            "abc/a.json": JSON.stringify({ session: "ses_1" }),
+            "abc/b.json": JSON.stringify({}),
+        });
+        expect(parkedSessionIds(root)).toEqual({
+            sessions: ["ses_1"],
+            complete: true,
+        });
+    });
+
+    test("an unreadable park makes the set incomplete, not smaller", () => {
+        const root = fixture({
+            "abc/a.json": JSON.stringify({ session: "ses_1" }),
+            "abc/b.json": "{not json",
+        });
+        expect(parkedSessionIds(root)).toEqual({
+            sessions: ["ses_1"],
+            complete: false,
+        });
+    });
+
+    test("an absent parks directory is empty, not unreadable", () => {
+        expect(
+            parkedSessionIds(join(tmpdir(), "definitely-missing-parks")),
+        ).toEqual({ sessions: [], complete: true });
+    });
+});
