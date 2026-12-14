@@ -3,6 +3,7 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readFileSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -89,5 +90,28 @@ describe("acquireMutex", () => {
         expect(
             acquireMutex(path, { staleAfterMs: 60_000, now: () => Date.now() }),
         ).toBeNull();
+    });
+
+    test("leaves a lock alone that was taken after the stale check", () => {
+        const path = sandbox();
+        mkdirSync(path);
+        writeFileSync(
+            join(path, "owner"),
+            JSON.stringify({ pid: 999999, at: 1 }),
+        );
+        // The check sees the dead owner; the lock is replaced by a live one before the reclaim.
+        const handle = acquireMutex(path, {
+            isAlive: () => {
+                writeFileSync(
+                    join(path, "owner"),
+                    JSON.stringify({ pid: 4242, at: 2 }),
+                );
+                return false;
+            },
+        });
+        expect(handle).toBeNull();
+        expect(JSON.parse(readFileSync(join(path, "owner"), "utf8")).pid).toBe(
+            4242,
+        );
     });
 });

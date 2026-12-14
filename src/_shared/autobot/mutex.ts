@@ -10,6 +10,7 @@
 import {
     mkdirSync,
     readFileSync,
+    renameSync,
     rmSync,
     statSync,
     writeFileSync,
@@ -55,8 +56,11 @@ function readOwner(path: string): Owner | null {
     return null;
 }
 
-function isStale(path: string, options: Required<MutexOptions>): boolean {
-    const owner = readOwner(path);
+function isStale(
+    path: string,
+    owner: Owner | null,
+    options: Required<MutexOptions>,
+): boolean {
     if (owner) return !options.isAlive(owner.pid);
     // No readable owner: a directory left mid-creation. Fall back to its age.
     try {
@@ -111,8 +115,28 @@ export function acquireMutex(
 
     const taken = tryTake(path, resolved.now);
     if (taken) return taken;
-    if (!isStale(path, resolved)) return null;
 
-    rmSync(path, { recursive: true, force: true });
+    const owner = readOwner(path);
+    if (!isStale(path, owner, resolved)) return null;
+
+    // Reclaim by renaming the dead lock aside: `rename` is atomic, so one contender wins and no one
+    // deletes a lock another has just taken. The moved directory is then checked against the owner
+    // judged stale — if a live contender replaced it in between, it goes back and this one gives up.
+    const grave = `${path}.stale.${process.pid}.${resolved.now()}`;
+    try {
+        renameSync(path, grave);
+    } catch {
+        return null;
+    }
+    const moved = readOwner(grave);
+    if (owner && moved && (moved.pid !== owner.pid || moved.at !== owner.at)) {
+        try {
+            renameSync(grave, path);
+        } catch {
+            // Another contender took the path meanwhile; nothing left to give back.
+        }
+        return null;
+    }
+    rmSync(grave, { recursive: true, force: true });
     return tryTake(path, resolved.now);
 }
