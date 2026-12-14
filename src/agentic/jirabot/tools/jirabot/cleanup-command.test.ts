@@ -100,6 +100,10 @@ describe("runCleanupCommand guards", () => {
         expect(existsSync(join(state, "devbot", "jirabot", "tick.lock"))).toBe(
             false,
         );
+        // The parent directories remain from the locks that were held: the skip came after both
+        // were taken, not before.
+        expect(existsSync(join(state, "devbot", "jirabot"))).toBe(true);
+        expect(existsSync(join(state, "devbot", "slackbot"))).toBe(true);
     });
 });
 
@@ -334,5 +338,9 @@ describe("cleanup deletion guards", () => {
         expect(existsSync(join(state, "devbot", "jirabot", "tick.lock"))).toBe(
             false,
         );
+        // The parent directories remain from the locks that were held: the skip came after both
+        // were taken, not before.
+        expect(existsSync(join(state, "devbot", "jirabot"))).toBe(true);
+        expect(existsSync(join(state, "devbot", "slackbot"))).toBe(true);
     });
 });
