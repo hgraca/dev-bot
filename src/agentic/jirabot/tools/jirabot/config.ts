@@ -312,6 +312,24 @@ export interface CleanupProject extends RegisteredProject {
     jirabotConfig: JirabotConfig | null;
     /** True when the project configures a Slack connection, inline or through a profile. */
     slackConfigured: boolean;
+    /**
+     * True when the project has a JiraBot block that could not be parsed.
+     *
+     * Its ticket states are then unknown, so its sessions are not deletion candidates whatever its
+     * Slack configuration says.
+     */
+    unknownJiraReferences: boolean;
+}
+
+export interface CleanupProjects {
+    projects: CleanupProject[];
+    /**
+     * False when a project could not be read at all.
+     *
+     * Registration itself is incomplete then — a project's harness lock and sessions are invisible —
+     * so a clean-up pass must not delete anything on that evidence.
+     */
+    complete: boolean;
 }
 
 /**
@@ -345,7 +363,7 @@ function slackConfigured(
 export function loadCleanupProjects(
     root: string,
     onError?: (message: string) => void,
-): CleanupProject[] {
+): CleanupProjects {
     const globalPath = join(root, ".devbot.global.jsonc");
     if (!existsSync(globalPath)) {
         throw new Error(`no global configuration at ${globalPath}`);
@@ -359,6 +377,7 @@ export function loadCleanupProjects(
         !Array.isArray(slackProfilesRaw)
             ? (slackProfilesRaw as Record<string, unknown>)
             : {};
+    let complete = true;
     const registered = collectRegisteredProjects(
         globalConfig,
         (projectPath) => {
@@ -368,10 +387,14 @@ export function loadCleanupProjects(
                 : null;
         },
         "global config",
-        onError,
+        (message) => {
+            complete = false;
+            onError?.(message);
+        },
     );
-    return registered.map((project) => {
+    const projects = registered.map((project) => {
         let config: JirabotConfig | null = null;
+        let unknownJiraReferences = false;
         try {
             config = parseJirabotConfig(
                 project.raw,
@@ -379,14 +402,17 @@ export function loadCleanupProjects(
                 jiraProfiles,
             );
         } catch (error) {
-            // A malformed JiraBot block is reported and its project is left out of the Jira poll;
-            // it still has no known references unless Slack says otherwise.
+            // A malformed JiraBot block leaves its ticket states unknown: the project is reported,
+            // left out of the Jira poll, and its sessions are never candidates.
+            unknownJiraReferences = true;
             onError?.(`${project.path}: ${(error as Error).message}`);
         }
         return {
             ...project,
             jirabotConfig: config,
             slackConfigured: slackConfigured(project.raw, slackProfiles),
+            unknownJiraReferences,
         };
     });
+    return { projects, complete };
 }

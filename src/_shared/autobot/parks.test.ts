@@ -67,6 +67,14 @@ describe("parkedSessionIds", () => {
         });
     });
 
+    test("a park whose session is not a string is damaged", () => {
+        const root = fixture({ "abc/a.json": park({ session: 123 }) });
+        expect(parkedSessionIds(root)).toEqual({
+            sessions: [],
+            complete: false,
+        });
+    });
+
     test("an absent parks directory is empty, not unreadable", () => {
         expect(
             parkedSessionIds(join(tmpdir(), "definitely-missing-parks")),

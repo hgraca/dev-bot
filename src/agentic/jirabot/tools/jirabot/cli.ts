@@ -457,8 +457,17 @@ export async function runCleanupCommand(
     const managed = loadCleanupProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
+    if (!managed.complete) {
+        // A project could not be read: its harness lock and sessions are invisible to this pass.
+        console.warn(
+            "WARN: a project could not be read — skipping cleanup this run",
+        );
+        return { deleted: [], kept: 0 };
+    }
     if (
-        managed.some((project) => projectHasRunningDevbot(stateDirFor(project)))
+        managed.projects.some((project) =>
+            projectHasRunningDevbot(stateDirFor(project)),
+        )
     ) {
         console.warn("WARN: a devbot harness is running — skipping cleanup");
         return { deleted: [], kept: 0 };
@@ -498,9 +507,16 @@ async function cleanupLocked(
     // Every registered project with its configurations resolved: clean-up lists sessions from the
     // shared store and polls every site it can reach, so a project switched off or configuring only
     // SlackBot still has to be accounted for.
-    const registered = loadCleanupProjects(root, (message) =>
+    const loaded = loadCleanupProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
+    if (!loaded.complete) {
+        console.warn(
+            "WARN: a project could not be read — skipping cleanup this run",
+        );
+        return { deleted: [], kept: 0 };
+    }
+    const registered = loaded.projects;
     const jiraProjects: JirabotProject[] = registered
         .filter((project) => project.jirabotConfig?.jiraBaseUrl !== undefined)
         .map((project) => ({
@@ -569,8 +585,9 @@ async function cleanupLocked(
         // neither cannot have its references known, so its sessions are never candidates — deleting
         // them would be deleting on partial evidence. Profiles are resolved before this question.
         const referencesKnown =
-            project.jirabotConfig?.jiraBaseUrl !== undefined ||
-            project.slackConfigured;
+            !project.unknownJiraReferences &&
+            (project.jirabotConfig?.jiraBaseUrl !== undefined ||
+                project.slackConfigured);
         if (!referencesKnown) {
             console.warn(
                 `WARN: ${project.name} configures neither a Jira nor a Slack connection — its sessions are excluded from cleanup`,

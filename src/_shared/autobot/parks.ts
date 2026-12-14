@@ -21,14 +21,28 @@ function looksLikePark(value: unknown): value is Record<string, unknown> {
         return false;
     }
     const record = value as Record<string, unknown>;
-    return [
+    const required = [
         "ticket",
         "project",
         "channel",
         "threadTs",
         "phase",
         "askedAt",
-    ].every((key) => typeof record[key] === "string" && record[key] !== "");
+    ];
+    if (
+        !required.every(
+            (key) => typeof record[key] === "string" && record[key] !== "",
+        )
+    ) {
+        return false;
+    }
+    // `session` is optional, but present-and-wrong means damaged: a waiting task's record with an
+    // unreadable session id must not read as "no session".
+    if (record.session !== undefined) {
+        if (typeof record.session !== "string" || record.session === "")
+            return false;
+    }
+    return true;
 }
 
 export interface ParkedSessions {
@@ -48,9 +62,10 @@ export function parkedSessionIds(parksRoot: string): ParkedSessions {
     let connections: string[] = [];
     try {
         connections = readdirSync(parksRoot);
-    } catch {
-        // No parks directory at all is an empty set, not an unreadable one.
-        return { sessions, complete: true };
+    } catch (error) {
+        // No parks directory at all is an empty set; anything else (permissions, I/O) hides parks.
+        const code = (error as { code?: string }).code;
+        return { sessions, complete: code === "ENOENT" };
     }
     for (const connection of connections) {
         let files: string[] = [];

@@ -38,6 +38,7 @@ import {
     parkFileName,
     parsePark,
     taskIsParked,
+    threadKey,
     serialisePark,
     type Park,
     type ParkPhase,
@@ -320,7 +321,7 @@ export async function runSayCommand(
     const client = transport(group.connection.token);
     const key = connectionKey(group.connection.email, group.connection.token);
     const store = await conversation(client, group.connection.email, env, key);
-    const keyed = `prompt:${task}`;
+    const keyed = threadKey(project.name, `prompt:${task}`);
     const threadTs = store.threads?.[keyed];
     const posted = await client.post(store.channelId, text, threadTs);
     // The first message of a task opens its thread; every later one joins it.
@@ -357,23 +358,26 @@ export async function runTickCommand(env: CliEnv = process.env) {
     const projects = loadProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
-    // `all`, not the polling view: a task with a configured pair still has a park to find even when
-    // `poll_slack` is off.
-    const groups = slackConnections(
-        projects,
-        (value) => resolveEnvReference(value, envWithFile(env)),
-        "all",
-    ).map((group) => ({
-        ...group,
-        key: connectionKey(group.connection.email, group.connection.token),
-        client: createSlackClient(group.connection.token),
-    }));
+    const withClients = (mode: "polling" | "all") =>
+        slackConnections(
+            projects,
+            (value) => resolveEnvReference(value, envWithFile(env)),
+            mode,
+        ).map((group) => ({
+            ...group,
+            key: connectionKey(group.connection.email, group.connection.token),
+            client: createSlackClient(group.connection.token),
+        }));
+    // `all` for park lookups — a task with a configured pair still has a park to find with
+    // `poll_slack` off. Replies however are read only for connections whose project asks for it.
+    const groups = withClients("all");
+    const pollGroups = withClients("polling");
 
     // Not `live`: a parked question stays answerable after the harness exits, and a reply still
     // resumes the work the user is answering. Only *new* work is gated on a running harness.
     const handleSlack = async (): Promise<{ answered: string[] }> => {
         const answered: string[] = [];
-        for (const group of groups) {
+        for (const group of pollGroups) {
             const store = await conversation(
                 group.client,
                 group.connection.email,
