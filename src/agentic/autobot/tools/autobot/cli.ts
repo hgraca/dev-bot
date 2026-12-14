@@ -23,11 +23,11 @@ import {
     jiraConnections,
     promptId,
     slackConnections,
-    parseJsonc,
     type AutobotProject,
     type JiraConnection,
     type ManagedProject,
 } from "./config.ts";
+import { parseJsonc } from "../../../../_shared/autobot/config.ts";
 import {
     cleanupSessions,
     referencedSessions,

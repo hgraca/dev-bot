@@ -11,9 +11,10 @@ import { createHash } from "node:crypto";
 
 import { parseSchedule } from "./cron.ts";
 import {
-    type Harness,
-    harnessFor,
-} from "../../../../_shared/autobot/harness.ts";
+    collectProjects,
+    type ManagedProject,
+    type SelectedProject,
+} from "../../../../_shared/autobot/config.ts";
 
 export interface AutobotPrompt {
     schedule: string;
@@ -58,18 +59,7 @@ export interface AutobotConfig {
     jiraAssignees: string[];
 }
 
-export interface ManagedProject {
-    name: string;
-    path: string;
-    /** Per-project runtime directory holding `state/`, defaulting to `.agents`. */
-    devbotDir: string;
-}
-
-export interface AutobotProject extends ManagedProject {
-    config: AutobotConfig;
-    /** The host this project runs; its CLI binary and dispatch rules differ per host. */
-    harness: Harness;
-}
+export type AutobotProject = SelectedProject<AutobotConfig>;
 
 /** A block with every switch off. A project carrying only these defaults is inert. */
 export function defaultAutobotConfig(): AutobotConfig {
@@ -83,87 +73,6 @@ export function defaultAutobotConfig(): AutobotConfig {
 }
 
 /** Skip whitespace and both comment forms, returning the index of the next meaningful character. */
-function skipTrivia(text: string, from: number): number {
-    let i = from;
-    while (i < text.length) {
-        const ch = text[i];
-        if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
-            i += 1;
-            continue;
-        }
-        if (ch === "/" && text[i + 1] === "/") {
-            const nl = text.indexOf("\n", i);
-            i = nl === -1 ? text.length : nl;
-            continue;
-        }
-        if (ch === "/" && text[i + 1] === "*") {
-            const end = text.indexOf("*/", i + 2);
-            i = end === -1 ? text.length : end + 2;
-            continue;
-        }
-        break;
-    }
-    return i;
-}
-
-/**
- * Strip `//` and block comments plus trailing commas. String-aware: comment markers and commas
- * inside string literals are copied verbatim.
- */
-export function stripJsonc(text: string): string {
-    let out = "";
-    let i = 0;
-    while (i < text.length) {
-        const ch = text[i];
-
-        if (ch === '"') {
-            let j = i + 1;
-            while (j < text.length) {
-                if (text[j] === "\\") {
-                    j += 2;
-                    continue;
-                }
-                if (text[j] === '"') {
-                    j += 1;
-                    break;
-                }
-                j += 1;
-            }
-            out += text.slice(i, j);
-            i = j;
-            continue;
-        }
-
-        if (ch === "/" && text[i + 1] === "/") {
-            const nl = text.indexOf("\n", i);
-            i = nl === -1 ? text.length : nl;
-            continue;
-        }
-
-        if (ch === "/" && text[i + 1] === "*") {
-            const end = text.indexOf("*/", i + 2);
-            i = end === -1 ? text.length : end + 2;
-            continue;
-        }
-
-        if (ch === ",") {
-            const next = skipTrivia(text, i + 1);
-            if (text[next] === "}" || text[next] === "]") {
-                i += 1;
-                continue;
-            }
-        }
-
-        out += ch;
-        i += 1;
-    }
-    return out;
-}
-
-export function parseJsonc(text: string): unknown {
-    return JSON.parse(stripJsonc(text));
-}
-
 function validateSchedule(value: unknown, where: string): string {
     if (typeof value !== "string" || value.trim() === "") {
         throw new Error(`${where}: "schedule" must be a non-empty string`);
@@ -532,76 +441,6 @@ export function isAutobotActive(config: AutobotConfig): boolean {
     );
 }
 
-const DEFAULT_DEVBOT_DIR = ".agents";
-const DEVBOT_DIR_SEGMENT = /^[A-Za-z0-9._-]+$/;
-
-/** A relative path whose every component is safe: no absolute root, no `.` or `..`. */
-function isSafeRelativePath(value: string): boolean {
-    if (value.startsWith("/")) return false;
-    return value
-        .split("/")
-        .every(
-            (segment) =>
-                segment !== "" &&
-                segment !== "." &&
-                segment !== ".." &&
-                DEVBOT_DIR_SEGMENT.test(segment),
-        );
-}
-
-function readDevbotDir(config: unknown, fallback: string): string {
-    if (
-        config !== null &&
-        typeof config === "object" &&
-        !Array.isArray(config)
-    ) {
-        const raw = (config as Record<string, unknown>).devbot_dir;
-        if (typeof raw === "string" && raw.trim() !== "") {
-            const value = raw.trim();
-            if (!isSafeRelativePath(value)) {
-                throw new Error(
-                    `"devbot_dir" must be a relative path without "..", got "${value}"`,
-                );
-            }
-            return value;
-        }
-    }
-    return fallback;
-}
-
-/** Read the managed-project list from the global devbot config. */
-export function parseManagedProjects(
-    globalConfig: unknown,
-    source = "global config",
-): ManagedProject[] {
-    if (
-        globalConfig === null ||
-        typeof globalConfig !== "object" ||
-        Array.isArray(globalConfig)
-    ) {
-        throw new Error(`${source}: must be a JSON object`);
-    }
-    const raw = (globalConfig as Record<string, unknown>).projects;
-    if (raw === undefined || raw === null) return [];
-    if (!Array.isArray(raw)) {
-        throw new Error(`${source}: "projects" must be an array of paths`);
-    }
-    const defaultDevbotDir = readDevbotDir(globalConfig, DEFAULT_DEVBOT_DIR);
-    return raw.map((item, index) => {
-        if (typeof item !== "string" || item.trim() === "") {
-            throw new Error(
-                `${source}: projects[${index}] must be a non-empty path string`,
-            );
-        }
-        const path = item.trim().replace(/\/+$/, "");
-        return {
-            name: path.split("/").pop() ?? path,
-            path,
-            devbotDir: defaultDevbotDir,
-        };
-    });
-}
-
 /**
  * Walk the managed projects and keep those whose `autobot` block is active.
  *
@@ -613,40 +452,13 @@ export function collectOptedInProjects(
     source = "global config",
     onError?: (message: string) => void,
 ): AutobotProject[] {
-    const profiles = parseAutobotProfiles(globalConfig, source);
-    const projects: AutobotProject[] = [];
-    for (const project of parseManagedProjects(globalConfig, source)) {
-        try {
-            const raw = readProjectConfig(project.path);
-            if (raw === null) continue;
-            const config = parseAutobotConfig(
-                raw,
-                `${project.path}/.devbot.project.jsonc`,
-                profiles,
-            );
-            if (config === null || !isAutobotActive(config)) continue;
-            projects.push({
-                ...project,
-                devbotDir: readDevbotDir(raw, project.devbotDir),
-                config,
-                harness: harnessFor(raw, globalConfig),
-            });
-        } catch (error) {
-            // One unreadable project must not stop the others from ticking.
-            onError?.(`${project.path}: ${(error as Error).message}`);
-        }
-    }
-
-    // The name is persisted in the ticket state and resolved back to a path. Two checkouts sharing a
-    // basename would route a continuation to whichever registered first.
-    const seen = new Set<string>();
-    for (const project of projects) {
-        if (seen.has(project.name)) {
-            throw new Error(
-                `duplicate project name "${project.name}": rename one checkout or remove it from projects`,
-            );
-        }
-        seen.add(project.name);
-    }
-    return projects;
+    return collectProjects(
+        globalConfig,
+        readProjectConfig,
+        parseAutobotConfig,
+        isAutobotActive,
+        parseAutobotProfiles(globalConfig, source),
+        source,
+        onError,
+    );
 }
