@@ -1,0 +1,325 @@
+/**
+ * The real edges: Jira over HTTP and GitHub through `gh`.
+ *
+ * Everything here is thin on purpose. The parsers that interpret process output are exported and
+ * tested, and every shape that could drift (`opencode`'s event stream, `gh --json` payloads) is read
+ * defensively rather than with a fixed schema.
+ */
+
+import type { GhPullRequest, GhReview, GhTransport } from "./github.ts";
+import {
+    runCommand,
+    type CommandResult,
+} from "../../../../_shared/autobot/opencode.ts";
+import type { JiraComment, JiraTransport, RawJiraIssue } from "./jira.ts";
+import { sign } from "./signature.ts";
+import { STATE_FIELD_ID } from "./state.ts";
+
+export function parsePullRequests(
+    payload: string,
+): Array<{ number: number; url: string; state: string }> {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(payload);
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(parsed)) return [];
+    const result: Array<{ number: number; url: string; state: string }> = [];
+    for (const item of parsed) {
+        if (item === null || typeof item !== "object") continue;
+        const record = item as Record<string, unknown>;
+        if (!Number.isInteger(record.number) || typeof record.url !== "string")
+            continue;
+        result.push({
+            number: record.number as number,
+            url: record.url,
+            state: typeof record.state === "string" ? record.state : "OPEN",
+        });
+    }
+    return result;
+}
+
+/** `gh pr view <n> --json reviews` output. */
+export function parseReviews(payload: string): GhReview[] {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(payload);
+    } catch {
+        return [];
+    }
+    if (parsed === null || typeof parsed !== "object") return [];
+    const raw = (parsed as Record<string, unknown>).reviews;
+    if (!Array.isArray(raw)) return [];
+    const reviews: GhReview[] = [];
+    for (const item of raw) {
+        if (item === null || typeof item !== "object") continue;
+        const record = item as Record<string, unknown>;
+        const author = record.author as Record<string, unknown> | undefined;
+        const submittedAt =
+            typeof record.submittedAt === "string" ? record.submittedAt : "";
+        // Without a timestamp the review cannot be ordered against the watermark, so it is dropped
+        // rather than kept and silently never processed.
+        if (!/^\d{4}-\d{2}-\d{2}T/.test(submittedAt)) continue;
+        reviews.push({
+            id: String(record.id ?? ""),
+            authorLogin: typeof author?.login === "string" ? author.login : "",
+            body: typeof record.body === "string" ? record.body : "",
+            submittedAt,
+        });
+    }
+    return reviews;
+}
+
+export interface JiraCredentials {
+    baseUrl: string;
+    email: string;
+    token: string;
+}
+
+export interface JiraClient extends JiraTransport {
+    setState(issueKey: string, value: string | null): Promise<void>;
+    addComment(issueKey: string, body: string): Promise<void>;
+    closeIssue(issueKey: string, assigneeId?: string): Promise<boolean>;
+    unassignIssue(issueKey: string): Promise<void>;
+    addLabels(issueKey: string, labels: string[]): Promise<void>;
+    removeLabel(issueKey: string, label: string): Promise<void>;
+}
+
+function normaliseBaseUrl(baseUrl: string): string {
+    return baseUrl.replace(/\/+$/, "");
+}
+
+export function createJiraClient(
+    credentials: JiraCredentials,
+    stateFieldId: string = STATE_FIELD_ID,
+): JiraClient {
+    const base = normaliseBaseUrl(credentials.baseUrl);
+    const authorization = `Basic ${Buffer.from(`${credentials.email}:${credentials.token}`).toString("base64")}`;
+
+    async function call(
+        path: string,
+        init: RequestInit = {},
+    ): Promise<unknown> {
+        const response = await fetch(`${base}${path}`, {
+            ...init,
+            headers: {
+                Authorization: authorization,
+                Accept: "application/json",
+                "Content-Type": "application/json",
+                ...(init.headers ?? {}),
+            },
+        });
+        if (!response.ok) {
+            throw new Error(
+                `jira ${init.method ?? "GET"} ${path} failed: ${response.status}`,
+            );
+        }
+        const text = await response.text();
+        return text === "" ? null : JSON.parse(text);
+    }
+
+    /**
+     * Labels are changed with Jira's `update` operations, not by reading and rewriting the field: a
+     * read-then-write would drop a concurrent add or remove made between the two calls.
+     */
+    async function editLabels(
+        issueKey: string,
+        operations: Array<Record<string, string>>,
+    ): Promise<void> {
+        await call(`/rest/api/2/issue/${issueKey}`, {
+            method: "PUT",
+            body: JSON.stringify({ update: { labels: operations } }),
+        });
+    }
+
+    async function unassign(issueKey: string): Promise<void> {
+        await call(`/rest/api/2/issue/${issueKey}/assignee`, {
+            method: "PUT",
+            body: JSON.stringify({ accountId: null }),
+        });
+    }
+
+    return {
+        async search(jql: string): Promise<RawJiraIssue[]> {
+            const issues: RawJiraIssue[] = [];
+            let startAt = 0;
+            for (let page = 0; page < 20; page += 1) {
+                const query = new URLSearchParams({
+                    jql,
+                    startAt: String(startAt),
+                    maxResults: "100",
+                });
+                const payload = (await call(
+                    `/rest/api/2/search?${query.toString()}`,
+                )) as {
+                    issues?: RawJiraIssue[];
+                    total?: number;
+                };
+                const batch = payload.issues ?? [];
+                issues.push(...batch);
+                startAt += batch.length;
+                if (batch.length === 0 || startAt >= (payload.total ?? 0))
+                    break;
+            }
+            return issues;
+        },
+
+        async comments(issueKey: string): Promise<JiraComment[]> {
+            // The endpoint is paginated; a ticket with a long history must not hide its newest comment.
+            const comments: JiraComment[] = [];
+            let startAt = 0;
+            for (let page = 0; page < 20; page += 1) {
+                const payload = (await call(
+                    `/rest/api/2/issue/${issueKey}/comment?startAt=${startAt}&maxResults=100`,
+                )) as {
+                    comments?: Array<Record<string, unknown>>;
+                    total?: number;
+                };
+                const batch = payload.comments ?? [];
+                for (const comment of batch) {
+                    const author = comment.author as
+                        Record<string, unknown> | undefined;
+                    comments.push({
+                        id: String(comment.id ?? ""),
+                        authorId:
+                            typeof author?.accountId === "string"
+                                ? author.accountId
+                                : "",
+                        body:
+                            typeof comment.body === "string"
+                                ? comment.body
+                                : "",
+                        created:
+                            typeof comment.created === "string"
+                                ? comment.created
+                                : "",
+                    });
+                }
+                startAt += batch.length;
+                if (batch.length === 0 || startAt >= (payload.total ?? 0))
+                    break;
+            }
+            return comments;
+        },
+
+        async setState(issueKey: string, value: string | null): Promise<void> {
+            await call(`/rest/api/2/issue/${issueKey}`, {
+                method: "PUT",
+                body: JSON.stringify({ fields: { [stateFieldId]: value } }),
+            });
+        },
+
+        async addComment(issueKey: string, body: string): Promise<void> {
+            // Signed here so no call site can forget: the signature is what stops AutoBot answering itself.
+            await call(`/rest/api/2/issue/${issueKey}/comment`, {
+                method: "POST",
+                body: JSON.stringify({ body: sign(body) }),
+            });
+        },
+
+        async addLabels(issueKey: string, labels: string[]): Promise<void> {
+            await editLabels(
+                issueKey,
+                labels.map((label) => ({ add: label })),
+            );
+        },
+
+        async removeLabel(issueKey: string, label: string): Promise<void> {
+            await editLabels(issueKey, [{ remove: label }]);
+        },
+
+        async closeIssue(
+            issueKey: string,
+            assigneeId?: string,
+        ): Promise<boolean> {
+            // Look up the transition before mutating anything: a workflow without a Done-named transition
+            // must not leave the ticket reassigned and still open. Absence is reported, never thrown, so the
+            // caller can decide not to clear the state.
+            const payload = (await call(
+                `/rest/api/2/issue/${issueKey}/transitions`,
+            )) as {
+                transitions?: Array<{ id?: string; name?: string }>;
+            };
+            const done = (payload.transitions ?? []).find(
+                (transition) =>
+                    (transition.name ?? "").toLowerCase() === "done",
+            );
+            if (!done?.id) return false;
+
+            if (assigneeId) {
+                await call(`/rest/api/2/issue/${issueKey}/assignee`, {
+                    method: "PUT",
+                    body: JSON.stringify({ accountId: assigneeId }),
+                });
+            } else {
+                await unassign(issueKey);
+            }
+
+            await call(`/rest/api/2/issue/${issueKey}/transitions`, {
+                method: "POST",
+                body: JSON.stringify({ transition: { id: done.id } }),
+            });
+            return true;
+        },
+
+        unassignIssue: unassign,
+    };
+}
+
+/**
+ * `gh` runs from the checkout that owns the ticket, because it reads the repository from its working
+ * directory. The caller maps a ticket to a path; an unknown ticket falls back to whatever it chooses.
+ */
+export function createGithubTransport(
+    pathForTicket: (ticketKey: string, connection?: string) => string | null,
+): GhTransport {
+    return {
+        async findPullRequests(
+            ticketKey: string,
+            connection?: string,
+        ): Promise<GhPullRequest[]> {
+            const repositoryPath = pathForTicket(ticketKey, connection);
+            // No checkout means no repository to ask about; the ticket's project was never resolved.
+            if (repositoryPath === null) return [];
+            const listed = await runCommand(
+                "gh",
+                [
+                    "pr",
+                    "list",
+                    "--search",
+                    `${ticketKey} in:title`,
+                    "--state",
+                    "all",
+                    "--json",
+                    "number,url,state",
+                    "--limit",
+                    "20",
+                ],
+                repositoryPath,
+            );
+            if (listed.code !== 0) {
+                throw new Error(`gh pr list failed: ${listed.stderr.trim()}`);
+            }
+            const pullRequests: GhPullRequest[] = [];
+            for (const summary of parsePullRequests(listed.stdout)) {
+                const detail = await runCommand(
+                    "gh",
+                    ["pr", "view", String(summary.number), "--json", "reviews"],
+                    repositoryPath,
+                );
+                pullRequests.push({
+                    number: summary.number,
+                    url: summary.url,
+                    state:
+                        summary.state === "MERGED" || summary.state === "CLOSED"
+                            ? summary.state
+                            : "OPEN",
+                    reviews:
+                        detail.code === 0 ? parseReviews(detail.stdout) : [],
+                });
+            }
+            return pullRequests;
+        },
+    };
+}

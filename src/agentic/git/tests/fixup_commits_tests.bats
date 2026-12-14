@@ -57,7 +57,7 @@ setup() {
   COMMIT_MEMORIES="$AGENTIC_DIR/memory/skills/commit-memories/SKILL.md"
   REVIEW_LOOP="$AGENTIC_DIR/dev/skills/review-loop/SKILL.md"
   TEAMLEAD="$AGENTIC_DIR/devteam/agents/teamlead.md"
-  AUTOBOT="$AGENTIC_DIR/autobot/skills/autobot-mode/SKILL.md"
+  AUTOBOT="$AGENTIC_DIR/jirabot/skills/jirabot-mode/SKILL.md"
   FULL_LOOP_CMD="$AGENTIC_DIR/dev/commands/full-review-loop.md"
   AUTO_DEV="$AGENTIC_DIR/devbot/commands/auto-dev.md"
 

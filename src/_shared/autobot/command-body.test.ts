@@ -9,9 +9,9 @@ const COMMAND_FILE = join(
     "..",
     "..",
     "agentic",
-    "autobot",
+    "jirabot",
     "commands",
-    "autobot-work.md",
+    "jirabot-work.md",
 );
 
 describe("stripFrontmatter", () => {
@@ -58,7 +58,7 @@ describe("the shipped AutoBot command", () => {
         const body = stripFrontmatter(readFileSync(COMMAND_FILE, "utf8"));
         const prompt = renderCommand(body, "ARC-1017");
 
-        expect(prompt).toContain("devbot:autobot-mode");
+        expect(prompt).toContain("devbot:jirabot-mode");
         expect(prompt).toContain("devbot:auto-dev");
         expect(prompt).toContain("Ticket: ARC-1017");
         expect(prompt).toContain("authored by AutoBot");

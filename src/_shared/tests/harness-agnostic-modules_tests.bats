@@ -22,7 +22,8 @@ setup() {
   REPO="$(cd "$(dirname "${BATS_TEST_FILENAME}")/../../.." && pwd)"
 
   ALLOWED=(
-    "src/agentic/autobot/install.sh"            # cron PATH: binary discovery
+    "src/agentic/jirabot/install.sh"            # cron PATH: binary discovery
+    "src/agentic/slackbot/install.sh"           # cron PATH: binary discovery
     "src/agentic/devbot/tools/session-usage.mcp.sh" # reports the live harness
   )
 }

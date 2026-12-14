@@ -34,27 +34,28 @@
   // while this list is absent. The current-context is chosen by project name,
   // not by this order.
   "kubectl": [],
-  // AutoBot: scheduled agent work for this project. Everything is off by default.
-  // Instead of the block below, you can name a profile declared in .devbot.global.jsonc:
-  //   "autobot": "gete-jira"
-  // poll_jira / poll_github enable the deterministic follow-up pollers; `prompts`
-  // schedules agent prompts on a 5-field cron. An all-defaults block does nothing.
-  "autobot": {
+  // JiraBot: works Jira tickets labelled `auto-bot` to an open pull request.
+  // Instead of the block below, name a profile declared in .devbot.global.jsonc:
+  //   "jirabot": "gete-jira"
+  // An all-defaults block does nothing; omit the key when this project works no tickets.
+  "jirabot": {
     "poll_jira": false,
     "poll_github": false,
-    // The Jira connection is per project, and ${VAR} is resolved at tick time from the
-    // environment the cron entry sources (~/.config/devbot/autobot.env).
+    // All three or none; ${VAR} resolves at tick time from ~/.config/devbot/autobot.env.
     // "jira_base_url": "https://getinfo.atlassian.net",
     // "jira_email": "you@example.com",
-    // this is needed in the cron job: set JIRA_API_TOKEN in ~/.config/devbot/autobot.env
-    // (export JIRA_API_TOKEN=paste-the-token-here) or put the token directly here
     // "jira_api_token": "${JIRA_API_TOKEN}",
     // Required. Only pick up tickets assigned to these people; [] picks up nothing.
-    "jira_assignees": [],
-    // Talk to one person over Slack: the bot resolves the id from this address at tick time.
-    // "poll_slack": false,
+    "jira_assignees": []
+  },
+  // SlackBot: recurring agent tasks, talking to one person over Slack.
+  //   "slackbot": "gete-slack"
+  "slackbot": {
+    "poll_slack": false,
+    // Both or neither.
     // "slack_user_email": "you@example.com",
     // "slack_bot_token": "${SLACK_BOT_TOKEN}",
+    // `name` keys the task's Slack thread; without one a hash of the text keys it.
     "prompts": []
   },
   "auto_recover": {

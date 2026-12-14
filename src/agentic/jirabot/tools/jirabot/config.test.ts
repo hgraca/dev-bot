@@ -1,0 +1,225 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+    defaultJirabotConfig,
+    effectiveAssignees,
+    isJirabotActive,
+    jiraConnections,
+    loadProjects,
+    parseJirabotConfig,
+    parseJirabotProfiles,
+} from "./config.ts";
+
+// Polling requires a connection, so every fixture that enables a poll carries one.
+const CONN = {
+    jira_base_url: "https://getinfo.atlassian.net",
+    jira_email: "you@example.com",
+    jira_api_token: "${JIRA_API_TOKEN}",
+};
+
+const parse = (block: Record<string, unknown>) =>
+    parseJirabotConfig({ jirabot: block }, "p");
+
+describe("defaultJirabotConfig", () => {
+    test("is off in every respect", () => {
+        expect(defaultJirabotConfig()).toEqual({
+            pollJira: false,
+            pollGithub: false,
+            jiraAssignees: [],
+        });
+    });
+});
+
+describe("parseJirabotConfig", () => {
+    test("is absent when the block is", () => {
+        expect(parseJirabotConfig({ slackbot: {} }, "p")).toBeNull();
+    });
+
+    test("reads the poll flags and the connection", () => {
+        expect(parse({ poll_jira: true, ...CONN, jira_assignees: [] })).toEqual(
+            {
+                pollJira: true,
+                pollGithub: false,
+                jiraAssignees: [],
+                jiraBaseUrl: CONN.jira_base_url,
+                jiraEmail: CONN.jira_email,
+                jiraApiToken: CONN.jira_api_token,
+            },
+        );
+    });
+
+    test("refuses a half-configured connection", () => {
+        expect(() => parse({ jira_base_url: "https://x" })).toThrow(
+            "all three or none",
+        );
+    });
+
+    test("refuses polling without a connection", () => {
+        expect(() => parse({ poll_jira: true, jira_assignees: [] })).toThrow(
+            "polling needs jira_base_url",
+        );
+    });
+
+    test("requires an assignee list, and treats [] as a pause", () => {
+        expect(() => parse({ ...CONN })).toThrow("jira_assignees");
+        expect(parse({ ...CONN, jira_assignees: [] })?.jiraAssignees).toEqual(
+            [],
+        );
+    });
+
+    test("resolves a profile declared in the global config", () => {
+        const profiles = parseJirabotProfiles({
+            jirabot: { gete: { poll_jira: true, ...CONN, jira_assignees: [] } },
+        });
+        expect(parseJirabotConfig({ jirabot: "gete" }, "p", profiles)).toEqual(
+            {
+                pollJira: true,
+                pollGithub: false,
+                jiraAssignees: [],
+                jiraBaseUrl: CONN.jira_base_url,
+                jiraEmail: CONN.jira_email,
+                jiraApiToken: CONN.jira_api_token,
+            },
+        );
+    });
+
+    test("refuses an unknown profile rather than falling back", () => {
+        expect(() =>
+            parseJirabotConfig({ jirabot: "nope" }, "p", {}),
+        ).toThrow('unknown profile "nope"');
+    });
+});
+
+describe("isJirabotActive", () => {
+    test("a bare block is inert", () => {
+        expect(isJirabotActive(defaultJirabotConfig())).toBe(false);
+    });
+
+    test("either poll activates it", () => {
+        expect(isJirabotActive({ ...defaultJirabotConfig(), pollJira: true })).toBe(
+            true,
+        );
+        expect(
+            isJirabotActive({ ...defaultJirabotConfig(), pollGithub: true }),
+        ).toBe(true);
+    });
+});
+
+describe("jiraConnections", () => {
+    const project = (name: string, block: Record<string, unknown>) => ({
+        name,
+        path: `/${name}`,
+        devbotDir: ".agents",
+        harness: "opencode" as const,
+        config: parse(block)!,
+    });
+
+    test("groups projects that share a connection", () => {
+        const groups = jiraConnections(
+            [
+                project("a", { poll_jira: true, ...CONN, jira_assignees: [] }),
+                project("b", { poll_github: true, ...CONN, jira_assignees: [] }),
+                project("c", {
+                    poll_jira: true,
+                    jira_base_url: "https://other.atlassian.net",
+                    jira_email: "you@example.com",
+                    jira_api_token: "t",
+                    jira_assignees: [],
+                }),
+            ],
+            (value) => value,
+            "all",
+        );
+        expect(groups).toHaveLength(2);
+        expect(groups[0]?.projects.map((entry) => entry.name)).toEqual([
+            "a",
+            "b",
+        ]);
+    });
+
+    test("polling mode skips a project that polls nothing", () => {
+        expect(
+            jiraConnections([project("a", { ...CONN, jira_assignees: [] })]),
+        ).toHaveLength(0);
+    });
+
+    test("the assignee filter is the union of the projects' lists", () => {
+        expect(
+            effectiveAssignees([
+                project("a", {
+                    poll_jira: true,
+                    ...CONN,
+                    jira_assignees: ["one@example.com"],
+                }),
+                project("b", {
+                    poll_jira: true,
+                    ...CONN,
+                    jira_assignees: ["one@example.com", "two@example.com"],
+                }),
+            ]),
+        ).toEqual(["one@example.com", "two@example.com"]);
+    });
+});
+
+describe("loadProjects", () => {
+    function fixture(
+        config: Record<string, unknown>,
+        global: Record<string, unknown> = {},
+        name = "core",
+    ) {
+        const home = mkdtempSync(join(tmpdir(), "jirabot-cfg-"));
+        const root = join(home, name);
+        mkdirSync(join(root, ".agents"), { recursive: true });
+        writeFileSync(
+            join(root, ".devbot.global.jsonc"),
+            JSON.stringify({ projects: [root], ...global }),
+            "utf8",
+        );
+        writeFileSync(
+            join(root, ".devbot.project.jsonc"),
+            JSON.stringify(config),
+            "utf8",
+        );
+        return root;
+    }
+
+    test("keeps only projects whose block is active", () => {
+        const root = fixture({
+            jirabot: { poll_jira: true, ...CONN, jira_assignees: [] },
+        });
+        expect(loadProjects(root).map((project) => project.name)).toEqual([
+            "core",
+        ]);
+    });
+
+    test("skips a project that configured only the other module", () => {
+        const root = fixture({
+            slackbot: { poll_slack: true, slack_user_email: "a@b.c", slack_bot_token: "t" },
+        });
+        expect(loadProjects(root)).toEqual([]);
+    });
+
+    test("a project without a config file is skipped", () => {
+        const home = mkdtempSync(join(tmpdir(), "jirabot-cfg-"));
+        const root = join(home, "core");
+        mkdirSync(root, { recursive: true });
+        writeFileSync(
+            join(root, ".devbot.global.jsonc"),
+            JSON.stringify({ projects: [root] }),
+            "utf8",
+        );
+        expect(loadProjects(root)).toEqual([]);
+    });
+
+    test("reports a bad project instead of failing the whole list", () => {
+        const root = fixture({ jirabot: { poll_jira: true } });
+        const messages: string[] = [];
+        expect(loadProjects(root, (message) => messages.push(message))).toEqual(
+            [],
+        );
+        expect(messages[0]).toContain("jira_assignees");
+    });
+});
