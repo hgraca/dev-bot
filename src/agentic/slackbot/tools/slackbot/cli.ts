@@ -16,7 +16,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-import { runAgent } from "../../../../_shared/autobot/opencode.ts";
+import {
+    runAgent,
+    type AgentRunRequest,
+    type AgentRunResult,
+} from "../../../../_shared/autobot/opencode.ts";
 import {
     binaryFor,
     envWithFile,
@@ -359,7 +363,23 @@ export async function runSayCommand(
 }
 
 /** One SlackBot tick: answer replies, then run whatever task is due. */
-export async function runTickCommand(env: CliEnv = process.env) {
+/**
+ * What a tick test may replace: the Slack transport factory and the agent runner. Defaults are the
+ * real ones.
+ */
+export interface TickCommandDeps {
+    transport?: (token: string) => SlackTransport;
+    runAgent?: (
+        request: AgentRunRequest,
+        command: string,
+    ) => Promise<AgentRunResult>;
+}
+
+export async function runTickCommand(
+    env: CliEnv = process.env,
+    deps: TickCommandDeps = {},
+) {
+    const transport = deps.transport ?? createSlackClient;
     const root = required(env, "DEV_BOT_ROOT");
     const projects = loadProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
@@ -372,7 +392,7 @@ export async function runTickCommand(env: CliEnv = process.env) {
         ).map((group) => ({
             ...group,
             key: connectionKey(group.connection.email, group.connection.token),
-            client: createSlackClient(group.connection.token),
+            client: transport(group.connection.token),
         }));
     // `all` for park lookups — a task with a configured pair still has a park to find with
     // `poll_slack` off. Replies however are read only for connections whose project asks for it.
@@ -505,16 +525,17 @@ export async function runTickCommand(env: CliEnv = process.env) {
         },
     ) {
         try {
-            return await runAgent(
-                {
-                    project: { name: project.name, path: project.path },
-                    session: request.session,
-                    ticketKey: "",
-                    prompt: request.prompt,
-                    env: request.env,
-                },
-                binaryFor(root, project.harness),
-            );
+            const request_: AgentRunRequest = {
+                project: { name: project.name, path: project.path },
+                session: request.session,
+                ticketKey: "",
+                prompt: request.prompt,
+                env: request.env,
+            };
+            if (deps.runAgent !== undefined) {
+                return await deps.runAgent(request_, "");
+            }
+            return await runAgent(request_, binaryFor(root, project.harness));
         } catch (error) {
             return { ok: false, summary: (error as Error).message };
         }

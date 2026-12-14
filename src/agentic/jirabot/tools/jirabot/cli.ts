@@ -57,6 +57,7 @@ import {
 import { parkedSessionIds } from "../../../../_shared/autobot/parks.ts";
 import { pollJira } from "./jira.ts";
 import {
+    isProcessAlive,
     projectHasRunningDevbot,
     sweepDeadLocks,
 } from "../../../../_shared/autobot/lock.ts";
@@ -116,11 +117,24 @@ export function repoReference(
  * running inside an agent: the child environment deliberately carries no `SLACK_*` variable, so the
  * token is looked up here at the moment it is needed and never becomes something the agent could echo.
  */
+/**
+ * What a clean-up test may replace: the Jira transport, the liveness probe, and the three opencode
+ * session calls. Defaults are the real ones.
+ */
+export interface CleanupDeps {
+    jiraTransport?: (connection: JiraConnection) => JiraClient;
+    isAlive?: (pid: number) => boolean;
+    listSessions?: (cwd: string, command: string) => Promise<SessionSummary[]>;
+    deleteSession?: (id: string, cwd: string, command: string) => Promise<void>;
+    vacuum?: (cwd: string, command: string) => Promise<void>;
+}
+
 /** One client per distinct Jira connection, so instances stay independent of each other. */
 function jiraClients(
     projects: JirabotProject[],
     env: CliEnv,
     mode: "polling" | "all" = "polling",
+    transport: (connection: JiraConnection) => JiraClient = createJiraClient,
 ) {
     return jiraConnections(
         projects,
@@ -129,7 +143,7 @@ function jiraClients(
     ).map((group) => ({
         id: `${group.connection.baseUrl}\u0000${group.connection.email}\u0000${group.connection.token}`,
         ...group,
-        client: createJiraClient(group.connection),
+        client: transport(group.connection),
     }));
 }
 
@@ -447,8 +461,10 @@ export async function runCommentCommand(
  */
 export async function runCleanupCommand(
     env: CliEnv = process.env,
+    deps: CleanupDeps = {},
 ): Promise<CleanupReport> {
     const root = required(env, "DEV_BOT_ROOT");
+    const isAlive = deps.isAlive ?? isProcessAlive;
 
     // A live harness owns the opencode store: deleting sessions or vacuuming under it can block or
     // corrupt the database. Cleanup waits for a quiet machine.
@@ -466,7 +482,7 @@ export async function runCleanupCommand(
     }
     if (
         managed.projects.some((project) =>
-            projectHasRunningDevbot(stateDirFor(project)),
+            projectHasRunningDevbot(stateDirFor(project), isAlive),
         )
     ) {
         console.warn("WARN: a devbot harness is running — skipping cleanup");
@@ -498,7 +514,7 @@ export async function runCleanupCommand(
             ).projects;
             if (
                 projects.some((project) =>
-                    projectHasRunningDevbot(stateDirFor(project)),
+                    projectHasRunningDevbot(stateDirFor(project), isAlive),
                 )
             ) {
                 console.warn(
@@ -506,7 +522,7 @@ export async function runCleanupCommand(
                 );
                 return { deleted: [], kept: 0 };
             }
-            return await cleanupLocked(env, root);
+            return await cleanupLocked(env, root, deps, isAlive);
         } finally {
             slackLock.release();
         }
@@ -518,6 +534,8 @@ export async function runCleanupCommand(
 async function cleanupLocked(
     env: CliEnv,
     root: string,
+    deps: CleanupDeps,
+    isAlive: (pid: number) => boolean,
 ): Promise<CleanupReport> {
     // Every registered project with its configurations resolved: clean-up lists sessions from the
     // shared store and polls every site it can reach, so a project switched off or configuring only
@@ -540,7 +558,12 @@ async function cleanupLocked(
         }));
     // Cleanup must cover every site it scans, so it polls all configured connections, not only the
     // ones whose poll switches are on.
-    const groups = jiraClients(jiraProjects, env, "all");
+    const groups = jiraClients(
+        jiraProjects,
+        env,
+        "all",
+        deps.jiraTransport ?? createJiraClient,
+    );
     if (groups.length === 0) {
         // Without a connection the referenced sessions cannot be known, and deleting blind is worse than
         // not cleaning.
@@ -619,7 +642,7 @@ async function cleanupLocked(
             );
             continue;
         }
-        for (const session of await listOpencodeSessions(
+        for (const session of await (deps.listSessions ?? listOpencodeSessions)(
             project.path,
             binary,
         )) {
@@ -645,7 +668,7 @@ async function cleanupLocked(
             const project = projectBySession.get(id);
             const harness = project?.harness ?? DEFAULT_HARNESS;
             // `session delete` resolves against its working directory, the same one that listed it.
-            await deleteOpencodeSession(
+            await (deps.deleteSession ?? deleteOpencodeSession)(
                 id,
                 project?.path ?? root,
                 binaryFor(root, harness),
@@ -655,7 +678,10 @@ async function cleanupLocked(
         },
         vacuum: async () => {
             if (!deletedHarnesses.has("opencode")) return;
-            await vacuumOpencodeDatabase(root, binaryFor(root, "opencode"));
+            await (deps.vacuum ?? vacuumOpencodeDatabase)(
+                root,
+                binaryFor(root, "opencode"),
+            );
         },
     });
 }

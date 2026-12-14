@@ -51,13 +51,11 @@ function fixture(projectName = "core", config: Record<string, unknown> = {}) {
 
 type Posted = { channel: string; text: string; threadTs?: string };
 
-function recordingTransport(posted: Posted[], token?: string) {
-    return (received: string) => {
-        if (token !== undefined)
-            posted.push({
-                channel: received,
-                text: "",
-            });
+function recordingTransport(
+    posted: Posted[],
+    options: { ts?: string } = {},
+) {
+    return (_received: string) => {
         return {
             resolveUser: async () => "U123",
             openDm: async () => "D456",
@@ -67,7 +65,7 @@ function recordingTransport(posted: Posted[], token?: string) {
                     text,
                     ...(threadTs === undefined ? {} : { threadTs }),
                 });
-                return "1700000000.000100";
+                return options.ts ?? "1700000000.000100";
             },
             history: async () => [],
             replies: async () => [],
@@ -225,40 +223,44 @@ describe("say", () => {
     });
 
     test("two projects sharing a connection keep separate threads for one prompt id", async () => {
+        // One state root: the conversation map is shared, so only a project-scoped thread key keeps
+        // the two projects' threads apart.
         const first = fixture("alpha");
         const second = fixture("beta");
         const shared = join(first.home, "shared");
         mkdirSync(shared, { recursive: true });
-        // Same global config so both projects resolve, same Slack pair, same prompt id.
         writeFileSync(
             join(shared, ".devbot.global.jsonc"),
             JSON.stringify({ projects: [first.root, second.root] }),
             "utf8",
         );
+        const state = join(first.home, "state");
+        const alphaEnv = {
+            ...first.env,
+            DEV_BOT_ROOT: shared,
+            XDG_STATE_HOME: state,
+            DEV_BOT_AUTOBOT_PROMPT: "daily",
+        };
+        const betaEnv = {
+            ...second.env,
+            DEV_BOT_ROOT: shared,
+            XDG_STATE_HOME: state,
+            DEV_BOT_AUTOBOT_PROMPT: "daily",
+        };
         const posted: Posted[] = [];
-        await runSayCommand(
-            ["alpha one"],
-            {
-                ...first.env,
-                DEV_BOT_ROOT: shared,
-                DEV_BOT_AUTOBOT_PROMPT: "daily",
-            },
-            first.root,
-            recordingTransport(posted) as never,
-        );
-        await runSayCommand(
-            ["beta one"],
-            {
-                ...second.env,
-                DEV_BOT_ROOT: shared,
-                DEV_BOT_AUTOBOT_PROMPT: "daily",
-            },
-            second.root,
-            recordingTransport(posted) as never,
-        );
-        // The second post is the first message of beta's thread, not a reply in alpha's.
+        // Different timestamps, so which thread a post joins is visible in the assertion.
+        const alpha = recordingTransport(posted, { ts: "1.000000" });
+        const beta = recordingTransport(posted, { ts: "2.000000" });
+        await runSayCommand(["alpha one"], alphaEnv, first.root, alpha as never);
+        await runSayCommand(["beta one"], betaEnv, second.root, beta as never);
+        // Each project opened its own thread: neither post is a reply in the other's.
         expect(posted[0]?.threadTs).toBeUndefined();
         expect(posted[1]?.threadTs).toBeUndefined();
+        // And each later message joins its own project's thread.
+        await runSayCommand(["alpha two"], alphaEnv, first.root, alpha as never);
+        await runSayCommand(["beta two"], betaEnv, second.root, beta as never);
+        expect(posted[2]?.threadTs).toBe("1.000000");
+        expect(posted[3]?.threadTs).toBe("2.000000");
     });
 });
 

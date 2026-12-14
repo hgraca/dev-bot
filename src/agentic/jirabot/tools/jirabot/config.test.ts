@@ -1,5 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,6 +18,18 @@ import {
     parseJirabotConfig,
     parseJirabotProfiles,
 } from "./config.ts";
+
+const created: string[] = [];
+afterEach(() => {
+    for (const dir of created.splice(0))
+        rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix: string): string {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    created.push(dir);
+    return dir;
+}
 
 // Polling requires a connection, so every fixture that enables a poll carries one.
 const CONN = {
@@ -173,7 +190,7 @@ describe("loadProjects", () => {
         global: Record<string, unknown> = {},
         name = "core",
     ) {
-        const home = mkdtempSync(join(tmpdir(), "jirabot-cfg-"));
+        const home = tempDir("jirabot-cfg-");
         const root = join(home, name);
         mkdirSync(join(root, ".agents"), { recursive: true });
         writeFileSync(
@@ -198,6 +215,18 @@ describe("loadProjects", () => {
         ]);
     });
 
+    test("resolves a profile named by the project from the global config", () => {
+        const root = fixture(
+            { jirabot: "team" },
+            {
+                jirabot: {
+                    team: { poll_jira: true, ...CONN, jira_assignees: [] },
+                },
+            },
+        );
+        expect(loadProjects(root)[0]?.config.jiraBaseUrl).toBe(CONN.jira_base_url);
+    });
+
     test("skips a project that configured only the other module", () => {
         const root = fixture({
             slackbot: {
@@ -210,7 +239,7 @@ describe("loadProjects", () => {
     });
 
     test("a project without a config file is skipped", () => {
-        const home = mkdtempSync(join(tmpdir(), "jirabot-cfg-"));
+        const home = tempDir("jirabot-cfg-");
         const root = join(home, "core");
         mkdirSync(root, { recursive: true });
         writeFileSync(
@@ -237,7 +266,7 @@ describe("loadCleanupProjects", () => {
         global: Record<string, unknown> = {},
         name = "core",
     ) {
-        const home = mkdtempSync(join(tmpdir(), "jirabot-cleanup-cfg-"));
+        const home = tempDir("jirabot-cleanup-cfg-");
         const root = join(home, name);
         mkdirSync(join(root, ".agents"), { recursive: true });
         writeFileSync(
@@ -328,6 +357,19 @@ describe("loadCleanupProjects", () => {
 });
 
 describe("jirabot profile and validation edges", () => {
+    test("prefers the inline block over any profile", () => {
+        const profiles = parseJirabotProfiles({
+            jirabot: { team: { poll_jira: true, ...CONN, jira_assignees: [] } },
+        });
+        expect(
+            parseJirabotConfig(
+                { jirabot: { poll_jira: false, ...CONN, jira_assignees: [] } },
+                "p",
+                profiles,
+            )?.pollJira,
+        ).toBe(false);
+    });
+
     test("refuses an unknown, empty or inherited profile name", () => {
         expect(() => parseJirabotConfig({ jirabot: "nope" }, "p", {})).toThrow(
             'unknown profile "nope"',

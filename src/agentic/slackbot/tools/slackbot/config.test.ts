@@ -1,6 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,6 +18,18 @@ import {
     promptId,
     slackConnections,
 } from "./config.ts";
+
+const created: string[] = [];
+afterEach(() => {
+    for (const dir of created.splice(0))
+        rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(prefix: string): string {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    created.push(dir);
+    return dir;
+}
 
 const SLACK = {
     slack_user_email: "you@example.com",
@@ -202,6 +219,25 @@ describe("slackbot profiles and validation", () => {
         ).toThrow('"name" must be a non-empty string');
     });
 
+    test("prefers the inline block over any profile", () => {
+        const profiles = parseSlackbotProfiles({
+            slackbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
+        });
+        expect(
+            parseSlackbotConfig(
+                { slackbot: { poll_slack: false, prompts: [] } },
+                "p",
+                profiles,
+            )?.pollSlack,
+        ).toBe(false);
+    });
+
+    test("refuses a profile that resolves to null", () => {
+        expect(() =>
+            parseSlackbotConfig({ slackbot: "p" }, "p", { p: null }),
+        ).toThrow("must be an object or a name");
+    });
+
     test("refuses a non-object profiles map and non-object block", () => {
         expect(() => parseSlackbotProfiles({ slackbot: [] })).toThrow(
             "must be a map of profiles",
@@ -255,7 +291,7 @@ describe("slackConnections modes", () => {
 
 describe("loadProjects", () => {
     function fixture(config: Record<string, unknown>, name = "core") {
-        const home = mkdtempSync(join(tmpdir(), "slackbot-cfg-"));
+        const home = tempDir("slackbot-cfg-");
         const root = join(home, name);
         mkdirSync(join(root, ".agents"), { recursive: true });
         writeFileSync(
@@ -278,6 +314,20 @@ describe("loadProjects", () => {
         expect(loadProjects(root).map((project) => project.name)).toEqual([
             "core",
         ]);
+    });
+
+    test("resolves a profile named by the project from the global config", () => {
+        const root = fixture({ slackbot: "team" });
+        writeFileSync(
+            join(root, ".devbot.global.jsonc"),
+            JSON.stringify({
+                projects: [root],
+                slackbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
+            }),
+            "utf8",
+        );
+        const loaded = loadProjects(root);
+        expect(loaded[0]?.config.slackBotToken).toBe(SLACK.slack_bot_token);
     });
 
     test("skips a project that configures only jirabot", () => {
