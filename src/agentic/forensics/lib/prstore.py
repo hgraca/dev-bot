@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime
 import sqlite3
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "3"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS prs (
 CREATE TABLE IF NOT EXISTS pr_coverage (
   source     TEXT,
   repo       TEXT,
+  slug       TEXT DEFAULT '',
   since      TEXT,
   until      TEXT,
   fetched_at TEXT,
@@ -72,6 +73,34 @@ def check(conn: sqlite3.Connection):
     if missing:
         return "PR cache is missing table(s): %s" % ", ".join(missing)
     return None
+
+
+def stale(conn: sqlite3.Connection) -> bool:
+    """True when an older adapter wrote this cache and it must be rebuilt.
+
+    A cache from a newer schema is refused by ``check`` instead of rebuilt: a
+    downgrade must not delete data a later release can still read.
+    """
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'schema_version'").fetchone()
+    except sqlite3.Error:
+        return False
+    if row is None:
+        return False
+    try:
+        return int(row["value"]) < int(SCHEMA_VERSION)
+    except (TypeError, ValueError):
+        return False
+
+
+def reset(conn: sqlite3.Connection) -> None:
+    """Rebuild a stale cache in place.
+
+    Deleting the file would race a concurrent run into a missing file, or
+    delete the cache that run had just rebuilt.
+    """
+    conn.executescript("DROP TABLE IF EXISTS prs; DROP TABLE IF EXISTS pr_coverage;")
+    init(conn)
 
 
 def _iso(value) -> str:
@@ -132,12 +161,14 @@ def upsert_prs(conn: sqlite3.Connection, source: str, repo: str, prs: list) -> N
     conn.commit()
 
 
-def record_coverage(conn: sqlite3.Connection, source: str, repo: str, since, until) -> None:
+def record_coverage(conn: sqlite3.Connection, source: str, repo: str, since, until, slug: str = "") -> None:
     conn.execute(
-        "INSERT OR REPLACE INTO pr_coverage(source, repo, since, until, fetched_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO pr_coverage(source, repo, slug, since, until, fetched_at)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
         (
             source,
             repo,
+            slug,
             _iso(since),
             _iso(until),
             datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -146,11 +177,21 @@ def record_coverage(conn: sqlite3.Connection, source: str, repo: str, since, unt
     conn.commit()
 
 
-def covered(conn: sqlite3.Connection, source: str, repo: str) -> list:
-    """The fetched windows for a source/repo as ``(since, until)`` datetimes."""
-    rows = conn.execute(
-        "SELECT since, until FROM pr_coverage WHERE source = ? AND repo = ?", (source, repo)
-    ).fetchall()
+def covered(conn: sqlite3.Connection, source: str, repo: str, slug=None) -> list:
+    """The fetched windows for a source/repo as ``(since, until)`` datetimes.
+
+    A window fetched under another remote slug is not coverage: the repository
+    was named something else then.
+    """
+    if slug is None:
+        rows = conn.execute(
+            "SELECT since, until FROM pr_coverage WHERE source = ? AND repo = ?", (source, repo)
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT since, until FROM pr_coverage WHERE source = ? AND repo = ? AND slug = ?",
+            (source, repo, slug),
+        ).fetchall()
     intervals = []
     for row in rows:
         start, end = _parse(row["since"]), _parse(row["until"])

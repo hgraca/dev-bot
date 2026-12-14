@@ -116,17 +116,21 @@ def _shape(node: dict) -> dict:
     }
 
 
-def search_merged(slug: str, since: str, until: str) -> list:
-    """Every PR merged in ``[since, until]`` for the slug, across all pages.
+def _merged_query(slug: str, since: str, until: str) -> str:
+    return "repo:%s is:pr is:merged merged:%s..%s" % (slug, since, until)
 
-    The query also returns the repository itself, so an inaccessible or
-    misspelled slug fails loudly instead of looking like "no PRs merged".
+
+def search_merged(slug: str, since: str, until: str) -> list:
+    """Every PR merged in ``[since, until]``, across all pages.
+
+    A renamed repo costs one retry: search ignores renames.
     """
-    owner, _, name = slug.partition("/")
-    query = "repo:%s is:pr is:merged merged:%s..%s" % (slug, since, until)
+    query = _merged_query(slug, since, until)
     prs = []
     cursor = None
+    renamed = False
     while True:
+        owner, _, name = slug.partition("/")
         args = [
             _gh(),
             "api",
@@ -153,8 +157,14 @@ def search_merged(slug: str, since: str, until: str) -> list:
         except ValueError:
             raise RuntimeError("gh returned non-JSON")
         data = doc.get("data") or {}
-        if not data.get("repository"):
+        repository = data.get("repository")
+        if not repository:
             raise RuntimeError("repository '%s' not found or not accessible" % slug)
+        canonical = repository.get("nameWithOwner") or ""
+        if canonical and canonical != slug and not renamed:
+            slug, query, cursor, renamed = canonical, _merged_query(canonical, since, until), None, True
+            prs = []
+            continue
         page = data.get("search") or {}
         for node in page.get("nodes") or []:
             prs.append(_shape(node))

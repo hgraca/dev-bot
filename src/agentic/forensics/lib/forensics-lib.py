@@ -16,6 +16,7 @@ import csv
 import datetime
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -721,7 +722,52 @@ def _print_table(rows: list, columns) -> None:
         print("| " + " | ".join(_cell(row.get(column)) for column in columns) + " |")
 
 
-def _pr_rows(plugin: dict, repo: str, since, until, db_path: str, refresh: bool = False) -> tuple:
+_GITHUB_RE = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?github\.com[:/]", re.IGNORECASE)
+_SLUG_RE = re.compile(r"[:/]([^/:]+/[^/:]+)$")
+
+
+def _remote_slug(project: str) -> str:
+    """The owner/repo the origin remote names, or '' when it is not GitHub."""
+    proc = subprocess.run(
+        ["git", "-C", project, "remote", "get-url", "origin"], capture_output=True, text=True
+    )
+    url = (proc.stdout or "").strip()
+    if not _GITHUB_RE.match(url):
+        return ""
+    match = _SLUG_RE.search(url)
+    if not match:
+        return ""
+    slug = match.group(1)
+    return slug[:-4] if slug.endswith(".git") else slug
+
+
+def _lock_cache(db_path: str):
+    """An exclusive handle on the cache, or None where the OS has no locks.
+
+    Two runs migrating one cache must not rebuild it at once: the second
+    reset would drop rows the first had just fetched.
+    """
+    try:
+        import fcntl
+    except ImportError:
+        return None
+    handle = open(db_path + ".lock", "a")
+    fcntl.flock(handle, fcntl.LOCK_EX)
+    return handle
+
+
+def _unlock_cache(handle) -> None:
+    if handle is None:
+        return
+    import fcntl
+
+    fcntl.flock(handle, fcntl.LOCK_UN)
+    handle.close()
+
+
+def _pr_rows(
+    plugin: dict, repo: str, since, until, db_path: str, refresh: bool = False, slug: str = ""
+) -> tuple:
     """(merged rows in the window, warnings). Raises RuntimeError on failure.
 
     The cache is refreshed only for the spans of the window it does not already
@@ -730,46 +776,52 @@ def _pr_rows(plugin: dict, repo: str, since, until, db_path: str, refresh: bool 
     source = plugin.get("source") or "github"
     _ensure_self_ignored(db_path)
 
-    fresh = not os.path.exists(db_path) or os.path.getsize(db_path) == 0
-    conn = prstore.connect(db_path)
-    warnings = []
+    lock = _lock_cache(db_path)
     try:
-        if fresh:
-            prstore.init(conn)
-        else:
-            problem = prstore.check(conn)
-            if problem:
-                raise RuntimeError(problem)
+        fresh = not os.path.exists(db_path) or os.path.getsize(db_path) == 0
+        conn = prstore.connect(db_path)
+        warnings = []
+        try:
+            if fresh:
+                prstore.init(conn)
+            else:
+                problem = prstore.check(conn)
+                if problem and prstore.stale(conn):
+                    prstore.reset(conn)
+                elif problem:
+                    raise RuntimeError(problem)
 
-        gaps = (
-            [(since, until)]
-            if refresh
-            else metrics.subtract_intervals(since, until, prstore.covered(conn, source, repo))
-        )
+            gaps = (
+                [(since, until)]
+                if refresh
+                else metrics.subtract_intervals(since, until, prstore.covered(conn, source, repo, slug))
+            )
 
-        fetch_errors = []
-        for gap_since, gap_until in gaps:
-            payload = {"project": repo, "since": gap_since.isoformat(), "until": gap_until.isoformat()}
-            proc = _run_plugin_stdin(plugin["path"], payload, "fetch")
-            doc = {}
-            if (proc.stdout or "").strip():
-                try:
-                    doc = json.loads(proc.stdout)
-                except ValueError:
-                    doc = {}
-            if proc.returncode != 0 or doc.get("ok") is False:
-                fetch_errors.append(doc.get("error") or (proc.stderr or "").strip() or "source fetch failed")
-                continue
-            warnings += ["%s: %s" % (source, message) for message in doc.get("errors") or []]
-            prstore.upsert_prs(conn, source, repo, doc.get("pull_requests") or [])
-            prstore.record_coverage(conn, source, repo, gap_since, gap_until)
+            fetch_errors = []
+            for gap_since, gap_until in gaps:
+                payload = {"project": repo, "since": gap_since.isoformat(), "until": gap_until.isoformat()}
+                proc = _run_plugin_stdin(plugin["path"], payload, "fetch")
+                doc = {}
+                if (proc.stdout or "").strip():
+                    try:
+                        doc = json.loads(proc.stdout)
+                    except ValueError:
+                        doc = {}
+                if proc.returncode != 0 or doc.get("ok") is False:
+                    fetch_errors.append(doc.get("error") or (proc.stderr or "").strip() or "source fetch failed")
+                    continue
+                warnings += ["%s: %s" % (source, message) for message in doc.get("errors") or []]
+                prstore.upsert_prs(conn, source, repo, doc.get("pull_requests") or [])
+                prstore.record_coverage(conn, source, repo, gap_since, gap_until, slug)
 
-        if fetch_errors:
-            raise RuntimeError("; ".join(fetch_errors))
+            if fetch_errors:
+                raise RuntimeError("; ".join(fetch_errors))
 
-        rows = prstore.query_merged(conn, source, repo, since, until)
+            rows = prstore.query_merged(conn, source, repo, since, until)
+        finally:
+            conn.close()
     finally:
-        conn.close()
+        _unlock_cache(lock)
     return rows, warnings
 
 
@@ -810,7 +862,9 @@ def cmd_prs(args: list) -> int:
 
     db_path = opts.get("db") if isinstance(opts.get("db"), str) else os.path.join(repo, ".forensics", "prs.sqlite")
     try:
-        rows, warnings = _pr_rows(plugin, repo, since, until, db_path, bool(opts.get("refresh")))
+        rows, warnings = _pr_rows(
+            plugin, repo, since, until, db_path, bool(opts.get("refresh")), _remote_slug(repo)
+        )
     except RuntimeError as exc:
         print("ERROR: %s" % exc, file=sys.stderr)
         return 1
@@ -1050,7 +1104,7 @@ def _commit_activity(conn: sqlite3.Connection):
 def _pr_activity(plugin: dict, repo: str, since, until) -> tuple:
     """(per-author PR rows for the window, warnings)."""
     db_path = os.path.join(repo, ".forensics", "prs.sqlite")
-    rows, warnings = _pr_rows(plugin, repo, since, until, db_path)
+    rows, warnings = _pr_rows(plugin, repo, since, until, db_path, False, _remote_slug(repo))
     total, authors = _pr_report(rows, since, until)
     return [dict(total, author="TOTAL")] + authors, warnings
 

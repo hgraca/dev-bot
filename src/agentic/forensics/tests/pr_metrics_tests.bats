@@ -221,3 +221,211 @@ assert doc["authors"] == [], doc["authors"]
 '
   rm -rf "$repo"
 }
+
+# An offline `gh` for a repository that has been renamed: the GraphQL lookup
+# follows the rename (so `repository()` answers the canonical name) but the
+# search index does not, so a query on the superseded name returns no rows.
+_write_fake_gh_renamed() {
+  local bin="$1" log="$2" canonical="$3"
+  cat >"${bin}/gh" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "${log}"
+case "\${1:-}" in
+  api)
+    if [[ "\$*" == *"repo:${canonical}"* ]]; then
+      cat <<JSON
+{"data":{"repository":{"nameWithOwner":"${canonical}"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":1,"author":{"login":"hgraca"},"createdAt":"2026-09-25T14:13:33Z","mergedAt":"2026-09-25T14:36:11Z","additions":10,"deletions":2,"changedFiles":3,"url":"https://example.invalid/pull/1","commits":{"totalCount":7}}]}}}
+JSON
+    else
+      cat <<JSON
+{"data":{"repository":{"nameWithOwner":"${canonical}"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}
+JSON
+    fi
+    ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod +x "${bin}/gh"
+}
+
+@test "prs: a remote naming a former repo name searches the canonical name" {
+  local repo bin log
+  repo="$(mktemp -d)"
+  bin="$(mktemp -d)"
+  log="${bin}/calls.log"
+  git -C "$repo" init -q
+  git -C "$repo" remote add origin "git@github.com:GET-E/exchange-rate.git"
+  _write_fake_gh_renamed "$bin" "$log" "GET-E/exchange-rates"
+
+  _run_prs "$repo" "$bin" --since 2026-09-21 --until 2026-09-25 --format json
+  assert_success
+  echo "${output}" | python3 -c '
+import json, sys
+doc = json.load(sys.stdin)
+assert doc["ok"] is True, doc
+assert doc["total"]["prs"] == 1, doc["total"]   # not zero from the superseded name
+'
+  run grep -F "repo:GET-E/exchange-rates" "$log"
+  assert_success
+  run grep -c "^api" "$log"
+  assert_output "2"   # the superseded name once, then the canonical one
+  rm -rf "$repo" "$bin"
+}
+
+@test "prs: a cache written by an older adapter is rebuilt, not trusted" {
+  local repo bin log
+  repo="$(mktemp -d)"
+  bin="$(mktemp -d)"
+  log="${bin}/calls.log"
+  _init_repo_with_remote "$repo"
+  _write_fake_gh "$bin" "$log"
+  mkdir -p "${repo}/.forensics"
+  env PYTHONPATH="${MODULE_DIR}/lib" python3 - "$repo" <<'PY'
+import sys
+
+import gitmine
+import prstore
+
+key = gitmine.toplevel(sys.argv[1])
+conn = prstore.connect(sys.argv[1] + "/.forensics/prs.sqlite")
+prstore.init(conn)
+prstore.record_coverage(conn, "github", key, "2026-09-21T00:00:00+00:00",
+                        "2026-09-25T23:59:59+00:00")
+conn.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version'")
+conn.commit()
+conn.close()
+PY
+
+  _run_prs "$repo" "$bin" --since 2026-09-21 --until 2026-09-25 --format json
+  assert_success
+  echo "${output}" | python3 -c '
+import json, sys
+doc = json.load(sys.stdin)
+assert doc["total"]["prs"] == 1, doc["total"]   # the covered-zero cache was dropped
+'
+  run grep -c "^api" "$log"
+  assert_output "1"
+  rm -rf "$repo" "$bin"
+}
+
+@test "prs: a cache written by a newer adapter is refused, not deleted" {
+  local repo bin log
+  repo="$(mktemp -d)"
+  bin="$(mktemp -d)"
+  log="${bin}/calls.log"
+  _init_repo_with_remote "$repo"
+  _write_fake_gh "$bin" "$log"
+  mkdir -p "${repo}/.forensics"
+  env PYTHONPATH="${MODULE_DIR}/lib" python3 - "$repo" <<'PY'
+import sys
+
+import prstore
+
+conn = prstore.connect(sys.argv[1] + "/.forensics/prs.sqlite")
+prstore.init(conn)
+conn.execute("UPDATE meta SET value = '99' WHERE key = 'schema_version'")
+conn.commit()
+conn.close()
+PY
+
+  _run_prs "$repo" "$bin" --since 2026-09-21 --until 2026-09-25 --format json
+  assert_failure
+  [[ "$output" == *"schema_version"* ]]
+  [ -f "${repo}/.forensics/prs.sqlite" ]
+  [ ! -s "$log" ]   # the provider was never reached
+  rm -rf "$repo" "$bin"
+}
+
+@test "prs: a stale cache missing its tables is rebuilt, not a traceback" {
+  local repo bin log
+  repo="$(mktemp -d)"
+  bin="$(mktemp -d)"
+  log="${bin}/calls.log"
+  _init_repo_with_remote "$repo"
+  _write_fake_gh "$bin" "$log"
+  mkdir -p "${repo}/.forensics"
+  env PYTHONPATH="${MODULE_DIR}/lib" python3 - "$repo" <<'PY'
+import sqlite3
+import sys
+
+conn = sqlite3.connect(sys.argv[1] + "/.forensics/prs.sqlite")
+conn.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+conn.execute("INSERT INTO meta VALUES ('schema_version', '1')")
+conn.commit()
+conn.close()
+PY
+
+  _run_prs "$repo" "$bin" --since 2026-09-21 --until 2026-09-25 --format json
+  assert_success
+  [[ "$output" != *"Traceback"* ]]
+  echo "${output}" | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["total"]["prs"] == 1
+'
+  rm -rf "$repo" "$bin"
+}
+
+@test "prs: cached coverage under a former remote slug is not trusted" {
+  local repo bin log
+  repo="$(mktemp -d)"
+  bin="$(mktemp -d)"
+  log="${bin}/calls.log"
+  _init_repo_with_remote "$repo"
+  _write_fake_gh "$bin" "$log"
+  mkdir -p "${repo}/.forensics"
+  env PYTHONPATH="${MODULE_DIR}/lib" python3 - "$repo" <<'PY'
+import sys
+
+import gitmine
+import prstore
+
+key = gitmine.toplevel(sys.argv[1])
+conn = prstore.connect(sys.argv[1] + "/.forensics/prs.sqlite")
+prstore.init(conn)
+prstore.record_coverage(conn, "github", key, "2026-09-21T00:00:00+00:00",
+                        "2026-09-25T23:59:59+00:00", "GET-E/core-old")
+conn.close()
+PY
+
+  _run_prs "$repo" "$bin" --since 2026-09-21 --until 2026-09-25 --format json
+  assert_success
+  echo "${output}" | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["total"]["prs"] == 1, "coverage from the old slug was trusted"
+'
+  run grep -c "^api" "$log"
+  assert_output "1"
+  rm -rf "$repo" "$bin"
+}
+
+@test "prs: the remote slug parses scp, https and port-form github origins" {
+  local repo
+  repo="$(mktemp -d)"
+  git -C "$repo" init -q
+  run env PYTHONPATH="${MODULE_DIR}/lib" python3 - "$repo" "${MODULE_DIR}/lib" <<'PY'
+import importlib.util
+import os
+import subprocess
+import sys
+
+repo, lib = sys.argv[1], sys.argv[2]
+spec = importlib.util.spec_from_file_location("forensics_lib", os.path.join(lib, "forensics-lib.py"))
+fl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fl)
+cases = {
+    "git@github.com:GET-E/core.git": "GET-E/core",
+    "https://github.com/GET-E/core.git": "GET-E/core",
+    "https://github.com/GET-E/core": "GET-E/core",
+    "ssh://git@github.com:22/GET-E/core.git": "GET-E/core",
+    "https://github.com:443/GET-E/core": "GET-E/core",
+    "https://gitlab.com/GET-E/core.git": "",
+}
+for url, want in cases.items():
+    subprocess.run(["git", "-C", repo, "remote", "remove", "origin"], capture_output=True)
+    subprocess.run(["git", "-C", repo, "remote", "add", "origin", url], check=True)
+    got = fl._remote_slug(repo)
+    assert got == want, (url, got, want)
+PY
+  [ "$status" -eq 0 ]
+  rm -rf "$repo"
+}

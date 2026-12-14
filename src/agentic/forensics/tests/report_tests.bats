@@ -157,6 +157,39 @@ assert process == activity, (process, activity)
   assert_output --partial "unavailable"
 }
 
+@test "report --with-prs: records the remote slug it fetched under" {
+  local repo db bin log
+  repo="$(mktemp -d)"
+  db="$(mktemp -d)/d.sqlite"
+  bin="$(mktemp -d)"
+  log="${bin}/calls.log"
+  _mined "$repo" "$db"
+  git -C "$repo" remote add origin git@github.com:octocat/widget.git
+  cat >"${bin}/gh" <<SH
+#!/usr/bin/env bash
+echo "\$*" >> "${log}"
+case "\${1:-}" in
+  api) echo '{"data":{"repository":{"nameWithOwner":"octocat/widget"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}' ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod +x "${bin}/gh"
+
+  run env FORENSICS_GH="${bin}/gh" bash "${TOOL}" report "$db" --with-prs
+  assert_success
+  env PYTHONPATH="${MODULE_DIR}/lib" python3 - "$repo" <<'PY'
+import sys
+
+import prstore
+
+conn = prstore.connect(sys.argv[1] + "/.forensics/prs.sqlite")
+slugs = [row["slug"] for row in conn.execute("SELECT slug FROM pr_coverage")]
+assert slugs == ["octocat/widget"], slugs
+conn.close()
+PY
+  rm -rf "$repo" "$bin"
+}
+
 @test "report --with-prs: a partial provider fetch is stated, not hidden" {
   local repo db
   repo="$(mktemp -d)"
