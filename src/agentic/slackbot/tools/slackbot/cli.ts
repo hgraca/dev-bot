@@ -346,8 +346,12 @@ export async function runTickCommand(env: CliEnv = process.env) {
     const projects = loadProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
-    const groups = slackConnections(projects, (value) =>
-        resolveEnvReference(value, envWithFile(env)),
+    // `all`, not the polling view: a task with a configured pair still has a park to find even when
+    // `poll_slack` is off.
+    const groups = slackConnections(
+        projects,
+        (value) => resolveEnvReference(value, envWithFile(env)),
+        "all",
     ).map((group) => ({
         ...group,
         key: connectionKey(group.connection.email, group.connection.token),

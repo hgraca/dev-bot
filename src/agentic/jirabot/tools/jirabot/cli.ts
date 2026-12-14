@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import {
     effectiveAssignees,
     jiraConnections,
+    loadAllProjects,
     loadProjects,
     type JirabotProject,
     type JiraConnection,
@@ -460,7 +461,8 @@ export async function runCleanupCommand(
         return { deleted: [], kept: 0 };
     }
 
-    // Cleanup must not delete a session a tick is using right now.
+    // Cleanup must not delete a session a tick is using right now — and the two modules share the
+    // session store, so it takes both locks.
     const lock = acquireMutex(
         join(stateRoot(env), "devbot", "jirabot", "tick.lock"),
     );
@@ -469,7 +471,18 @@ export async function runCleanupCommand(
         return { deleted: [], kept: 0 };
     }
     try {
-        return await cleanupLocked(env, root);
+        const slackLock = acquireMutex(
+            join(stateRoot(env), "devbot", "slackbot", "tick.lock"),
+        );
+        if (!slackLock) {
+            console.warn("WARN: a slackbot tick is running — skipping cleanup");
+            return { deleted: [], kept: 0 };
+        }
+        try {
+            return await cleanupLocked(env, root);
+        } finally {
+            slackLock.release();
+        }
     } finally {
         lock.release();
     }
@@ -480,6 +493,11 @@ async function cleanupLocked(
     root: string,
 ): Promise<CleanupReport> {
     const managed = loadProjects(root, (message) =>
+        console.warn(`WARN: ${message}`),
+    );
+    // Every registered project, not only the ones polling tickets: a session SlackBot started is in
+    // the same store and would otherwise never be considered.
+    const registered = loadAllProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
     // Cleanup must cover every site it scans, so it polls all configured connections, not only the
@@ -526,12 +544,19 @@ async function cleanupLocked(
     const owned = readSessionIndex(env);
     const projectBySession = new Map<string, JirabotProject>();
     const sessions: SessionSummary[] = [];
-    for (const project of managed) {
-        // A project with no connection cannot have its referenced sessions known, so its sessions are
-        // never candidates — deleting them would be deleting on partial evidence.
-        if (!project.config.jiraBaseUrl) {
+    for (const project of registered) {
+        // A session is referenced through a ticket's state or a task's park. A project that configures
+        // neither cannot have its references known, so its sessions are never candidates — deleting
+        // them would be deleting on partial evidence.
+        const raw = project.raw as Record<string, unknown> | null;
+        const jira = raw?.jirabot as Record<string, unknown> | undefined;
+        const slack = raw?.slackbot as Record<string, unknown> | undefined;
+        const referencesKnown =
+            typeof jira?.jira_base_url === "string" ||
+            typeof slack?.slack_bot_token === "string";
+        if (!referencesKnown) {
             console.warn(
-                `WARN: ${project.name} has no Jira connection — its sessions are excluded from cleanup`,
+                `WARN: ${project.name} configures neither a Jira nor a Slack connection — its sessions are excluded from cleanup`,
             );
             continue;
         }
@@ -551,7 +576,10 @@ async function cleanupLocked(
         )) {
             if (!owned.has(session.id) || projectBySession.has(session.id))
                 continue;
-            projectBySession.set(session.id, project);
+            projectBySession.set(
+                session.id,
+                project as unknown as JirabotProject,
+            );
             sessions.push(session);
         }
     }

@@ -174,6 +174,43 @@ export function parseManagedProjects(
     });
 }
 
+/** A registered project with the host it runs, before any module's block is read. */
+export interface RegisteredProject extends ManagedProject {
+    harness: Harness;
+    /** The project's own config, untouched: a caller that needs another module's block reads it here. */
+    raw: unknown;
+}
+
+/**
+ * Every managed project in the global config, whatever modules its own config selects.
+ *
+ * Housekeeping needs this: a session is in the shared store whichever module started it, so the
+ * clean-up pass has to see the projects of both.
+ */
+export function collectRegisteredProjects(
+    globalConfig: unknown,
+    readProjectConfig: (projectPath: string) => unknown | null,
+    source = "global config",
+    onError?: (message: string) => void,
+): RegisteredProject[] {
+    const projects: RegisteredProject[] = [];
+    for (const project of parseManagedProjects(globalConfig, source)) {
+        try {
+            const raw = readProjectConfig(project.path);
+            if (raw === null) continue;
+            projects.push({
+                ...project,
+                devbotDir: readDevbotDir(raw, project.devbotDir),
+                harness: harnessFor(raw, globalConfig),
+                raw,
+            });
+        } catch (error) {
+            onError?.(`${project.path}: ${(error as Error).message}`);
+        }
+    }
+    return projects;
+}
+
 /**
  * Walk the managed projects and keep those whose block is present and active.
  *

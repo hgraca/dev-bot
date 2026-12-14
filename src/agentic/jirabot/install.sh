@@ -114,9 +114,11 @@ main() {
 
   local current filtered tmp
   current="$("${crontab}" -l 2>/dev/null || true)"
+  # The split renamed this block; a block left under the old marker would keep firing a tick for a
+  # module that no longer exists, so it is dropped along with our own previous one.
   filtered="$(printf '%s\n' "${current}" | awk -v begin="${MARKER_BEGIN}" -v end="${MARKER_END}" '
-    $0 == begin { skipping = 1; next }
-    $0 == end { skipping = 0; next }
+    $0 == begin || $0 == "# >>> devbot:autobot >>>" { skipping = 1; next }
+    $0 == end || $0 == "# <<< devbot:autobot <<<" { skipping = 0; next }
     !skipping { print }
   ')"
 

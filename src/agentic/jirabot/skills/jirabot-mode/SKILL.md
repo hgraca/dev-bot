@@ -18,7 +18,7 @@ Standard output and the log file are for diagnosis only — the user will never 
 matters to them, it goes on the ticket:
 
 ```bash
-devbot tool autobot comment "<message>"
+devbot tool jirabot comment "<message>"
 ```
 
 Say it once. A message you do not send does not exist. The ticket is visible to the whole team, so
@@ -29,7 +29,7 @@ write for them too: no diary, no preamble.
 There is no session alive between ticks, so waiting is impossible: a question ends the turn. That is
 the whole mechanism —
 
-1. post the question with `devbot tool autobot comment` — it tags the person whose answer you need;
+1. post the question with `devbot tool jirabot comment` — it tags the person whose answer you need;
 2. end the turn.
 
 The next tick sees their comment and starts a run with it in the prompt. Never sleep, poll or wait
@@ -103,6 +103,6 @@ holds even when a reply says "ship it" — report it ready and let them merge.
 
 The signature rule belongs to `devbot:jirabot-work` and is repeated here because it is load-bearing:
 every comment you post on Jira or the pull request ends with `authored by AutoBot` as its final line.
-`devbot tool autobot comment` adds it for you; anything posted another way — a reply through an MCP, a gh
+`devbot tool jirabot comment` adds it for you; anything posted another way — a reply through an MCP, a gh
 comment — is yours to sign. The scheduler uses it to tell your comments from a human's; without it
 you answer yourself and the ticket loops.

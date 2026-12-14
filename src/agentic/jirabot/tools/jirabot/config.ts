@@ -11,7 +11,9 @@ import { join } from "node:path";
 
 import {
     collectProjects,
+    collectRegisteredProjects,
     parseJsonc,
+    type RegisteredProject,
     type SelectedProject,
 } from "../../../../_shared/autobot/config.ts";
 
@@ -246,6 +248,31 @@ export function effectiveAssignees(projects: JirabotProject[]): string[] {
 /** True when the block does any work. An all-defaults block is inert. */
 export function isJirabotActive(config: JirabotConfig): boolean {
     return config.pollJira || config.pollGithub;
+}
+
+/**
+ * Every registered project, for the clean-up pass: it lists sessions from the shared store, so it
+ * must see the projects of both modules, not only the ones that poll tickets.
+ */
+export function loadAllProjects(
+    root: string,
+    onError?: (message: string) => void,
+): RegisteredProject[] {
+    const globalPath = join(root, ".devbot.global.jsonc");
+    if (!existsSync(globalPath)) {
+        throw new Error(`no global configuration at ${globalPath}`);
+    }
+    return collectRegisteredProjects(
+        parseJsonc(readFileSync(globalPath, "utf8")),
+        (projectPath) => {
+            const file = join(projectPath, ".devbot.project.jsonc");
+            return existsSync(file)
+                ? parseJsonc(readFileSync(file, "utf8"))
+                : null;
+        },
+        "global config",
+        onError,
+    );
 }
 
 /**

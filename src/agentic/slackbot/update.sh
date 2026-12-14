@@ -10,7 +10,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/functions.sh"
 
 main() {
-  _info "jirabot — update"
+  _info "slackbot — update"
   "$(dirname "${BASH_SOURCE[0]}")/install.sh"
 }
 

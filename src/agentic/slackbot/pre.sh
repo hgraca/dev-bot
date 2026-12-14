@@ -17,7 +17,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/functions.sh"
 
 main() {
-  _info "jirabot — prerequisites"
+  _info "slackbot — prerequisites"
 
   local failed=0
   local bin
@@ -26,7 +26,7 @@ main() {
     if command -v "$bin" >/dev/null 2>&1; then
       _ok "$bin"
     else
-      _error "$bin not found — required to run and schedule jirabot"
+      _error "$bin not found — required to run and schedule slackbot"
       failed=1
     fi
   done
@@ -35,7 +35,7 @@ main() {
     if command -v "$bin" >/dev/null 2>&1; then
       _ok "$bin"
     else
-      _warn "$bin not found — required at runtime by jirabot ticks"
+      _warn "$bin not found — required at runtime by slackbot ticks"
     fi
   done
 
