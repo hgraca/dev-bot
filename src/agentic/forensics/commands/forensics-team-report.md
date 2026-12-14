@@ -17,9 +17,29 @@ gh repo list <owner> --limit 200 --json name,isArchived,isFork,updatedAt
 devbot tool list-projects --json
 ```
 
-Match repos to tracked projects by directory name, then present **one table** — repo, last push,
-tracked or not — and ask which to include. Offer every non-archived, non-fork repo as the default,
-and never proceed on a repo set the user has not named.
+Match repos to tracked projects by directory name. Then mark the **auto-deploying GitOps repos**
+as out of scope before presenting anything: a repo whose commit to the default branch deploys by
+machine is deployment plumbing, not product or library code.
+
+Exclude a repo only on configuration that shows its default branch deployments happen by themselves:
+an Argo CD `Application`/`ApplicationSet` with `syncPolicy.automated` targeting this repo, a Flux
+`Kustomization` reconciling this repo with apply on, or a workflow triggered by a push to the
+default branch whose job deploys. A manual-sync Application, a Flux `GitRepository` alone or a
+standalone manifest is not evidence — each can sit unused, or point at another repo. Decide from
+file contents, not names: list the paths with
+`gh api repos/<owner>/<repo>/git/trees/<default>?recursive=1` — `<default>` is
+`gh api repos/<owner>/<repo> --jq .default_branch` — then read the candidates with
+`gh api -H 'Accept: application/vnd.github.raw' repos/<owner>/<repo>/contents/<path>?ref=<default>`.
+A directory such as `argocd/`, `apps/` or a kustomize/helm tree is only a place to look, never the
+evidence; it is the manifest or workflow content that confirms the exclusion. Infrastructure and
+observability repos (charts, dashboards, tooling) stay in — only an automatic deployment on push
+puts a repo out.
+
+Never ask whether to exclude them; exclude them and say so. Present **one table** — repo, last
+push, tracked or not, status (`in scope` or `excluded — deploys on push`). The default selection is
+every non-archived, non-fork in-scope repo; the excluded ones stay out of it, and the user has to
+name one to bring it in. Then ask which to include. Never proceed on a repo set the user has not
+named. A repo the user names explicitly is included even when the default dropped it.
 
 Ask one more question before the run starts, in the same round:
 
@@ -83,8 +103,8 @@ recommendations** — it owns what each view means and how a figure becomes a re
 
 ## 7. Report back
 
-Give the file path, the figures that justified each conclusion, and the repos that were cloned or
-skipped. Change nothing in version control.
+Give the file path, the figures that justified each conclusion, the repos that were cloned or
+skipped, naming the GitOps repos excluded by default. Change nothing in version control.
 
 ## Notes
 

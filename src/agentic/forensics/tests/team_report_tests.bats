@@ -36,6 +36,61 @@ setup() {
   grep -q 'ask which to include' "$COMMAND"
 }
 
+@test "the command excludes auto-deploying gitops repos by default" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"auto-deploying GitOps repos"* ]]
+  [[ "$output" == *'`syncPolicy.automated`'* ]]
+  [[ "$output" == *'a Flux `Kustomization` reconciling this repo with apply on'* ]]
+  [[ "$output" == *"a workflow triggered by a push to the default branch whose job deploys"* ]]
+}
+
+@test "the command refuses manual-sync or source-only manifests as evidence" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"Exclude a repo only on configuration that shows its default branch"* ]]
+  [[ "$output" == *"A manual-sync Application, a Flux \`GitRepository\` alone"* ]]
+  [[ "$output" == *"is not evidence"* ]]
+}
+
+@test "the command checks repo contents, not names, and defines the default branch" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"Decide from file contents, not names"* ]]
+  [[ "$output" == *"git/trees/<default>?recursive=1"* ]]
+  [[ "$output" == *"--jq .default_branch"* ]]
+  [[ "$output" == *"only a place to look, never the evidence"* ]]
+}
+
+@test "the command never asks whether to exclude gitops repos, it says so" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"Never ask whether to exclude them; exclude them and say so."* ]]
+}
+
+@test "the command keeps infrastructure and observability repos in scope" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"Infrastructure and observability repos"* ]]
+  [[ "$output" == *"only an automatic deployment on push puts a repo out"* ]]
+}
+
+@test "the command includes an explicitly named repo even when the default dropped it" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"names explicitly is included even when the default dropped it"* ]]
+}
+
+@test "the command's repo table carries the in-scope/excluded status column" {
+  grep -qF '`in scope`' "$COMMAND"
+  grep -qF '`excluded — deploys on push`' "$COMMAND"
+}
+
+@test "the default selection holds only in-scope repos" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"The default selection is every non-archived, non-fork in-scope repo"* ]]
+  [[ "$output" == *"the excluded ones stay out of it"* ]]
+}
+
+@test "the command reports the gitops repos it excluded by default" {
+  run bash -c "tr '\n' ' ' < '$COMMAND'"
+  [[ "$output" == *"naming the GitOps repos excluded by default"* ]]
+}
+
 @test "the command points at the forensics skill instead of restating the views" {
   grep -qF 'devbot:forensics' "$COMMAND"
   ! grep -qF 'Tornhill' "$COMMAND"
