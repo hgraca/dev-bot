@@ -11,7 +11,7 @@
     "type": "repo",
     "commit_memory": false,
     "workflow": "worktrees", // worktrees | branch-fallback-worktrees | trunk — how a task is carried end to end; see the Workflows section of the software-development skill
-    "allow_force_push": false, // let the agent force-push through the git-force-push tool; the shell guard stays on and the default branch stays protected
+    "allow_force_push": false // let the agent force-push through the git-force-push tool; the shell guard stays on and the default branch stays protected
   },
   "ollama_local_api": "http://localhost:18434", // Ollama API endpoint for model pulls; read only by the opencodebase-index engine — inert when another codebase engine is selected
   "codebase_index_provider": "codebase-memory", // opencodebase-index | codebase-memory (absent => codebase-memory); pin "opencodebase-index" to keep the Ollama-based engine
@@ -40,10 +40,10 @@
     "signoz": false,
     "sonarqube": false,
     "svelte": false,
-    "vite": false,
+    "vite": false
   },
   "auto_recover": {
-    "max_attempts": 5,
+    "max_attempts": 5
   },
   "projects": [],
   // Data sources offered to agents, through the shared MCP Toolbox gateway.
@@ -181,91 +181,91 @@
   "guards": [
     {
       "regex": "rm -rf",
-      "message": "rm -rf is blocked",
+      "message": "rm -rf is blocked"
     },
     {
       "regex": "sudo .*",
-      "message": "sudo is blocked",
+      "message": "sudo is blocked"
     },
     {
       // Cluster access is MCP-only: each cluster is a `kctl-<key>` server
       // whose `kubectl` tool applies the project's kubeconfig and that
       // cluster's context. The leading group catches `VAR=x kubectl ...`.
       "regex": "(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(?:\\S*/)?kubectl(?:\\s|$)",
-      "message": "kubectl is blocked — use the kctl-<key> MCP server (its single `kubectl` tool takes kubectl's own args) instead of running kubectl in a shell. The module's memory has the rules.",
+      "message": "kubectl is blocked — use the kctl-<key> MCP server (its single `kubectl` tool takes kubectl's own args) instead of running kubectl in a shell. The module's memory has the rules."
     },
     {
       // The CLI runs kubectl too, so a shell call to it is the same bypass —
       // `env` and `contexts` stay available, they only print paths.
       "regex": "(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*(?:\\S*/)?devbot\\s+kctl\\s+(?:run|exec)\\b",
-      "message": "devbot kctl run/exec is blocked for agents — use the kctl-<key> MCP server. `devbot kctl env|contexts` still prints the kubeconfig and the cluster list.",
+      "message": "devbot kctl run/exec is blocked for agents — use the kctl-<key> MCP server. `devbot kctl env|contexts` still prints the kubeconfig and the cluster list."
     },
     {
       "regex": "(?<![*\\w])qmd(?![*\\w])",
-      "message": "qmd is BM25-only and not agent-invokable — use the search-memories tool for memory recall.",
-    },
+      "message": "qmd is BM25-only and not agent-invokable — use the search-memories tool for memory recall."
+    }
   ],
   "external_modules": {
     "addyosmani": {
       "url": "https://github.com/addyosmani/agent-skills.git",
       "paths": {
         "agents": "agents",
-        "skills": "skills",
-      },
+        "skills": "skills"
+      }
     },
     "mindrally-svelte": {
       "url": "https://github.com/mindrally/skills.git",
       "paths": {
-        "skills": "svelte",
-      },
+        "skills": "svelte"
+      }
     },
     "sveltekit-structure": {
       "url": "https://github.com/spences10/svelte-skills-kit.git",
       "paths": {
-        "skills": "plugins/svelte-skills/skills/sveltekit-structure",
-      },
+        "skills": "plugins/svelte-skills/skills/sveltekit-structure"
+      }
     },
     "svelte5-best-practices": {
       "url": "https://github.com/ejirocodes/agent-skills.git",
       "paths": {
-        "skills": "svelte/skills/svelte5-best-practices",
-      },
+        "skills": "svelte/skills/svelte5-best-practices"
+      }
     },
     "mindrally-react": {
       "url": "https://github.com/mindrally/skills.git",
       "paths": {
-        "skills": "react",
-      },
+        "skills": "react"
+      }
     },
     "mindrally-nextjs": {
       "url": "https://github.com/mindrally/skills.git",
       "paths": {
-        "skills": "nextjs-react-typescript",
-      },
+        "skills": "nextjs-react-typescript"
+      }
     },
     "mindrally-react-best-practices": {
       "url": "https://github.com/mindrally/skills.git",
       "paths": {
-        "skills": "modern-web-development",
-      },
+        "skills": "modern-web-development"
+      }
     },
     "antfu-vite": {
       "url": "https://github.com/antfu/skills.git",
       "paths": {
-        "skills": "skills/vite",
-      },
+        "skills": "skills/vite"
+      }
     },
     "antfu-vitest": {
       "url": "https://github.com/antfu/skills.git",
       "paths": {
-        "skills": "skills/vitest",
-      },
+        "skills": "skills/vitest"
+      }
     },
     "mattpocock-grilling": {
       "url": "https://github.com/mattpocock/skills.git",
       "paths": {
-        "skills": "skills/productivity/grilling",
-      },
-    },
-  },
+        "skills": "skills/productivity/grilling"
+      }
+    }
+  }
 }
