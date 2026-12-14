@@ -10,7 +10,10 @@
 import { createHash } from "node:crypto";
 
 import { parseSchedule } from "./cron.ts";
-import { type Harness, harnessFor } from "./harness.ts";
+import {
+    type Harness,
+    harnessFor,
+} from "../../../../_shared/autobot/harness.ts";
 
 export interface AutobotPrompt {
     schedule: string;

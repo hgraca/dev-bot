@@ -6,7 +6,7 @@
  * defensively rather than with a fixed schema.
  */
 
-import type { SessionSummary } from "./cleanup.ts";
+import type { SessionSummary } from "../../../../_shared/autobot/cleanup.ts";
 import type { AgentRunRequest, AgentRunResult } from "./executor.ts";
 import type { GhPullRequest, GhReview, GhTransport } from "./github.ts";
 import type { JiraComment, JiraTransport, RawJiraIssue } from "./jira.ts";

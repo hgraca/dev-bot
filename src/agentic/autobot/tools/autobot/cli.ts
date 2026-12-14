@@ -33,7 +33,7 @@ import {
     referencedSessions,
     type CleanupReport,
     type SessionSummary,
-} from "./cleanup.ts";
+} from "../../../../_shared/autobot/cleanup.ts";
 import type { AgentRunRequest, ExecutorDeps, ProjectRef } from "./executor.ts";
 import { executeAction } from "./executor.ts";
 import { pollGithub } from "./github.ts";
@@ -41,9 +41,12 @@ import {
     DEFAULT_HARNESS,
     resolveAgentBinary,
     type Harness,
-} from "./harness.ts";
-import { renderCommand, stripFrontmatter } from "./command-body.ts";
-import { resolveEnvReference } from "./envref.ts";
+} from "../../../../_shared/autobot/harness.ts";
+import {
+    renderCommand,
+    stripFrontmatter,
+} from "../../../../_shared/autobot/command-body.ts";
+import { resolveEnvReference } from "../../../../_shared/autobot/envref.ts";
 import {
     PARK_PHASES,
     parkBelongsTo,
@@ -56,8 +59,11 @@ import {
     type ParkPhase,
 } from "./park.ts";
 import { pollJira } from "./jira.ts";
-import { projectHasRunningDevbot, sweepDeadLocks } from "./lock.ts";
-import { acquireMutex } from "./mutex.ts";
+import {
+    projectHasRunningDevbot,
+    sweepDeadLocks,
+} from "../../../../_shared/autobot/lock.ts";
+import { acquireMutex } from "../../../../_shared/autobot/mutex.ts";
 import { serialiseState } from "./state.ts";
 import { createSlackClient, type SlackTransport } from "./slack.ts";
 import { answerPrompt, runSlackPass } from "./slackrun.ts";

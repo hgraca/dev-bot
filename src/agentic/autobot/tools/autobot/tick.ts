@@ -13,7 +13,7 @@ import type { ExecutionOutcome } from "./executor.ts";
 import { decideFollowups, type FollowupAction } from "./followups.ts";
 import type { GithubPollItem } from "./github.ts";
 import type { JiraPollItem } from "./jira.ts";
-import type { MutexHandle } from "./mutex.ts";
+import type { MutexHandle } from "../../../../_shared/autobot/mutex.ts";
 
 export interface TickDeps {
     /** This harness's instance id. */

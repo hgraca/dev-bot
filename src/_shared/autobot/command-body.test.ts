@@ -8,6 +8,8 @@ const COMMAND_FILE = join(
     import.meta.dir,
     "..",
     "..",
+    "agentic",
+    "autobot",
     "commands",
     "autobot-work.md",
 );

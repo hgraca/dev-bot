@@ -4,7 +4,7 @@ import type { AutobotProject } from "./config.ts";
 import type { ExecutionOutcome } from "./executor.ts";
 import type { FollowupAction } from "./followups.ts";
 import type { JiraPollItem } from "./jira.ts";
-import type { MutexHandle } from "./mutex.ts";
+import type { MutexHandle } from "../../../../_shared/autobot/mutex.ts";
 import { mergeConfigs, runTick, type TickDeps } from "./tick.ts";
 
 const project = (
