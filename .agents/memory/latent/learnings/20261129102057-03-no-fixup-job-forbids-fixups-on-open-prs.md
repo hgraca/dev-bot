@@ -2,9 +2,12 @@
 date: 2026-11-29
 keywords: ["ci", "no-fixup", "git", "pull-request"]
 aliases: ["fixup rejected by CI", "PR-stage correction must be a plain commit"]
+superseded_by: ["learnings/20261212215802-01-fixups-on-an-open-pr-are-pushed-then-squashed.md"]
 ---
 
 # This repo's CI forbids `fixup!` commits on a pull request
+
+> **Superseded in part by** `learnings/20261212215802-01-fixups-on-an-open-pr-are-pushed-then-squashed.md` (2026-12-12) — a PR-stage correction is still a fixup, pushed for each review round and squashed before hand-back; the real constraint is that none sits on the published head.
 
 `.github/workflows/ci.yml` runs a `no-fixup` job that rejects `fixup!`, `squash!` and `amend!` **subjects** anywhere in the pull request's `base..HEAD` (falling back to the default branch on a manual run). The required status check is the gate job named exactly `test`, so one fixup commit fails the pull request on its own.
 

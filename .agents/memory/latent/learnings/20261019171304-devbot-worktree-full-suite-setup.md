@@ -12,8 +12,8 @@ A fresh linked worktree is tracked files only, while `make test` expects the mac
 
 Copy these into the worktree before running the suite (they are all gitignored — never stage them):
 
-- `.devbot.global.jsonc` (and its `.jsonc~` backup) — otherwise the `bin/tests/commands_tests.bats` and `src/tools/devbot-cli/tests/devbot_tests.bats` fixtures fail on `cp: cannot stat`.
-- `.env` — the compose-fragment tests run `docker compose config`, which fails without it (the include resolves an `env_file`).
+- `.devbot.global.jsonc` (and its `.jsonc~` backup) — otherwise the `bin/tests/commands_tests.bats` and `src/tools/devbot-cli/tests/devbot_tests.bats` fixtures fail on `cp: cannot stat`. **Since 2026-12-11 `worktree.sh create` copies this and `.devbot.project.jsonc` itself** (see the worktree hard-linking ADR); only a worktree created earlier needs it by hand.
+- `.env` — the compose-fragment tests run `docker compose config`, which fails without it (the include resolves an `env_file`). `create` copies this too; the same caveat applies.
 - `.agents/tools` (the farm) — `devbot list tools` reads it, so two `commands_tests.bats` cases come back empty without it.
 - `storage/refactor/rector/vendor` and `src/agentic/refactor/tests/fixtures/php/with-rector/vendor` — the PHP-engine and end-to-end refactor tests report `no Rector engine found` / `Could not open input file: /refactor-engine/vendor/bin/rector`. Copy them (`cp -a`): a symlinked Rector vendor breaks the Docker mount, and hard links can fail across filesystems.
 

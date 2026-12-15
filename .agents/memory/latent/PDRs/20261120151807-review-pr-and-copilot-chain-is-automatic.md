@@ -2,10 +2,13 @@
 date: 2026-11-20
 keywords: ["review", "pull-request", "copilot", "workflow"]
 aliases: ["review-PR-copilot chain", "do not ask about the review", "default review loop"]
-see: ["PDRs/20261110095143-local-review-before-opening-the-pull-request.md"]
+see: ["PDRs/20261110095143-local-review-before-opening-the-pull-request.md", "PDRs/20261210094500-remote-review-loop-runs-by-default-unless-skipped.md"]
+superseded_by: ["PDRs/20261210094500-remote-review-loop-runs-by-default-unless-skipped.md"]
 ---
 
 ## A PR-ready changeset goes straight through review, PR and the Copilot loop
+
+> **Superseded in part by** `PDRs/20261210094500-remote-review-loop-runs-by-default-unless-skipped.md` (2026-12-10) — the remote review loop is default-on again, but the local review gate before the pull request still asks.
 
 Stakeholder rule (2026-11-20). When a changeset is ready to open a pull request, run the whole chain
 without asking first: the local review loop, then the pull request, then the Copilot review loop. The
