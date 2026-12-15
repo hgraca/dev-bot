@@ -7,7 +7,7 @@ description: "Review checks: assertions, fixtures, doubles, coverage and resourc
 
 Read when the diff touches tests, fixtures or snapshots.
 
-Numbered 1..16 within this file. Report a finding with the check's
+Numbered 1..21 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A test fixture reproduces the production artifact's real shape** — when a test builds the input a production path consumes (a record file, a config, a generated fixture, a captured payload): compare the fixture against the producer for the properties the code depends on — permissions, encoding, format, and the type each value carries — substituting stable test values for environment-specific ones such as temp paths, timestamps and versions. A fixture **more permissive than reality** — an execute bit set on a file the producer writes with ordinary permissions, a hand-built mapping where the runtime passes a model object — hides exactly the defect the test exists to catch, and keeps the suite green while the real path is broken. Ask what the test would do if the fixture carried production's shape and access semantics: when the answer is "fail", the fixture is the defect. Reserve literal-content equality for deterministic records. Check the fixture's **controls** as well as its content: a knob that cannot express a state the test names — an empty value a `${VAR:-default}` expansion silently turns into the default, a flag with two positions for a three-state input — makes the test a second copy of its neighbour, asserting a different case than the one its name claims while passing either way. Check the double's **declared type** as well as its values: a widened input type — `Partial<HostPayload>`, `any`, or a cast — erases requiredness the producer enforces, so the double can emit a shape reality never produces while every assertion still passes; tie the double and its emitter to the producer's own type. WARNING; BLOCKER when the test is the only evidence for a behaviour change.
@@ -100,3 +100,35 @@ When a test asserts a side effect — a log line, a marker file, a counter, a ro
 - Repoint every guard that read the original to the whole corpus it became. A guard written before the split, or added beside it, that still reads only the parent file passes while a rule reintroduced into one part goes unnoticed — and the split's whole premise is that a property lives in exactly one part.
 - Assert the guard's coverage structurally: enumerate the parts from the tree and fail when one is missing from the set, rather than grepping a list the author maintains.
 - WARNING; BLOCKER when the guard is the only thing keeping the old content from returning.
+
+17. **A test that pins text the change removes is updated in the same changeset** — when the change replaces a literal, a regular expression, a URL or a message the suite greps for:
+
+- Search the whole suite for the **old** text and the old shape before calling the change done: a contract test that greps a source file for the removed expression fails on the full run even though the new behaviour is correct, and a scoped run of the files the diff touched never shows it.
+- Update the pin to assert the new property, not merely delete the failing line: assert the new symbol, the derived value, and the case the old grep implied.
+- Extend the search to docs, fixtures and scripts: any matcher on the old text is part of the changeset.
+- WARNING; BLOCKER when the suite is the only contract on that behaviour and it now fails.
+
+18. **A test builds the conditions it depends on, never the checkout's own state** — when a test needs a marker file, an environment value or a config entry to be present or absent:
+
+- Establish it in a temporary tree the test owns — a stand-in built from the real files copied into a `mktemp -d` — and remove it in a trap. Creating and then deleting it inside the real directory the developer's checkout depends on means an interrupted run leaves that state changed, parking or unparking whatever the marker controls.
+- Pin every environment value the assertion depends on. A test that inherits the caller's environment passes or fails for a reason the diff never shows, and the failure reproduces only on the machine whose value differs.
+- Drive both directions from the test — the absent case and the present case — and assert the control (the stand-in without the marker), so a rule that never fired cannot read as a pass.
+- WARNING; BLOCKER when the state the test mutates outlives it, or its answer depends on how the checkout happens to be configured.
+
+19. **An invariant over a self-declared set cannot see an undeclared member** — when a test asserts that every member of a set carries a marker, a classification or a header, and picks its members by testing for that marker:
+
+- The selection is circular: an item that should carry the marker and does not is never inspected, so the guard passes over exactly the drift it claims to prevent. Derive the membership from the artefact — the tree, an explicit manifest, a complete list — and check the marker against that membership.
+- Where the set's membership cannot be derived, require an independent positive check over the unmarked members — scanning them for the behaviour the marker denotes — and prove it fails on a planted unmarked member.
+- WARNING; BLOCKER when the guard is the only claim that the classification is complete.
+
+20. **A test that writes to a live shared store names only what it created** — when a test writes, deletes or asserts against a store a real user also owns (a live object bucket, a shared database, a production-like drive):
+
+- Generate a per-run unique identifier for every object, row or key the test creates; a fixed name overwrites a pre-existing user record and a cleanup that deletes by that name removes the user's data. Cleanup then removes only the identifiers this run created.
+- Derive any expected listing or assertion from that run's identifiers, never from "the store is empty" or a fixed fixture name.
+- WARNING; BLOCKER when a test can overwrite or delete live data it did not create.
+
+21. **A pattern assertion uses the matcher that interprets the pattern** — when a test asserts a value by shape (a digest, version string, timestamp or regex):
+
+- Match the matcher to the pattern: a fixed-string matcher reads a regex literal (`[0-9a-f]{64}`, `.*`, anchors) as ordinary characters, so the test fails on a valid value or passes only on the literal text. Use the regex matcher for a pattern and the fixed-string matcher for text that contains regex metacharacters.
+- Check the failing direction too: a matcher that treats a pattern literally can never reject a wrong value; prove the assertion fails on a near-miss value.
+- WARNING; BLOCKER when the test is the only guard on the property.

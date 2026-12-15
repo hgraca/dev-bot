@@ -7,7 +7,7 @@ description: "Review checks: schema, serialized shapes, records, caches and quer
 
 Read when the diff changes what is persisted or how it is read back.
 
-Numbered 1..17 within this file. Report a finding with the check's
+Numbered 1..19 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Migration correctness** — `down()` must restore the **exact prior schema** (including nullability/index changes); run precondition checks **before destructive operations** (MySQL DDL commits per statement); document intentional asymmetry.
@@ -133,3 +133,30 @@ own text, not its number, because numbers differ between slices.
 - When the caller pairs the result with its own input — zip, index, positional grade — the ordering is part of the contract. Require a **total** order: the sort key plus a unique tiebreaker such as the row id, because two rows can share a timestamp and an engine may return either first.
 - Check the identity the caller records against collisions. A timestamp truncated to a second is not an id; two runs in the same second share it, and the second reads as already-handled.
 - WARNING; BLOCKER when a foreign row or an unstable order shifts the pairing, changes the answer, or records a value against the wrong row.
+
+18. **A record written into a repository and read back to drive deletions is untrusted input** — when the change maintains a list of paths, ids or resources in a tracked file and a later run acts on it destructively:
+
+- Treat every entry as attacker-controlled, because the file is committed and any contributor can edit it: reject an absolute path, a `..` component, a bare `.` component, a backslash separator and a non-canonical spelling (`./x`, `a//b`, `a/`), and strip a trailing carriage return so a checkout that writes CRLF still matches.
+- Never compare an entry to a required path as text alone: a spelling that normalises to the same file but does not equal the declared one reads as "not needed" and deletes a file the tool just wrote. Normalise before the comparison, or refuse the entry.
+- Enforce containment against the filesystem, not the string: resolve the nearest existing parent and refuse a target outside the root, because a symlinked directory inside the tree passes any string check. Refuse a symlinked root and a symlinked record file as well.
+- WARNING; BLOCKER when an entry can delete or overwrite outside the tree the record governs.
+
+19. **A record of what a tool wrote gains only successful writes and loses only successful deletions** — when the change keeps an inventory of the files it owns (a manifest, an index, a state file) beside the operations that write and remove them:
+
+- Record an entry **after** the write succeeds, and never before: a copy that failed still produces a manifest claiming a file that is absent, and a directory holding the name makes the copy "succeed" into the wrong place.
+- Keep an existing entry when its write fails but a consumer still needs the path, or the next run reads the missing entry as stale and deletes the working copy the failed overwrite left in place.
+- Keep an entry whose deletion failed, and say so: a record dropped after a failed unlink strands a file nothing will ever claim again. Do the same for a destination the run deliberately skipped (a symlink, a directory), because "not written" and "not wanted" are different states.
+- WARNING; BLOCKER when a failure makes the record describe a tree that does not exist, in either direction.
+
+20. **A stored value whose shape or size changes is widened everywhere it is stored, not only where the diff writes it** — when the change starts producing a value of a different kind or length (a signed URL in place of a plain one, an identifier in place of a slug, a list in place of a scalar):
+
+- Enumerate every column, file or sidecar that holds that same kind of value — search the schema and the models for the value's role, not for the variable name; the one the diff writes is the one you already have open.
+- Compare each of them against the new worst case and say which you checked. A column left at the old width truncates silently on a non-strict connection and fails the write on a strict one, and a signed URL routinely runs past a 255-character column.
+- Treat the validator as part of the same change: a bound written for the new width is a no-op while a sibling column still refuses the value, so one column widened and another missed reads as fixed and is not.
+
+21. **A record's dependents are removed with it, and never before the removal is known to succeed** — when the change deletes a row, a directory, a bucket, a namespace or any container that other records were created against:
+
+- Enumerate what was created **for** the container and would outlive it: child rows the foreign key does not cascade, keys or credentials granted on it, caches keyed by its id, sidecar objects in another store. For each, say whether the deletion removes it, surfaces it for the owner to remove, or knowingly keeps it — an enumeration that silently omits one is how credentials nobody can see keep working.
+- Order the two halves by which failure is recoverable. Deleting the container first and then its dependents is right when the container's removal can be refused (not empty, still in use): the refusal then leaves everything revocable and visible. Revoking the dependents first and then failing to delete the container leaves a resource the caller can no longer see, open, or clean up — the worse state, and the one to require against.
+- Check the same ordering against concurrency: a dependent created between the enumeration and the deletion survives it, so either the deletion reads the dependents **after** the container is gone, or it holds the same lock that creating one takes.
+- WARNING; BLOCKER when a dependent that still grants access survives its container: a live credential, a readable object, a reachable route.

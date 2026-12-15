@@ -165,20 +165,20 @@ setup() {
             fail "references/$slice carries $actual checks, inventory says $expected"
     done <<'INVENTORY'
 architecture-checks.md 5
-concurrency-checks.md 14
-config-checks.md 22
-doc-checks.md 5
-generic-checks.md 26
-io-checks.md 20
-kubernetes.md 5
+concurrency-checks.md 16
+config-checks.md 25
+doc-checks.md 9
+generic-checks.md 30
+io-checks.md 23
+kubernetes.md 10
 laravel.md 15
-make.md 1
-packaging-checks.md 15
+make.md 3
+packaging-checks.md 19
 php.md 11
-shell-checks.md 10
-storage-checks.md 17
-test-checks.md 16
-ui-checks.md 7
+shell-checks.md 16
+storage-checks.md 21
+test-checks.md 21
+ui-checks.md 8
 INVENTORY
 
     # Every file on disk is in the inventory, so a new slice cannot escape it.

@@ -7,12 +7,14 @@ description: "Review checks: writers, locks, races, atomicity and ownership."
 
 Read when the diff writes state another process can also write.
 
-Numbered 1..14 within this file. Report a finding with the check's
+Numbered 1..16 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **TOCTOU / concurrent modification** — after an external/network call, **re-read (with lock) and verify the input still matches** before persisting; never write a stale model captured before the call.
 
 - **A transition between two writers is claimed, not checked.** Where a write can race another writer of the same record, a read followed by a save loses whichever writer lands second. Require the transition as one conditional write (`UPDATE … WHERE <expected state>`, zero rows meaning the claim was lost) or a row lock both writers take, and require the losing path to abandon its work rather than overwrite the winner's.
+- **The lock covers the read that decides the write, not only the write.** Taking the guard after fetching the state it is meant to protect leaves the fetch's answer stale by the time the guard is held: two callers both read "nothing there yet", then both create. Acquire the lock first, read inside it, and decide from that read — and where the state is read to _skip_ work (an existence check, a "have I already made one" probe), treat it as a write path, because that decision is what creates the duplicate.
+- **A value computed from the existing rows needs its owner locked.** When an insert takes its position, sequence or name from the rows already there (`MAX(col) + 1`, a count, "first free name"), there is no row to claim yet: lock the parent that owns the sequence (`SELECT … FOR UPDATE` on the owning row, before the aggregate read), or add a unique constraint on `(owner, value)` with a retry, or let the database generate it. The lock must live in the insert's own transaction — establish whether a framework or bus middleware opens it rather than the handler, and that every entry point passes through it — and every other writer of the same column (reorder, move, copy) must take the same lock. BLOCKER when the duplicated value drives ordering, identity or money.
 - **The race test must come from another session.** A test that changes the record on the same connection — or inside the test's own transaction — proves the branch runs, not that the guard holds: it passes against a read-then-write implementation too. Require a second connection for the competing write, or a direct check of the store's snapshot-versus-locking-read semantics, and ask which one the test does.
 
 2. **Concurrent-race recovery guards the actual failing operation** — when code catches a DB constraint violation (e.g. MySQL 1062 unique-key) to recover a concurrent race (re-fetch instead of failing):
@@ -106,3 +108,22 @@ own text, not its number, because numbers differ between slices.
 - Prefer **deleting the duplicate over re-implementing the gate**: a path that already owns teardown under the right locks makes a second one a race, and the smaller change is to stop doing the second thing and say where the first one lives.
 - When the consumer may still be using the resource — a process started before this release, a session that predates the change — require the removal to be deferred, not merely locked.
 - WARNING; BLOCKER when the resource is shared or its removal interrupts a live consumer.
+
+15. **A timed lock is reviewed for liveness, not only for exclusion** — when the change takes a lease, a lock with a TTL or any other claim that expires (a `Lease`, a `SET NX PX`, a row with `expires_at`):
+
+- **The holder must keep it alive for as long as it works.** A lock taken once and never renewed is sound only if the work provably finishes inside the duration; otherwise a run longer than the TTL loses the lock mid-write while still mutating the state it was protecting. Require a renewal at a safe fraction of the duration, and require the duration to be the taker's own — a takeover that inherits the previous run's shorter one expires early.
+- **A renewal or takeover is one conditional write.** Read-then-write in two calls loses the race: another run can take over in between, and the renewal then revives a claim it no longer owns. Require the write to test the state it read — the holder **and** the timestamp it last wrote — and to treat a failed test as lost, never retried blind.
+- **An expired claim is never renewed.** A delayed renewal after the TTL has passed resurrects a lock a waiting run has already treated as free. Require the renewal to refuse when the remaining time is at or below zero, before it writes.
+- **Acquisition fails closed.** Ask what the code does when the lock cannot be read or its timestamp cannot be parsed: reading that as "free" is the second writer the lock exists to prevent. Require "unreadable" to be a distinct state from "absent", and require the run to retry or skip rather than claim.
+- **A release is bound to the holder, and only the holder.** A get-then-delete release removes whichever lock is there when it lands, a successor's included; require a conditional write or an expiry a stale renewal cannot match, and check that a renewal already in flight cannot revive the released claim.
+- **A take is confirmed.** After a create or a takeover, a read that cannot confirm it must release rather than hold: otherwise the claim is held for its full duration by a run that reported failure and exited.
+
+- WARNING; BLOCKER when two runs can hold the claim at once, or a run keeps mutating state after losing it.
+
+16. **A temporary change records what it found, and its inverse restores exactly that** — when a change alters a state for the duration of an operation (a maintenance or read-only mode, a feature flag, a schedule disabled, a workload scaled down) and puts it back afterwards:
+
+- The prior state has to be **read and remembered**, not assumed: a cleanup that restores "off" undoes a state somebody else set on purpose, and one that assumes "on" leaves a system serving nothing. Require the code to capture the state it found and to clear only what it set, including on every failure path.
+- A state read that can fail is not a default value. An `if get … ; then` that reads an error as "absent", or `value="$(query || true)"` that reads an empty answer as "off", decides a fact nobody established: distinguish "answered no" from "could not ask", and fail when it is the latter.
+- A command whose failure leaves the system changed must not have that failure ignored: `|| true`, `2>/dev/null` or `cmd || echo` on a state-changing step reports success while the state differs.
+- Every failure path runs the inverse and still reports the failure; a path that reports success must have cleared the state.
+- BLOCKER when the temporary state gates writes or availability and a path can skip its inverse. WARNING when the inverse exists but is best-effort on a path that reports success.

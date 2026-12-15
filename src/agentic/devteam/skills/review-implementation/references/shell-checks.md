@@ -7,7 +7,7 @@ description: "Review checks: exit codes, pipelines, argv, timeouts and portabili
 
 Read when the diff touches scripts, CLIs, a Makefile or workflows.
 
-Numbered 1..10 within this file. Report a finding with the check's
+Numbered 1..15 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A documented command runs under the shell mode it will run in** — when the change ships a shell recipe in a document, runbook or skill:
@@ -87,3 +87,41 @@ own text, not its number, because numbers differ between slices.
 - Follow the consumer: a caller that splits on lines turns one value into two records, and a completion notification or a tab-separated digest breaks without an error.
 - Require a case with a newline in each interpolated argument.
 - WARNING; BLOCKER when the split line becomes a record another step acts on.
+
+11. **A preflight runs before the first destructive effect** — when a script deletes, rewrites or migrates state and validates its inputs partway through:
+
+- Order the steps by consequence, not by topic: every validation whose failure must leave the world untouched runs before the first delete, write or remote mutation. A guard placed beside the work it explains, but after an earlier destructive step, permits exactly the half-torn-down state it exists to prevent.
+- Enumerate the script's destructive steps and the values its later steps need (a credential, a target URL, an issuer, a namespace), and require each to be checked at the top, or the destructive action to be deferred below every check.
+- Pin the order in a test: assert the guard's line precedes the first destructive call, so a later edit cannot reorder them silently.
+- WARNING; BLOCKER when a failure leaves partial, unrecoverable state.
+
+12. **A value a script acts on is the caller's exact value** — when a script sources a defaults file (`.env`, a shared config) and derives a value from an input:
+
+- Preserve whether the caller set the variable, not only its text: `${VAR:-default}` treats a set-but-empty value as unset, and sourcing a file after it replaces the caller's choice. Record with `${VAR+x}` before the source and restore after, including the empty case.
+- Strip a suffix from the end, not from the first occurrence: `${VAR%%/a/*}` removes at the earliest `/a/`, so a value that contains `/a/` earlier loses the middle. Remove the exact final segment (`${VAR%/a/<last>}`) and test an input whose prefix repeats the delimiter.
+- Feed the derived value back through the same validator the consumer applies; a derivation that silently changes the value is worse than a refusal.
+- WARNING; BLOCKER when the value selects a target the script then mutates or destroys.
+
+13. **A wrapper passes the values the command it runs reads** — when the change adds a target, task or script that invokes another script:
+
+- A Make variable is not an environment variable: `make target VAR=x` sets a value the recipe's child sees only if the recipe forwards it (`VAR="$(VAR)" ./script`) or the Makefile exports it. A child reading `${VAR:-default}` then silently runs the default while the caller believes it chose the behaviour.
+- Enumerate the child's environment reads and confirm the wrapper forwards each one, or refuses the override instead of accepting it and dropping it.
+- WARNING; BLOCKER when the dropped value selects the object (a cluster, environment, namespace or tag) the wrapper then acts on.
+
+14. **A configurable value reaches the thing that consumes it, or the knob is refused** — when the change adds an override (an image tag, a chart or schema version, a name, a key) for something a manifest or consumer fixes:
+
+- Trace the value from the flag to the resource that actually uses it. Building or importing under a custom name while the deployment keeps requesting the fixed one is a silent no-op: the command reports success and the consumer still runs the old value.
+- Prefer refusing the override when the consumer cannot take it. An accepted-but-ignored override is worse than none, because the caller believes it changed the outcome.
+- WARNING; BLOCKER when the command reports success while the consumer runs the old value.
+
+15. **A wait for readiness asserts the inputs the consumer reads, not that the object exists** — when a script or deployment waits on a dependency before starting a consumer of it (a Secret a workload reads, a config map, a datastore):
+
+- Check the wait's predicate against the consumer's required inputs — the keys and their types — not the object's name. Existence passes while a required key is absent, and the consumer then fails to start after the wait reported success.
+- Treat an older shape of the object as the realistic case: an upgrade carries a Secret written by an earlier version, missing a key added later. Require the keys, and let the step that reconciles them run before the consumer starts.
+- WARNING; BLOCKER when the wait gates a rollout the caller then reports as ready.
+
+16. **A shell wrapper's exec target and advertised identity name the entrypoint that exists** — when the change adds a wrapper script or renames the file, command or module it fronts:
+
+- Verify the path the wrapper `exec`s exists and is this module's own entry point, not a sibling that happens to exist; a rename updates the `exec` line, the wrapper's declared name and description (its metadata branch), and the usage line together.
+- Pin it with a test that names the expected target — or runs the wrapper's metadata/usage branch — rather than one that only checks that some file is there.
+- WARNING; BLOCKER when every invocation dies before the entry point loads.

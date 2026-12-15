@@ -7,7 +7,7 @@ description: "Review checks: claims, procedures, runbook commands and obligation
 
 Read when the diff touches prose, a skill, an agent or a runbook.
 
-Numbered 1..5 within this file. Report a finding with the check's
+Numbered 1..9 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Documentation must match implementation** — verify docs against the code: failure semantics (what retries vs fails immediately), external endpoint formats (official, not remembered), configuration behaviour. A doc that contradicts the code is a finding.
@@ -21,6 +21,7 @@ own text, not its number, because numbers differ between slices.
 - **A stated limit names the value it bounds, not the one it was derived from**: when the change documents a cap — a bucket ceiling, a page size, a timeout, a retry count — say which derived figure is limited and whether the underlying observations are recorded in full. "Anything slower still clamps" reads as clamping the measurement itself, so a reader who needs the raw value concludes it is unavailable and goes looking elsewhere; the sentence is true of the percentile and false of the data, which is the failure this check exists for.
 - **A prohibition is verified in the code that enforces it.** When the change adds or leans on a `MUST` / `MUST NOT` in instruction text — an agent skill, a rule file, a spec — name the code path that enforces it and check that path exists. Instruction text forbidding something the script allows is a finding on the script: the prose reads as a guarantee, and the only thing standing between a caller and the forbidden action is a sentence it may never have loaded. A rule that genuinely has no code behind it is stated as such where it is written, so a reader can tell a guard from an appeal.
 - **A new instruction is read against the ones beside it**: when the change adds a rule to a file that directs behaviour — an agent profile, a skill, a checklist, a runbook — check it against the section's preamble and the rules immediately around it. A rule that reverses what the paragraph above asserts (a state declared invalid beside a preamble describing it as normal), restates a limit the preamble already sets, or names a state the neighbouring rule says cannot occur is a finding, even though every sentence is true on its own. The reader follows the section as a whole, and the contradiction lands on whichever half it reads last.
+- **A claim of absence is verified against the tree, not accepted**: when prose asserts that something has no equivalent, does not exist, or is not covered — a retired mechanism, a missing feature, a gap in the suite — search for the counter-example before approving. The concept often exists under another name (a probe for a container healthcheck, a restart policy, a claim for a volume), and a note that says "no analogue" where an analogue exists misleads the next reader more than silence would. Say what is not _tested_ or not _migrated_ — a claim the tree can prove — rather than what does not exist, which it usually disproves.
 
 2. **Documentation and runbooks issue only scoped, reversible commands** — when the change adds or edits documentation, a learning note, or a runbook containing shell commands:
 
@@ -50,3 +51,30 @@ own text, not its number, because numbers differ between slices.
 - Where the two statements genuinely govern different cases, write the exception into the rule rather than leaving the reader to work out which applies.
 - A rule that contradicts a purity, ownership or boundary statement in the document it lives in is a defect of the rule, not a licence to reinterpret the statement.
 - WARNING; BLOCKER when the contradiction sits on the path a reader follows to place new code.
+
+6. **A default a document declares has its exceptions in the mechanism, not only in the prose** — when the change makes an action unconditional (it runs by default, on every caller) and names or keeps an exception to it:
+
+- Take each exception the text offers — "unless the human said so", "unless the caller takes it over", "skipped by X" — and find the step, parameter or state that produces it. An exception no step captures is unreachable: the reader has nowhere to say it and a caller nothing to pass, so the rule is absolute in practice while reading as conditional.
+- When two documents divide the same action — one owns it, the other declares it takes the action over — confirm the owner can actually hand it over, and that the action still happens exactly once. A division of labour written only in prose runs twice or not at all.
+- Check the reverse of a named exception too: an action made unconditional for every caller leaves no room for a driver whose own steps require it to happen later.
+- WARNING; BLOCKER when the unreachable exception is the only way to avoid an action the reader cannot undo — a posted review, a published push.
+
+7. **A value has the same required shape at every site that mandates it** — when the change defines the form of a value an agent or caller must emit — a status marker, a token, a filename, a header, a commit subject — read every rule that constrains that value and confirm they agree on its shape:
+
+- A site that requires the value **alone on its line** while another requires a suffix **on the same line** cannot both be met, and the emitter follows whichever rule it read last. Where a suffix is genuinely needed, say so once in the rule that defines the format and make the other sites repeat it, rather than leaving them to imply the stricter shape.
+- Check the parser against the prose: what it **accepts** (a match anywhere in the input) and what it treats as **authoritative** (a match anchored to a position) are two different contracts, and prose that merges them produces a third the emitter cannot satisfy.
+- When the change itself introduces the suffix, the sentence it adds is the one to fix; a neighbouring rule that predates it is corrected in the same pass, because the reader meets both.
+- WARNING; BLOCKER when the contradiction leaves the value unemittable — every shape the rules permit is rejected by something that reads it.
+
+8. **A remedy that re-dispatches work first establishes the work is not in flight** — when the change routes a report to an action — re-delegate, retry, restart, resume, re-request — take each case the routing names and ask what the reporter could still be doing:
+
+- A status that means "cannot continue" is also what a reporter says when its own downstream work is still running, so a remedy that re-dispatches the remainder launches a second copy of a task in flight. The routing names that state and its own action — read what the running work returned, wait for it, escalate when its result cannot reach you — separately from the stop it shares a label with.
+- Treat a retry the same way: retrying a step another actor is currently running is a duplicate, not a recovery.
+- Read the summary the report carries, not only its label: when the routing already branches on that summary, the in-flight case belongs in the branch, and a rule that keys on the label alone loses it.
+- WARNING; BLOCKER when the duplicate action writes state the first copy also writes.
+
+9. **A selection rule's evidence proves its criterion, and its default set carries the exclusion** — when the change defines which items a procedure selects, excludes, skips or acts on by default:
+
+- For every signal the rule accepts as proof of a behaviour, verify the signal establishes that behaviour: a resource, flag or annotation that can also exist in a non-triggering mode — a controller set to manual runs rather than automatic, a source declared without being applied, a record registered without being enabled — does not prove it. Name the field or event that makes the behaviour certain; a rule that decides on a mode it never bounded selects the wrong set.
+- Re-read every quantifier the document still applies to the same set — every, all, default, non-archived — and confirm it yields the set the new rule defines. A default selection that still sweeps in what the rule excludes contradicts it where the reader acts.
+- WARNING; BLOCKER when the rule decides what a destructive, spend-bearing or one-way action touches.

@@ -7,7 +7,7 @@ description: "Review checks: builds, artifacts, generated files, vendoring and d
 
 Read when the diff touches CI, a Dockerfile, a generated file or a checkout.
 
-Numbered 1..15 within this file. Report a finding with the check's
+Numbered 1..18 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A cached build artifact is invalidated when its inputs change** — when the change alters what a cached artifact is built from (an image's Dockerfile, extension or runtime versions, a lockfile, a toolchain pin) and something reuses that artifact by name — a build step that skips when the tag exists, a compose file pinned to a tag, a cache key, a prebuilt binary path:
@@ -108,3 +108,27 @@ own text, not its number, because numbers differ between slices.
 - Verify the guarantee against the platform's own ordering, never the flag's name: a client may apply post-create mutations after creation on the hosted product and resolve them before it on an enterprise edition, where the same flag aborts the creation. Name the host the guarantee holds for, or keep the step off the create command entirely.
 - Require the guard to pin the split rather than the whole section: the invocation carries the flag, and the create command carries none. An assertion that only looks for the flag anywhere in the section is satisfied by the fallback.
 - WARNING; BLOCKER when the documented path can destroy the object the sequence exists to create.
+
+16. **A build-time credential arrives through a channel the build records** — when a change feeds a secret into a container build (an install step authenticating to a private registry or a proprietary package, an API token, a licence key):
+
+- The channel decides what survives into the image. An `ARG` or `ENV` is recorded in the image history and in the metadata of every layer it precedes; only a mounted secret stays out. Require the secret to be mounted and the Dockerfile to read it from the mount path.
+- Check both ends of the change, because half a migration is silent in both directions: a caller moved to a mount while the Dockerfile still declares an `ARG` leaves the value empty and the authenticated install runs unauthenticated, and a Dockerfile moved to a mount while a caller still passes a build argument records the secret the change was meant to hide. Enumerate every caller — the pipeline, a compose file, a local script — and verify each one uses the channel the Dockerfile reads.
+- A tool that persists what it was given (a package manager writing an auth file, a config command baking a token into a manifest) keeps that content in the layer it ran in, and removing the file in a later `RUN` leaves the earlier layer intact. Require the write and its removal in the same layer, or the tool pointed at a path outside the image.
+- WARNING; BLOCKER when the credential reaches a published image, or when the mismatched channel leaves the build authenticating with an empty value.
+
+17. **A generated artefact is a function of its source, not of the previous output** — when a change adds or edits something a generator writes into an artefact that can already exist (a rendered manifest, a scaffolded config, a generated script, a snapshot):
+
+- Ask what a rerun over the existing artefact produces. A generator that copies the artefact it finds and patches it, or skips a block once its marker is present, never applies what the change adds: the fresh render gets it, every rerun keeps the old content, and the environments that already have the artefact keep the old shape while a clean run is green.
+- Require the rerun's output to equal a fresh render's — the generative path rewrites the artefact from its source, or migrates the part it reuses — and a test that renders twice over one directory and asserts the second result equals the first, seeded with the pre-change artefact so the migration is the thing exercised.
+- Check the template the tool writes for a missing artefact too: it must carry every key the tool now reads, or the file it creates is born without the setting and its reader falls back without saying so.
+- WARNING; BLOCKER when the artefact is one an environment already runs.
+
+18. **A destructive cleanup owns what it recorded, never what it recognises by name** — when the change removes files from a checkout another party also edits:
+
+- Attribution is a record, not a resemblance. A path that also exists in the tool's own package is not proof the tool wrote the consumer's copy: a project may keep its own file under the same name, and a same-named file it never created is deleted for ever. Require the deletion to consult a record of what the tool wrote, and to leave a path no run recorded alone.
+- When a legacy layout must be cleaned anyway, gate it on a mode the old copy only ran in and state that in the change; a bare name match is not enough, and a consumer that hand-maintains the same files reports it as data loss.
+- Enforce containment for the **writes** as well as the deletions: refuse a destination that is a symlink (a copy through it overwrites the target), a destination a directory already holds (the copy lands inside it and reports success), and one whose nearest existing parent resolves outside the project.
+- Do not let one failed copy abort the run: the cleanup and the record must still execute, or earlier steps' files are left half-synced with no record of it.
+- WARNING; BLOCKER when a consumer file the tool never wrote can be deleted, or a write can land outside the project.
+
+19. **A dependency manifest edit leaves the lock's section membership in agreement** — when the change moves a package between a manifest's runtime and development sets (or edits it by hand): the committed lock must record that package in the matching section, because a production install (`--no-dev`, `--omit=dev`, `--production`) installs only the runtime set. A package the manifest requires but the lock still lists as development is absent at runtime, and the failure surfaces only where dev dependencies are not installed. Regenerate the lock in the same change and verify with a production-mode install or the manifest validator. WARNING; BLOCKER when a package the runtime code loads is left in the development section of the lock.

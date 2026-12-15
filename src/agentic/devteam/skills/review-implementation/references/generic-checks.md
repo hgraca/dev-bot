@@ -7,7 +7,7 @@ description: "Review checks: guards, ordering, quantifiers and refusal paths."
 
 Always read: these hold for any diff.
 
-Numbered 1..26 within this file. Report a finding with the check's
+Numbered 1..27 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A lookup that returns the first match is verified against a document holding several** — when the change adds a helper that locates a section, entry, row or span in a text or markup file, and a guard or check is then built on it:
@@ -35,6 +35,7 @@ own text, not its number, because numbers differ between slices.
 - Verify the refusal paths return **before** the effect, not after it. A helper that pushes first and then finds the branch belongs to another purpose has already changed the remote it then refuses to touch, and every later refusal shares that ordering.
 - Enumerate the refusals and the effect as one sequence, in the order the code runs them. "The check exists" is not the property; "no refusal can observe an effect it did not prevent" is.
 - Require the guard to pin the ordering, not just the outcome: assert the effect is absent on at least one refusal path, because a test that only reads the error message passes either way.
+- Follow the refusal to the entry point the caller actually uses. A guard inside the inner step is not the property when the wrapper that invokes it first installs a secret, generates credentials or creates a directory: name the public entry point, list what it does on the way to the guarded step, and require the refusal to run before the first of them — a refused call must leave no side effect behind it.
 - WARNING; BLOCKER when the effect publishes, deletes or rewrites something the caller cannot recover.
 
 5. **A guard reads the value that takes effect, and every component of the identity** — when the change compares two things as equivalent before acting on one of them (a repository and a remote, an environment and a target, a directory and its link):
@@ -163,6 +164,7 @@ own text, not its number, because numbers differ between slices.
 - **A cached pointer is not authority.** A symbolic ref, a previously fetched ref or a stored default survives the change it describes. Refresh from the authority and verify the target it names resolves, or the verdict is computed against a branch that no longer exists.
 - **A failed read is not an absence, and an absence is not a removal.** Require the probe that separates the three — a tree listing rather than a `--verify` exit code, a stat that does not follow a symlink, a parser that reports malformed rows instead of coercing them — and a negative-path fixture per case class: missing binary, missing object, truncated page, stale ref, unresolved conflict, link in place of a file.
 - **A bounds cap is a completion claim.** A page or sample limit that comes back full means the read is incomplete, so it yields unknown rather than the actionable answer.
+- **A record that parses is not yet validated.** When the verdict rests on records whose _absence_ reads as "nothing to protect" (a job record, a lock owner, a registry entry, a parked question), check the record's full required shape and its typed optional fields before trusting it: a syntactically valid but truncated or damaged record is unreadable, not an empty one. Compare the whole recorded identity when reclaiming or claiming one, so a record a live contender replaced in between is not taken for the dead one — and require a case per damaged shape (missing field, empty field, wrong-typed optional field) asserting the pass does not act.
 - WARNING; BLOCKER when the actionable result can republish, resurrect or delete state another store already holds.
 
 23. **A guard that throws is proven against every caller, not the one the author edited** — when the change adds a runtime precondition that raises (an invariant check, a `LogicException` on a state, level or flag the callee requires):
@@ -186,4 +188,33 @@ own text, not its number, because numbers differ between slices.
 - Check the negation too. A name that must **not** match — a blocking call beside an asynchronous one, a dry run beside a real one — is a second spelling to pin, and the shared prefix is what makes a loose match pass.
 - WARNING; BLOCKER when a real call takes the wrong branch: the async path is judged blocking, or a live operation is refused as unstarted.
 
-26. **Atomic commit structure** — one logical change per commit; migration-only commits; related cleanup grouped with its change; unrelated changes not bundled.
+26. **A removed response field leaves every quantity it carried still derivable, with its unit** — when the change deletes, renames or narrows fields a response or event already emitted:
+
+- Walk each removed field and name the surviving field that now carries its value. A total and its per-item split are not the same quantity: a group whose lines are not one-to-one, or lines the payload omits, leaves no item that can state the old figure. That value is lost, not moved.
+- Check the **unit** too. An amount that loses its currency, timezone or scale is no longer interpretable even when the number survives. Require the unit on the value, or one report-level field that provably covers every amount it sits beside — and verify nothing a consumer reads is left outside its scope.
+- Verify the removal against what a **second consumer** reads, not only the code the change touches: another repository, a different client, or a stored payload can depend on a field no test in this repository asserts. Name the evidence, and state it as unverified when it is.
+- WARNING; BLOCKER when a surviving field states a quantity in the wrong unit, or under a different value than the removed one carried.
+
+27. **Atomic commit structure** — one logical change per commit; migration-only commits; related cleanup grouped with its change; unrelated changes not bundled.
+
+28. **A constraint on a shared input is enforced at every boundary that reads it, in the same terms** — when several components consume one value (a shell script, a makefile, a runtime service) and the change adds a validation, a parser or a derivation:
+
+- Enumerate every consumer and require the same accepted grammar at each: a scheme check in one language and a URL parse in another disagree on a missing host, a query string, a dot segment or an empty value, so the value one validator accepts can still be rejected — or mishandled — later.
+- Prefer one shared rule; where the languages prevent it, pin the agreement with a test per consumer over the same edge inputs (empty, no scheme, extra path segment).
+- Check the order as well as the rule: a consumer that validates after it mutates is not equivalent to one that refuses first.
+- WARNING; BLOCKER when the divergence lets a malformed value reach an irreversible step.
+
+29. **An asynchronous bootstrap gates the work it prepares, and a navigation it starts ends it** — when the change initialises a third-party runtime, client or plugin from a value it obtains asynchronously (a session, a token, a tenant, a flag), and that runtime has an entry point of its own (an `init`, a constructor that begins work, an auto-start when the file is parsed):
+
+- Verify what holds the entry point until the awaited value lands: a manual-init flag set before the runtime loads, an import performed after the await, or a start the caller performs itself. Source order is not runtime order — an inline script has finished its synchronous part before the await resolves, so anything that starts itself on parse has already begun, whatever the comment above the tag claims.
+- Verify every path that starts a navigation also ends the bootstrap. A `location` assignment does not stop the statements after it, so the redirect path must return, throw, or otherwise leave the start unreachable; a flow that starts the runtime behind a pending redirect acts on the state the redirect is replacing.
+- Verify what the caller registers or configures runs before the entry point rather than after it: handlers registered on an already-started runtime are the difference between a page that works on its second load and one that does not.
+- A test asserting the two scripts' source order, or that a seeding call precedes a load in the file, proves neither property. State the mechanism that holds the start, and the one that ends the bootstrap on each redirect path.
+- WARNING; BLOCKER when the runtime acts on state the awaited work replaces: an editor, a client or a listener operating on a token, a tenant or a session that is still in flight.
+
+30. **A value assembled from parts is validated against the last consumer's limit, after assembly** — when the change builds an identifier, path or name out of several parts (a prefix plus a tenant plus a user-chosen label, a directory joined from a scope and a slug, a hostname made of a label plus a domain), and each part carries its own bound:
+
+- Compute the worst-case length of the **whole** value against the limit that finally applies — the storage engine's key or name length, the filesystem's component limit, the DNS label or total-name limit, the protocol's header or URL bound — and compare the parts' budgets to it rather than to each other. Two parts that are each individually legal, or one part already near the ceiling on its own, produce a value the downstream system rejects only at write time.
+- Check the bound where the value is composed, in the same function, not only in the per-part validators: a predicate that accepts each part in isolation and refuses nothing about the sum reads as validated and is not. Where one part is fixed by an earlier decision (an account name, a namespace, a deployed identifier), the remaining parts' budgets must be derived from the space it leaves, and zero space must be a refusal rather than a shorter name.
+- Ask which producer is the authority for the limit and whether the diff duplicates it: a literal copied from another component's constant drifts silently, while a limit enforced by the consumer is only knowable from its documentation or a failing call. Name the source.
+- WARNING; BLOCKER when the over-long value is one an ordinary input produces: the write fails after the user has supplied everything, or the record is truncated and no longer resolves.

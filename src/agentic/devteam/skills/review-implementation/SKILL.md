@@ -181,6 +181,10 @@ When the diff states a fact about how an existing mechanism behaves — "it prun
 - A **negative or complete** claim — "only these routes are public", "nothing else reads it" — needs the full set enumerated (the route table, the registry, every call site), not a spot-check. A refutation that holds only while a dependency is healthy names that condition instead of closing the finding.
 - When the claim describes a **shape the caller parses** — a response format, an output layout, an exit-code meaning — the full set is every return path of the producing function, not the happy one. Verify the format the code actually emits on its timeout, validation, empty and fallback paths too: a shape documented for the completed call and silently different on an error path ships a caller that misparses exactly the case it was documented for.
 - When a change **retires** a claim — a mechanism it documents now behaves differently, or no longer exists — the diff's own line is not the scope: search the repository for the claim's wording and for the mechanism's name, and correct every occurrence, including pages and sections the diff never touched. A correction that lands in one paragraph while sibling files still teach the old behaviour gives the reader two answers, and the stale copy is the one they are more likely to find.
+- When the claim attributes behaviour to a **marker, interface, attribute or flag**, locate the site
+  that reads it and the moment it reads. A marker consulted at execution time — a handler middleware,
+  say — changes nothing about what happens before it (dispatch, queueing, persistence), so a sentence
+  crediting it with that is wrong even when the marker's own code is correct.
 - An unverified claim about existing behaviour is WARNING; one that a reader would act on is BLOCKER.
 
 ### 19. Unverifiable Claims
@@ -343,6 +347,7 @@ When a change adds a retry, refresh or fallback driven by a failure response —
 When the change introduces a rule — which values count, which cases may fail, which input is authoritative — the diff usually lands it at one site and leaves the siblings carrying the old, looser behaviour:
 
 - List every site that participates before calling the change complete: each branch that sets the same outcome flag, each caller of the helper, each entry point the rule must hold at. Grep for the flag or the helper; never read only the hunk.
+- Include every alternate path the change itself documents — a fallback command, a manual recipe, an escape hatch. A rule enforced on one path and merely described on another is the hole the rule exists to close, and the fallback is where it gets bypassed.
 - Check each site's predicate against the shape the value actually arrives in. A membership test for one whole item against a space-joined list never matches two items, and matches by accident when the list holds exactly one — so require a test with two or more.
 - Reject a scope rule that one path honours and a sibling ignores: the command then reports the outcome of whichever path happened to run.
 - WARNING; BLOCKER when a remaining site silently keeps the behaviour the rule exists to remove.
@@ -412,21 +417,21 @@ every check the skill carries. The count is deliberately not restated here: it m
 added, and a stale literal reads as a fact. Read `references/generic-checks.md` **always** — it holds the checks that hold for any diff.
 Then open every other file whose trigger the diff meets, from `references/` beside this file.
 
-| Read                        | When the diff                                                               |
-| --------------------------- | --------------------------------------------------------------------------- |
-| `generic-checks.md`         | always — guards, ordering, quantifiers, refusal paths                       |
-| `test-checks.md`            | touches a test, a fixture or a snapshot                                     |
-| `shell-checks.md`           | touches a script, a CLI, a Makefile or a CI workflow                        |
-| `doc-checks.md`             | touches prose: a document, a skill, an agent, a runbook                     |
-| `concurrency-checks.md`     | writes state another process can also write                                 |
-| `storage-checks.md`         | changes what is persisted, or how it is read back                           |
-| `io-checks.md`              | calls another process or service: HTTP, a CLI, a queue                      |
-| `config-checks.md`          | adds or changes configuration, a manifest or a deployment                   |
-| `ui-checks.md`              | changes what a user sees                                                    |
-| `architecture-checks.md`    | adds a class, a port, an adapter, a layer-crossing import or a registration |
-| `packaging-checks.md`       | touches CI, a Dockerfile, a generated file or a checkout                    |
-| `php.md` / `laravel.md`     | touches PHP / a Laravel application                                         |
-| `kubernetes.md` / `make.md` | touches a manifest or a container process / a Makefile                      |
+| Read                        | When the diff                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------- |
+| `generic-checks.md`         | always — guards, ordering, quantifiers, refusal paths                                             |
+| `test-checks.md`            | touches a test, a fixture or a snapshot                                                           |
+| `shell-checks.md`           | touches a script, a CLI, a Makefile or a CI workflow                                              |
+| `doc-checks.md`             | touches prose: a document, a skill, an agent, a runbook                                           |
+| `concurrency-checks.md`     | writes state another process can also write                                                       |
+| `storage-checks.md`         | changes what is persisted, or how it is read back                                                 |
+| `io-checks.md`              | calls another process or service: HTTP, a CLI, a queue — in any language, a shell script included |
+| `config-checks.md`          | adds or changes configuration, a manifest or a deployment                                         |
+| `ui-checks.md`              | changes what a user sees                                                                          |
+| `architecture-checks.md`    | adds a class, a port, an adapter, a layer-crossing import or a registration                       |
+| `packaging-checks.md`       | touches CI, a Dockerfile, a generated file or a checkout                                          |
+| `php.md` / `laravel.md`     | touches PHP / a Laravel application                                                               |
+| `kubernetes.md` / `make.md` | touches a manifest or a container process / a Makefile                                            |
 
 **The index is a reading order, not a filter.** A diff that touches production code at all reads
 `generic-checks.md`; when two triggers could apply, read both. A check that never ran because the

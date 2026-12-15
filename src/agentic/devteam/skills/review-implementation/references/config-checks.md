@@ -7,7 +7,7 @@ description: "Review checks: settings, defaults, precedence, rollout and reconci
 
 Read when the diff adds or changes configuration, a manifest or a deployment.
 
-Numbered 1..22 within this file. Report a finding with the check's
+Numbered 1..25 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Security/availability invariants for config-like entities** — an entity must not be routable/usable before it is fully valid; when old credentials are kept during a migration, block routing if the **security context changed**; represent "ready" as persisted derived state, not just an `enabled` flag; clearing valid fields must not take a working system offline.
@@ -148,3 +148,24 @@ own text, not its number, because numbers differ between slices.
 - Check the two ends agree. When the value is meant to mirror one already present elsewhere — a per-workload tier matching its service's, a name matching the deployment's, a default matching the parent — compare them, and prefer deriving the second from the first over copying it.
 - Ask what would show the value had no effect, and whether anything would. A dead setting is the quietest defect in a configuration change: nothing errors, the field is present, and the behaviour it was supposed to switch on simply never happens.
 - WARNING; BLOCKER when enabling that behaviour is the change's stated purpose.
+
+23. **A published identity derives from the same value its consumers use** — when a change makes one configuration value the source of an identity (a host, an origin, an issuer, a URL) that several components publish or consume:
+
+- Check that **every producer** renders it, not only the consumers: a server that advertises an address from a literal beside the one its clients read can disagree while both files are internally consistent, and the mismatch surfaces only as rejected tokens or a wrong redirect.
+- Include the **sub-path**: an address with a path prefix is not the bare origin. A producer that advertises only the host, or a server that listens at `/`, must be configured for the same prefix the proxy forwards, or the prefix reaches a service that does not serve it.
+- Require the derivation to be mechanical, not a second literal kept in step by a comment. Prefer one variable the producer renders from; when a value must stay literal because it produces the identity, pin the relation in a test.
+- WARNING; BLOCKER when the disagreement rejects authentication or sends users to the wrong endpoint.
+
+24. **An accepted configuration value is bounded by what the environment provisions** — when a change validates a value that must resolve and serve for real (a hostname, a certificate name, a DNS name, a service address):
+
+- Check the accepted domain against the provisioned one, not only its syntax: a syntactically valid host outside the certificate's wildcard or the resolver's zone is unreachable through the trusted path, and the failure appears only at connect time.
+- Reject a value the provisioning cannot serve — a different domain, a deeper label than the wildcard covers, a port a host-based router cannot carry — or refuse the deployment and name what is missing; never accept it because a regex matched.
+- Test one accepted value inside the provisioned set and one rejected just outside it.
+- WARNING; BLOCKER when the accepted value makes the deployment unreachable.
+
+25. **A security pin is not relaxable through configuration or an environment override** — when a change pins a value that carries a security or integrity guarantee (a digest-pinned image, a fixed URL, a minimum version) and also accepts an override from an environment variable, flag or config:
+
+- Require the override to be validated against the same pin, or not accepted at all; an override that takes an arbitrary value lets a caller silently replace the pinned artefact that every check and manifest test vouches for.
+- Do not initialise the pinned value as `${VAR:-}` and fill it from the manifest only when empty: that makes the environment the first source and the pin the fallback. Read the pin from its source unconditionally.
+- Test the override attempt: it must be refused or equal the pin.
+- WARNING; BLOCKER when the override can run an unpinned image or point the consumer at an unverified target.

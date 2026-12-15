@@ -56,3 +56,9 @@ own text, not its number, because numbers differ between slices.
 - A rule written for the old state travels into the new one: `color: transparent` carrying a clipped gradient leaves a blank glyph, a media element keeps painting its poster, a pseudo-element ground keeps tinting a surface it was never cut for. Each needs an explicit override in the new state, or a stated reason it does not paint there.
 - Require a test that asserts the override **per state** — a sheet-parsing check that fails when one state is skipped — rather than one that reads only the selector the change touched. A state nobody pinned is the one that ships blank.
 - WARNING; BLOCKER when an element is invisible, or its text unreadable, in the new state.
+
+8. **A surface that composes a design system consumes its whole token contract, not only colour and type** — when a change is described as "on the design system" or imports shared tokens:
+
+- Verify margins, padding, gaps and radius come from the token scale (a spacing token, a radius token), not hard-coded literals such as `3rem` or `1.25rem`. A page can match the palette and the type scale while its spacing still diverges — partly on-brand, with a seam a screenshot does not reveal.
+- Read the tokens the change consumes against the contract's categories — spacing and radius included — not only the ones the diff happens to name.
+- WARNING.
