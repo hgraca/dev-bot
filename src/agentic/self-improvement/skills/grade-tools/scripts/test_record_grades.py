@@ -668,7 +668,10 @@ class AgentGradesTest(unittest.TestCase):
             *args,
         ]
         self.stderr = io.StringIO()
-        with patch.dict(os.environ, self.environ):
+        # clear=True: the dict is the whole environment. Merged, a test that
+        # pops DEV_BOT_HARNESS from it still sees the ambient value the harness
+        # running the suite exported, and asserts on a state it never built.
+        with patch.dict(os.environ, self.environ, clear=True):
             with contextlib.redirect_stdout(io.StringIO()):
                 with contextlib.redirect_stderr(self.stderr):
                     return record_grades.main(argv)
