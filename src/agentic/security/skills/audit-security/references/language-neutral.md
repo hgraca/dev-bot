@@ -19,12 +19,19 @@ Each row is falsifiable: it states something to look for in the code, not a prac
       default configuration
 - [ ] No default or shared credential ships with a deployment
 - [ ] Cross-origin access names explicit origins wherever credentials are allowed
+- [ ] Security headers are set where the host is served, including a script-restricting
+      Content-Security-Policy, HSTS with a long max-age, nosniff, Referrer-Policy and
+      Permissions-Policy
+- [ ] No default framework page, framework/runtime version banner or `X-Powered-By` is served
+- [ ] A client-supplied `X-Forwarded-Host` is not reflected into config JSON, links or redirects
 
 ### A03 — Software Supply Chain
 
 - [ ] A lockfile is committed and the build installs from it
 - [ ] Direct dependencies are pinned; a range that resolves differently per install is a gap
 - [ ] The integrity of a downloaded artefact is verifiable — checksum, signature or provenance
+- [ ] External CDN scripts and stylesheets carry Subresource Integrity (`integrity` plus
+      `crossorigin`), or are self-hosted
 
 ### A04 — Cryptographic Failures
 
@@ -49,6 +56,7 @@ Each row is falsifiable: it states something to look for in the code, not a prac
 - [ ] Passwords are stored with a memory-hard KDF, never a fast hash
 - [ ] A session is invalidated on logout, on password change and on privilege change
 - [ ] Credential-bearing endpoints are rate-limited per identity, not per IP alone
+- [ ] Logout requires POST plus a CSRF token; a GET does not invalidate the session
 
 ### A08 — Software or Data Integrity
 
@@ -67,6 +75,8 @@ Each row is falsifiable: it states something to look for in the code, not a prac
 
 - [ ] A failure inside an authorisation path denies by default
 - [ ] User-facing errors expose no stack trace, file path or internal identifier
+- [ ] Error responses do not distinguish an existing record from a missing one (403 vs 404, or a
+      model namespace in the body)
 - [ ] Every external call has a timeout, and its failure path is stated
 
 ## Using it

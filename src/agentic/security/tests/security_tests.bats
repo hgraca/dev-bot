@@ -196,6 +196,82 @@ checklist_sections() {
     done
 }
 
+@test "the checklist covers the 2026-12 engagement finding classes" {
+    local checklist="${PENTEST}/references/wstg-checklist.md" row
+    for row in \
+        'Outdated front-end libraries' \
+        'Subresource Integrity' \
+        'Security headers' \
+        'Default framework page' \
+        'User existence oracle' \
+        'GET logout' \
+        'X-Forwarded-Host'; do
+        run grep -qiF "$row" "$checklist"
+        assert_success
+    done
+}
+
+@test "the pentest skill carries header-source and CSP remediation guidance" {
+    local section term
+    section="$(awk '/^## Remediation: header sources and CSP/ { f = 1; next }
+        /^## / { if (f) exit } f' "$SKILL")"
+    [ -n "$section" ] || fail "missing the header-source and CSP remediation section"
+    for term in \
+        'customHttp.yml' \
+        'Amplify' \
+        'nginx' \
+        'HTTPRoute' \
+        "worker-src 'self' blob:" \
+        "object-src 'none'" \
+        'frame-src' \
+        '<embed>' \
+        'inline-script hash' \
+        'Nova' \
+        'wildcard' \
+        'staging'; do
+        if ! grep -qiF "$term" <<<"$section"; then
+            fail "remediation section missing term: $term"
+        fi
+    done
+}
+
+@test "every added finding class states what passing and failing look like" {
+    local classes section class
+    classes="$(awk '/^### Finding classes the 2026-12 engagement added/ { f = 1; next }
+        /^### / { if (f) exit } f' "$SKILL")."
+    for class in 6.1 6.2 6.3 6.4 6.5 6.6; do
+        section="$(awk -v c="$class" '
+            index($0, "#### " c " ") == 1 { f = 1; next }
+            f && /^#### / { exit }
+            f { print }
+        ' <<<"$classes")"
+        [ -n "$section" ] || fail "missing check $class"
+        grep -q '^- \*\*Pass:\*\*' <<<"$section" || fail "$class has no Pass criterion"
+        grep -q '^- \*\*Fail:\*\*' <<<"$section" || fail "$class has no Fail criterion"
+    done
+}
+
+@test "the audit skill covers header sources and supply-chain pinning" {
+    local checklist term
+    checklist="$(grep '^- \[ \]' "$AUDIT")"
+    for term in 'customHttp.yml' 'Content-Security-Policy' 'Subresource Integrity' \
+        'X-Forwarded-Host' 'default framework page'; do
+        if ! grep -qiF "$term" <<<"$checklist"; then
+            fail "audit checklist missing term: $term"
+        fi
+    done
+}
+
+@test "the language-neutral checklist carries the new finding classes" {
+    local reference="${MODULE}/skills/audit-security/references/language-neutral.md" term
+    for term in 'Content-Security-Policy' 'Subresource Integrity' 'X-Forwarded-Host' \
+        'default framework page' 'Logout requires POST' 'distinguish an existing record'; do
+        if ! grep -qiF "$term" "$reference"; then
+            fail "language-neutral checklist missing term: $term"
+        fi
+    done
+}
+
 @test "the checklist marks the rows that need intrusive permission" {
     run grep -qF '**invasive**' "${PENTEST}/references/wstg-checklist.md"
     assert_success
@@ -321,7 +397,7 @@ checklist_sections() {
         [ "${rows}" -ge 3 ] || fail "${category} carries ${rows} neutral check(s)"
     done
     total="$(grep -c '^- \[ \]' "${reference}")"
-    [ "${total}" -eq 30 ] || fail "expected 30 neutral checks, found ${total}"
+    [ "${total}" -eq 36 ] || fail "expected 36 neutral checks, found ${total}"
 }
 
 @test "neither skill answers a superseded OWASP list" {

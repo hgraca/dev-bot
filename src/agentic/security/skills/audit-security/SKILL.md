@@ -122,14 +122,19 @@ a reader needs.
 - [ ] `expose_php = Off`
 - [ ] Debug/development tools disabled in production
 - [ ] Environment variables used for secrets, not config files
+- [ ] Default framework page removed in production: `/` returns 404/redirect, no welcome/sample route, no framework/runtime version banner or `X-Powered-By`
+- [ ] Canonical host comes from an allowlist or trusted-proxy config; a client-supplied `X-Forwarded-Host` is never reflected into config JSON, links or redirects
 
 #### A02 — Headers
 
-- [ ] `Strict-Transport-Security` (HSTS) configured
-- [ ] `X-Frame-Options: DENY` or `SAMEORIGIN`
+- [ ] `Strict-Transport-Security` (HSTS) configured with `max-age` ≥ 31536000 on every host and response type (normal and error responses; websocket handshakes where exposed)
+- [ ] `Content-Security-Policy` set with resource-level directives (`script-src` or `default-src`, `object-src`, `base-uri`, `frame-ancestors`) — not `frame-ancestors` alone
+- [ ] `X-Frame-Options: DENY` or `SAMEORIGIN` (and no obsolete `ALLOW-FROM`; prefer CSP `frame-ancestors`)
 - [ ] `X-Content-Type-Options: nosniff`
 - [ ] `Referrer-Policy` configured
 - [ ] `Permissions-Policy` configured
+- [ ] Deprecated `X-XSS-Protection` removed, or explicitly set to `0`
+- [ ] Headers are configured in the component that owns the host — app nginx conf, Amplify `customHttp.yml`, or gateway `HTTPRoute` `ResponseHeaderModifier` — use `set` not `add`, cover both prod and staging, and verify on the wire
 
 #### A03 — Software Supply Chain
 
@@ -140,6 +145,8 @@ a reader needs.
 - [ ] Dependencies are pinned — a range that resolves differently each install is a gap
 - [ ] Composer install scripts and plugins are reviewed, not merely declared
 - [ ] CI actions are pinned by commit SHA, not by tag
+- [ ] Front-end libraries are current; an outdated vendor bundle (Bootstrap, jQuery, Sentry, pdf.js, …) is recorded as a finding or accepted risk
+- [ ] Every external CDN `<script>` / `<link>` carries Subresource Integrity (`integrity` with base64 `sha256`/`sha384`/`sha512` plus `crossorigin="anonymous"`), or is self-hosted
 
 #### A04 — Cryptographic Failures
 
@@ -204,6 +211,7 @@ not against a diff.
 - [ ] Secure + HttpOnly + SameSite flags on session cookies
 - [ ] Login attempts rate-limited
 - [ ] Password reset tokens single-use, time-limited, invalidated on use
+- [ ] Logout requires POST plus a CSRF token; `GET` returns 405 and does not invalidate the session
 
 #### A08 — Software or Data Integrity
 
@@ -228,7 +236,7 @@ not against a diff.
 - [ ] Every external call has a timeout, and its failure path is defined
 - [ ] Resource exhaustion (memory, disk, connections, recursion) is bounded
 - [ ] A partially completed write rolls back, or is recoverable
-- [ ] Error handling cannot distinguish an existing account from a missing one
+- [ ] Error handling cannot distinguish an existing account from a missing one — no 403-vs-404 difference or model namespace in the body; return a generic indistinguishable error
 
 #### Quick Scan Commands (candidate generators)
 
