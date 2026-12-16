@@ -247,6 +247,17 @@ _seed_stamp() {
   [ -z "${output}" ]
 }
 
+@test "owned containers: ephemeral per-project gateways stay out of the up stamp" {
+  printf 'dev-bot-mdctx-mcp\t\ndev-bot-sonarqube-mcp-proj-12345678\ttrue\n' > "${MOCK_CONTAINERS}"
+
+  run bash -c '
+    source "'"${SANDBOX}"'/bin/up.sh"
+    _devbot_owned_containers
+  '
+  assert_success
+  assert_output 'dev-bot-mdctx-mcp'
+}
+
 @test "is-up: running services alone are not enough — a project that never ran answers 1" {
   # The compose scan cannot see what a module's up.sh starts (the datasources
   # gateway is rendered per project), so another project's session holding the

@@ -431,10 +431,13 @@ _up_stamp_path() {
 
 # Every container the install owns, module-owned ones included — a module up.sh
 # may start what the compose scan cannot see (the datasources gateway), and a
-# stamp that ignored it would skip its recreation after it stops.
+# stamp that ignored it would skip its recreation after it stops. Ephemeral
+# per-project gateways (SonarQube's) are excluded: one may start or stop after
+# the stamp is written, so a stamp naming it would mismatch on its next change.
 _devbot_owned_containers() {
   docker ps --filter "label=com.docker.compose.project=devbot" \
-    --format '{{.Names}}' 2>/dev/null | sort
+    --format '{{.Names}}\t{{.Label "com.devbot.ephemeral"}}' 2>/dev/null |
+    awk -F '\t' '$2 != "true" { print $1 }' | sort
 }
 
 _write_up_stamp() {
