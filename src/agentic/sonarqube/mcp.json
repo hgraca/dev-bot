@@ -3,6 +3,7 @@
     "sonarqube": {
       "type": "stdio",
       "enabled": false,
+      "enabled_when_untoggled": ["claudecode"],
       "timeout": 120000,
       "command": [
         "bash",

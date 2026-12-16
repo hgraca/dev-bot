@@ -121,6 +121,28 @@ print('CC-DISABLED-OMITTED:OK')
   grep -qF 'CC-DISABLED-OMITTED:OK' <<< "$output" || fail "a disabled server leaked into .mcp.json"
 }
 
+@test "canonical enabled:false + enabled_when_untoggled is wired on claudecode" {
+  # A server that ships off on opencode can ask for Claude Code's always-on
+  # wiring, since this client has no per-server switch to toggle.
+  cat > "${SANDBOX_DIR}/.devbot.project.jsonc" <<'JSONC_EOF'
+{ "harness": "claudecode", "modules": { "sonarqube": true } }
+JSONC_EOF
+
+  run bash "${INIT_SCRIPT}" "${SANDBOX_DIR}"
+  assert_success
+
+  run python3 -c "
+import json
+servers = json.load(open('${SANDBOX_DIR}/.mcp.json'))['mcpServers']
+entry = servers.get('sonarqube')
+assert entry is not None, sorted(servers)
+assert 'enabled' not in entry, entry
+print('CC-UNTOGGLED-WIRED:OK')
+"
+  assert_success
+  grep -qF 'CC-UNTOGGLED-WIRED:OK' <<< "$output" || fail "enabled_when_untoggled server not wired on claudecode"
+}
+
 @test "dynamic MCP: the enabled gate is not written into .mcp.json" {
   # `enabled` is dev-bot's wire/don't-wire gate on a dynamic manifest, not a
   # Claude Code field. Carrying it into .mcp.json would claim a state the client

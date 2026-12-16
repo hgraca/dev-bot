@@ -27,6 +27,12 @@ main() {
   fi
   _ok "docker ($(docker --version 2>/dev/null || echo 'found'))"
 
+  if ! command -v bun >/dev/null 2>&1; then
+    _fatal "bun is required but not installed — the SonarQube launcher runs a TypeScript bridge."
+    exit 1
+  fi
+  _ok "bun ($(bun --version 2>/dev/null || echo 'found'))"
+
   local image
   image="$(_sonarqube_image)"
   _info "${image} is pulled on the first MCP start (not at install time)"

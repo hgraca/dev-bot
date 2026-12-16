@@ -4,9 +4,10 @@
 # Tests for the sonarqube module (official SonarQube MCP server + official
 # agent skills).
 #
-# The MCP server is the official `sonarsource/sonarqube-mcp` container launched
-# over stdio by serve.mcp.sh. One container per harness instance, started only
-# when the MCP entry is enabled (the module ships it `enabled: false`).
+# The MCP server is the official `sonarsource/sonarqube-mcp` image run as one
+# shared Streamable HTTP gateway per project; serve.mcp.sh ensures the container
+# and bridges the harness's stdio JSON-RPC to it. The entry ships disabled on
+# opencode (toggled at runtime) and is wired always-on on Claude Code.
 # =============================================================================
 
 setup() {
@@ -17,6 +18,13 @@ setup() {
   MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
   PROJECT_ROOT="$(cd "$TEST_DIR/../../../.." && pwd)"
   SHARED_DIR="$(cd "${MODULE_DIR}/../../_shared" && pwd)"
+
+  SANDBOX="$(mktemp -d)"
+  printf '{}\n' > "${SANDBOX}/.devbot.global.jsonc"
+}
+
+teardown() {
+  [[ -n "${SANDBOX:-}" ]] && rm -rf "${SANDBOX}"
 }
 
 # ── MCP manifest ─────────────────────────────────────────────────────────────
@@ -90,7 +98,7 @@ print('TIMEOUT:OK')
 # ── Lifecycle scripts ────────────────────────────────────────────────────────
 
 @test "install/update/pre/init and the launcher exist, parse cleanly and are executable" {
-  for s in install.sh update.sh pre.sh init.sh serve.mcp.sh; do
+  for s in install.sh update.sh pre.sh init.sh serve.mcp.sh down.sh; do
     [ -f "${MODULE_DIR}/$s" ]
     [ -x "${MODULE_DIR}/$s" ]
     run bash -n "${MODULE_DIR}/$s"
@@ -103,7 +111,61 @@ print('TIMEOUT:OK')
   assert_success
 }
 
-# ── Launcher ────────────────────────────────────────────────────────────────
+# ── Launcher (ensure + stdio⇄HTTP bridge) ──────────────────────────────────
+
+_mockbin() {
+  local mockbin="${SANDBOX}/mockbin"
+  mkdir -p "${mockbin}"
+  cat > "${mockbin}/docker" <<MOCK
+#!/usr/bin/env bash
+printf 'PWD=%s %s\n' "\$PWD" "\$*" >> "${SANDBOX}/docker.log"
+state="${SANDBOX}/container.state"
+case "\$1" in
+  inspect)
+    if [[ -f "\${state}" ]]; then cat "\${state}"; else exit 1; fi
+    ;;
+  start) echo true > "\${state}" ;;
+  compose)
+    case " \$* " in
+      *" up "*) echo true > "\${state}" ;;
+      *" down "*) rm -f "\${state}" ;;
+    esac
+    ;;
+esac
+exit 0
+MOCK
+  cat > "${mockbin}/curl" <<'MOCK'
+#!/usr/bin/env bash
+exit 0
+MOCK
+  cat > "${mockbin}/bun" <<MOCK
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${SANDBOX}/bun.log"
+for v in SONARQUBE_ORG SONARQUBE_TOOLSETS SONARQUBE_READ_ONLY; do
+  printf '%s=%s\n' "\$v" "\${!v:-}" >> "${SANDBOX}/bun.log"
+done
+MOCK
+  chmod +x "${mockbin}/docker" "${mockbin}/curl" "${mockbin}/bun"
+  printf '%s' "${mockbin}"
+}
+
+_make_project() {
+  local dir="$1" name="${2:-$(basename "$1")}"
+  mkdir -p "${dir}"
+  printf '{ "project_name": "%s" }\n' "${name}" > "${dir}/.devbot.project.jsonc"
+}
+
+_launch() {
+  local mockbin="$1" project="$2"
+  shift 2
+  run env PATH="${mockbin}:${PATH}" DEV_BOT_ROOT="${SANDBOX}" \
+    SONARQUBE_TOKEN=tok_secret "$@" \
+    bash -c "cd '${project}' && bash '${MODULE_DIR}/serve.mcp.sh'"
+}
+
+_compose_files() {
+  find "${SANDBOX}/storage/sonarqube" -name docker-compose.yml -type f 2>/dev/null | sort
+}
 
 @test "serve.mcp.sh refuses to launch without SONARQUBE_TOKEN" {
   run env -u SONARQUBE_TOKEN bash "${MODULE_DIR}/serve.mcp.sh"
@@ -111,141 +173,352 @@ print('TIMEOUT:OK')
   assert_output --partial 'FATAL: SONARQUBE_TOKEN is unset'
 }
 
-@test "serve.mcp.sh forwards only configured optional vars and the pinned image" {
-  local mockbin
-  mockbin="$(mktemp -d)"
-  cat > "${mockbin}/docker" <<'MOCK'
-#!/usr/bin/env bash
-printf '%s\n' "$@"
-MOCK
-  chmod +x "${mockbin}/docker"
+@test "serve.mcp.sh renders a per-project HTTP gateway and execs the bridge" {
+  local mockbin project
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/my-app"
+  _make_project "${project}" "my-app"
 
-  run env PATH="${mockbin}:${PATH}" \
-    SONARQUBE_TOKEN=tok \
-    SONARQUBE_URL=https://sonarqube.example.com \
-    bash -c "cd '${MODULE_DIR}' && '${MODULE_DIR}/serve.mcp.sh'"
-
+  _launch "${mockbin}" "${project}" SONARQUBE_URL=https://sonarqube.example.com
   assert_success
-  grep -Fxq -- 'run' <<< "$output" || fail "docker run missing"
-  grep -Fxq -- '--rm' <<< "$output" || fail "--rm missing"
-  grep -Fxq -- '--pull=missing' <<< "$output" || fail "lazy pull policy missing"
-  grep -Fxq -- 'SONARQUBE_TOKEN' <<< "$output" || fail "token forwarding missing"
-  grep -Fxq -- 'SONARQUBE_URL' <<< "$output" || fail "url forwarding missing"
-  refute grep -Fxq -- 'SONARQUBE_ORG' <<< "$output"
-  grep -Fq -- '/app/mcp-workspace:ro' <<< "$output" || fail "workspace mount missing"
-  grep -Fq -- 'sonarsource/sonarqube-mcp:' <<< "$output" || fail "image missing"
+  # Nothing on stdout: the launcher's stdout belongs to the MCP protocol.
+  [ -z "$output" ] || fail "launcher polluted the MCP stdout: $output"
 
-  rm -rf "${mockbin}"
+  local compose token_override
+  compose="$(find "${SANDBOX}/storage/sonarqube" -name docker-compose.yml | head -1)"
+  [ -n "${compose}" ] || fail "no compose rendered"
+  token_override="$(dirname "${compose}")/docker-compose.token.yml"
+  cat "${compose}"
+
+  grep -qE '^  sonarqube-mcp-my-app-[0-9a-f]{16}-[0-9a-f]{16}:$' "${compose}" \
+    || fail "per-project service key missing"
+  grep -qE 'container_name: dev-bot-sonarqube-mcp-my-app-[0-9a-f]{16}-[0-9a-f]{16}$' "${compose}" \
+    || fail "container name lacks project slug suffix"
+  grep -Fxq 'name: devbot' "${compose}" || fail "compose project devbot missing"
+  grep -q '    image: sonarsource/sonarqube-mcp:' "${compose}" || fail "image missing"
+  grep -Fxq '    pull_policy: missing' "${compose}" || fail "lazy pull missing"
+  grep -Fq '      - "127.0.0.1:18600:8080"' "${compose}" || fail "published port missing"
+  grep -Fq "        source: \"${project}\"" "${compose}" || fail "workspace mount missing"
+  grep -Fq '        target: /app/mcp-workspace' "${compose}" || fail "workspace target missing"
+  grep -Fq '        read_only: true' "${compose}" || fail "workspace mount not read-only"
+  grep -Fq '        source: devbot-sonarqube-mcp-storage' "${compose}" \
+    || fail "shared analyzer volume missing"
+  grep -Fq '        target: /app/storage' "${compose}" || fail "storage target missing"
+  grep -Fq '    name: devbot-sonarqube-mcp-storage' "${compose}" \
+    || fail "shared analyzer volume not declared at top level"
+  grep -Fq '      SONARQUBE_TRANSPORT: http' "${compose}" || fail "HTTP transport missing"
+  grep -Fq '      SONARQUBE_URL: "https://sonarqube.example.com"' "${compose}" || fail "URL missing"
+  refute grep -Fq 'SONARQUBE_TOKEN' "${compose}"
+  grep -Fq '      com.devbot.ephemeral: "true"' "${compose}" || fail "ephemeral label missing"
+  refute grep -Fq 'tok_secret' "${compose}"
+  refute grep -Fq 'tok_secret' "${SANDBOX}/docker.log"
+  grep -Fq '      SONARQUBE_TOKEN: "${SONARQUBE_TOKEN}"' "${token_override}" \
+    || fail "token override not rendered"
+  refute grep -Fq 'tok_secret' "${token_override}"
+
+  grep -qE "compose -f ${compose} -f ${token_override} up -d --no-deps$" "${SANDBOX}/docker.log" \
+    || fail "compose up not invoked for the rendered file"
+  grep -Fq "PWD=$(dirname "${compose}")" "${SANDBOX}/docker.log" || fail "compose not run in runtime dir"
+  grep -q 'bridge.ts' "${SANDBOX}/bun.log" || fail "bridge not exec'd"
+  grep -Fq 'http://127.0.0.1:18600/mcp' "${SANDBOX}/bun.log" || fail "bridge URL wrong"
 }
 
-@test "serve.mcp.sh persists the analyzer cache in a named volume" {
-  # Without a persistent volume the server re-downloads its analyzers on every
-  # start — the dominant cost of the cold start it must fit inside `timeout`.
-  local mockbin
-  mockbin="$(mktemp -d)"
-  cat > "${mockbin}/docker" <<'MOCK'
-#!/usr/bin/env bash
-printf '%s\n' "$@"
-MOCK
-  chmod +x "${mockbin}/docker"
+@test "serve.mcp.sh persists each project's port and allocates the next one" {
+  local mockbin first second
+  mockbin="$(_mockbin)"
+  first="${SANDBOX}/work/alpha"
+  second="${SANDBOX}/work/beta"
+  _make_project "${first}" "alpha"
+  _make_project "${second}" "beta"
 
-  run env PATH="${mockbin}:${PATH}" SONARQUBE_TOKEN=tok \
-    bash -c "cd '${MODULE_DIR}' && '${MODULE_DIR}/serve.mcp.sh'"
-
+  _launch "${mockbin}" "${first}"
   assert_success
-  grep -Fq -- 'devbot-sonarqube-mcp-storage:/app/storage' <<< "$output" \
-    || fail "persistent analyzer volume missing"
+  _launch "${mockbin}" "${second}"
+  assert_success
+  _launch "${mockbin}" "${first}"
+  assert_success
 
-  rm -rf "${mockbin}"
+  local first_port second_port
+  first_port="$(cat "${SANDBOX}/storage/sonarqube"/alpha-*/port)"
+  second_port="$(cat "${SANDBOX}/storage/sonarqube"/beta-*/port)"
+  [ "${first_port}" = "18600" ] || fail "first project port wrong: ${first_port}"
+  [ "${second_port}" = "18601" ] || fail "second project port wrong: ${second_port}"
+
+  local first_compose second_compose
+  first_compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/alpha-*/docker-compose.yml')"
+  second_compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/beta-*/docker-compose.yml')"
+  grep -Fq "127.0.0.1:18600:8080" "${first_compose}" || fail "first project did not keep its port"
+  grep -qE '^  sonarqube-mcp-alpha-[0-9a-f]{16}-[0-9a-f]{16}:$' "${first_compose}" \
+    || fail "alpha service key missing"
+  grep -qE '^  sonarqube-mcp-beta-[0-9a-f]{16}-[0-9a-f]{16}:$' "${second_compose}" \
+    || fail "beta service key missing"
+  grep -Fc 'compose -f' "${SANDBOX}/docker.log" | grep -qx 2 || fail "expected two compose creations"
 }
 
-@test "serve.mcp.sh omits the workspace mount when SONARQUBE_WORKSPACE_MOUNT=false" {
-  local mockbin
-  mockbin="$(mktemp -d)"
-  cat > "${mockbin}/docker" <<'MOCK'
-#!/usr/bin/env bash
-printf '%s\n' "$@"
-MOCK
-  chmod +x "${mockbin}/docker"
+@test "serve.mcp.sh shares a gateway per token and isolates a different token" {
+  local mockbin project
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/token"
+  _make_project "${project}" "token"
 
-  run env PATH="${mockbin}:${PATH}" SONARQUBE_TOKEN=tok SONARQUBE_WORKSPACE_MOUNT=false \
-    bash -c "cd '${MODULE_DIR}' && '${MODULE_DIR}/serve.mcp.sh'"
-
+  _launch "${mockbin}" "${project}"
   assert_success
-  refute grep -Fq -- '/app/mcp-workspace' <<< "$output"
+  _launch "${mockbin}" "${project}"
+  assert_success
+  grep -Fc 'compose -f' "${SANDBOX}/docker.log" | grep -qx 1 \
+    || fail "same token recreated the shared gateway"
 
-  rm -rf "${mockbin}"
+  _launch "${mockbin}" "${project}" SONARQUBE_TOKEN=tok_other
+  assert_success
+  grep -Fc 'compose -f' "${SANDBOX}/docker.log" | grep -qx 2 \
+    || fail "different token did not get its own gateway"
+  local n
+  n="$(find "${SANDBOX}/storage/sonarqube" -path '*/token-*/docker-compose.yml' | wc -l)"
+  [ "${n}" -eq 2 ] || fail "expected two token-isolated gateways, got ${n}"
 }
 
-@test "serve.mcp.sh honours SONARQUBE_WORKSPACE_MODE=rw" {
-  local mockbin
-  mockbin="$(mktemp -d)"
-  cat > "${mockbin}/docker" <<'MOCK'
-#!/usr/bin/env bash
-printf '%s\n' "$@"
-MOCK
-  chmod +x "${mockbin}/docker"
+@test "serve.mcp.sh escapes dollar signs in rendered mount paths" {
+  local mockbin project compose expected
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/weird\$dir"
+  _make_project "${project}" "weird"
 
-  run env PATH="${mockbin}:${PATH}" SONARQUBE_TOKEN=tok SONARQUBE_WORKSPACE_MODE=rw \
-    bash -c "cd '${MODULE_DIR}' && '${MODULE_DIR}/serve.mcp.sh'"
-
+  _launch "${mockbin}" "${project}"
   assert_success
-  grep -Fq -- '/app/mcp-workspace:rw' <<< "$output" || fail "rw mount mode not honoured"
-
-  rm -rf "${mockbin}"
+  compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/weird-*/docker-compose.yml' | head -1)"
+  expected="$(printf '%s' "${project}" | sed 's/\$/$$/g')"
+  grep -Fq "        source: \"${expected}\"" "${compose}" \
+    || fail "dollar sign in path not escaped for compose"
 }
 
-@test "serve.mcp.sh forwards every configured optional var" {
-  local mockbin
-  mockbin="$(mktemp -d)"
-  cat > "${mockbin}/docker" <<'MOCK'
-#!/usr/bin/env bash
-printf '%s\n' "$@"
-MOCK
-  chmod +x "${mockbin}/docker"
+@test "serve.mcp.sh mounts the project read-only by default; honours mount switches" {
+  local mockbin project compose
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/mounts"
+  _make_project "${project}" "mounts"
 
-  run env PATH="${mockbin}:${PATH}" \
-    SONARQUBE_TOKEN=tok \
+  _launch "${mockbin}" "${project}"
+  assert_success
+  compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/mounts-*/docker-compose.yml' | head -1)"
+  grep -Fq "        read_only: true" "${compose}" || fail "default mount not read-only"
+
+  _launch "${mockbin}" "${project}" SONARQUBE_WORKSPACE_MODE=rw
+  assert_success
+  grep -Fq "        read_only: false" "${compose}" || fail "rw mount not honoured"
+
+  _launch "${mockbin}" "${project}" SONARQUBE_WORKSPACE_MOUNT=false
+  assert_success
+  refute grep -Fq "target: /app/mcp-workspace" "${compose}"
+}
+
+@test "serve.mcp.sh keeps per-session settings out of the shared compose" {
+  local mockbin project compose
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/envs"
+  _make_project "${project}" "envs"
+
+  _launch "${mockbin}" "${project}" \
     SONARQUBE_ORG=my-org \
     SONARQUBE_PROJECT_KEY=my-project \
     SONARQUBE_TOOLSETS=issues,quality-gates \
-    SONARQUBE_READ_ONLY=true \
-    bash -c "cd '${MODULE_DIR}' && '${MODULE_DIR}/serve.mcp.sh'"
-
+    SONARQUBE_READ_ONLY=true
   assert_success
-  for var in SONARQUBE_ORG SONARQUBE_PROJECT_KEY SONARQUBE_TOOLSETS SONARQUBE_READ_ONLY; do
-    grep -Fxq -- "${var}" <<< "$output" || fail "${var} not forwarded"
+  compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/envs-*/docker-compose.yml' | head -1)"
+  grep -Fq '      SONARQUBE_PROJECT_KEY: "my-project"' "${compose}" \
+    || fail "container-level project key not rendered"
+  for v in SONARQUBE_ORG SONARQUBE_TOOLSETS SONARQUBE_READ_ONLY; do
+    refute grep -Fq "${v}" "${compose}"
+  done
+  grep -Fq 'SONARQUBE_ORG=my-org' "${SANDBOX}/bun.log" || fail "ORG not passed to bridge"
+  grep -Fq 'SONARQUBE_TOOLSETS=issues,quality-gates' "${SANDBOX}/bun.log" \
+    || fail "TOOLSETS not passed to bridge"
+  grep -Fq 'SONARQUBE_READ_ONLY=true' "${SANDBOX}/bun.log" || fail "READ_ONLY not passed to bridge"
+
+  local bare="${SANDBOX}/work/envs-bare"
+  _make_project "${bare}" "envs-bare"
+  _launch "${mockbin}" "${bare}"
+  assert_success
+  local bare_compose
+  bare_compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/envs-bare-*/docker-compose.yml' | head -1)"
+  refute grep -Fq 'SONARQUBE_PROJECT_KEY:' "${bare_compose}"
+}
+
+@test "serve.mcp.sh refuses to switch a project's SONARQUBE_URL in place" {
+  local mockbin project
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/switch"
+  _make_project "${project}" "switch"
+
+  _launch "${mockbin}" "${project}" SONARQUBE_URL=https://sonarqube-a.example.com
+  assert_success
+  _launch "${mockbin}" "${project}" SONARQUBE_URL=https://sonarqube-b.example.com
+  assert_failure
+  assert_output --partial 'different SONARQUBE_URL'
+}
+
+@test "down.sh clears the recorded gateway identity so a URL switch works" {
+  local mockbin project compose
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/after-down"
+  _make_project "${project}" "after-down"
+
+  _launch "${mockbin}" "${project}" SONARQUBE_URL=https://sonarqube-a.example.com
+  assert_success
+  run env PATH="${mockbin}:${PATH}" DEV_BOT_ROOT="${SANDBOX}" bash "${MODULE_DIR}/down.sh"
+  assert_success
+
+  _launch "${mockbin}" "${project}" SONARQUBE_URL=https://sonarqube-b.example.com
+  assert_success
+  compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/after-down-*/docker-compose.yml' | head -1)"
+  grep -Fq '      SONARQUBE_URL: "https://sonarqube-b.example.com"' "${compose}" \
+    || fail "URL switch after down was not applied"
+}
+
+@test "serve.mcp.sh reallocates a persisted port taken while the gateway was stopped" {
+  local mockbin project ready pid
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/retaken"
+  _make_project "${project}" "retaken"
+
+  _launch "${mockbin}" "${project}"
+  assert_success
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/retaken-*/port)" = "18600" ] \
+    || fail "initial allocation not 18600"
+  # Container stopped but persisted port still recorded.
+  echo false > "${SANDBOX}/container.state"
+
+  ready="${SANDBOX}/listener-ready"
+  python3 -c '
+import socket, sys, time
+s = socket.socket()
+s.bind(("127.0.0.1", 18600))
+s.listen(1)
+open(sys.argv[1], "w").close()
+time.sleep(30)
+' "${ready}" &
+  pid=$!
+  local i
+  for i in $(seq 1 50); do
+    [[ -f "${ready}" ]] && break
+    sleep 0.1
+  done
+  _launch "${mockbin}" "${project}"
+  kill "${pid}" 2>/dev/null || true
+  wait "${pid}" 2>/dev/null || true
+  assert_success
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/retaken-*/port)" = "18601" ] \
+    || fail "retaken persisted port was not reallocated"
+}
+
+@test "serve.mcp.sh reclaims a stale port allocation" {
+  local mockbin stale project
+  mockbin="$(_mockbin)"
+  stale="${SANDBOX}/storage/sonarqube/old-12345678"
+  mkdir -p "${stale}"
+  printf '18600' > "${stale}/port"
+  printf '%s/does-not-exist' "${SANDBOX}" > "${stale}/project"
+  project="${SANDBOX}/work/reclaim"
+  _make_project "${project}" "reclaim"
+
+  _launch "${mockbin}" "${project}"
+  assert_success
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/reclaim-*/port)" = "18600" ] \
+    || fail "stale allocation was not reclaimed"
+}
+
+@test "serve.mcp.sh skips a port already bound on the host" {
+  local mockbin project ready pid
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/bound"
+  _make_project "${project}" "bound"
+  ready="${SANDBOX}/listener-ready"
+  python3 -c '
+import socket, sys, time
+s = socket.socket()
+s.bind(("127.0.0.1", 18600))
+s.listen(1)
+open(sys.argv[1], "w").close()
+time.sleep(30)
+' "${ready}" &
+  pid=$!
+  local i
+  for i in $(seq 1 50); do
+    [[ -f "${ready}" ]] && break
+    sleep 0.1
   done
 
-  rm -rf "${mockbin}"
+  _launch "${mockbin}" "${project}"
+  kill "${pid}" 2>/dev/null || true
+  wait "${pid}" 2>/dev/null || true
+  assert_success
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/bound-*/port)" = "18601" ] \
+    || fail "bound port was not skipped"
 }
 
 @test "serve.mcp.sh honours SONARQUBE_MCP_IMAGE" {
-  local mockbin
-  mockbin="$(mktemp -d)"
-  cat > "${mockbin}/docker" <<'MOCK'
-#!/usr/bin/env bash
-printf '%s\n' "$@"
-MOCK
-  chmod +x "${mockbin}/docker"
+  local mockbin project compose
+  mockbin="$(_mockbin)"
+  project="${SANDBOX}/work/image"
+  _make_project "${project}" "image"
 
-  run env PATH="${mockbin}:${PATH}" SONARQUBE_TOKEN=tok \
-    SONARQUBE_MCP_IMAGE="registry.example.com/sonarqube-mcp:custom" \
-    bash -c "cd '${MODULE_DIR}' && '${MODULE_DIR}/serve.mcp.sh'"
-
+  _launch "${mockbin}" "${project}" \
+    SONARQUBE_MCP_IMAGE="registry.example.com/sonarqube-mcp:custom"
   assert_success
-  grep -Fxq -- 'registry.example.com/sonarqube-mcp:custom' <<< "$output" || fail "image override ignored"
-
-  rm -rf "${mockbin}"
+  compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/image-*/docker-compose.yml' | head -1)"
+  grep -Fxq '    image: registry.example.com/sonarqube-mcp:custom' "${compose}" \
+    || fail "image override ignored"
 }
 
-# A PATH holding only the builtins' helpers: docker is absent, everything the
-# scripts source still resolves.
-_empty_path_with() {
-  local dir="$1"
-  shift
-  ln -s "$(command -v bash)" "${dir}/bash"
-  ln -s "$(command -v dirname)" "${dir}/dirname"
+@test "a polyrepo session mounts every registered project read-only" {
+  local mockbin poly core_a core_b api h_a h_b compose
+  mockbin="$(_mockbin)"
+  poly="${SANDBOX}/poly"
+  core_a="${SANDBOX}/repos/core"
+  core_b="${SANDBOX}/other/core"
+  api="${SANDBOX}/repos/api"
+  mkdir -p "${poly}"
+  printf '{ "project_name": "poly", "workspace": { "type": "polyrepo" } }\n' \
+    > "${poly}/.devbot.project.jsonc"
+  _make_project "${core_a}" "core"
+  _make_project "${core_b}" "core"
+  _make_project "${api}" "api"
+  printf '{ "projects": ["%s", "%s", "%s"] }\n' \
+    "${core_a}" "${core_b}" "${api}" > "${SANDBOX}/.devbot.global.jsonc"
+
+  _launch "${mockbin}" "${poly}"
+  assert_success
+  compose="$(find "${SANDBOX}/storage/sonarqube" -name docker-compose.yml | head -1)"
+
+  h_a="$(printf '%s' "${core_a}" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])')"
+  h_b="$(printf '%s' "${core_b}" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest()[:16])')"
+  grep -Fq "        source: \"${core_a}\"" "${compose}" || fail "first child source missing"
+  grep -Fq "        target: /app/mcp-workspace/core-${h_a}" "${compose}" \
+    || fail "first colliding child mount wrong"
+  grep -Fq "        source: \"${core_b}\"" "${compose}" || fail "second child source missing"
+  grep -Fq "        target: /app/mcp-workspace/core-${h_b}" "${compose}" \
+    || fail "second colliding child mount wrong"
+  grep -Fq "        source: \"${api}\"" "${compose}" || fail "child source missing"
+  grep -Fq "        target: /app/mcp-workspace/api" "${compose}" \
+    || fail "child mount missing"
+  grep -Fq "        source: \"${poly}\"" "${compose}" || fail "session project source missing"
+  grep -Fq "        target: /app/mcp-workspace/poly" "${compose}" \
+    || fail "session project mount missing"
+}
+
+@test "serve.mcp.sh reports a gateway that never answers its health probe" {
+  local mockbin project
+  mockbin="$(_mockbin)"
+  cat > "${mockbin}/curl" <<'MOCK'
+#!/usr/bin/env bash
+exit 7
+MOCK
+  chmod +x "${mockbin}/curl"
+  project="${SANDBOX}/work/sick"
+  _make_project "${project}" "sick"
+
+  _launch "${mockbin}" "${project}" SONARQUBE_READY_TIMEOUT=1
+  assert_failure
+  assert_output --partial 'FATAL: sonarqube gateway did not become healthy'
 }
 
 @test "serve.mcp.sh fails clearly when docker is missing" {
@@ -260,6 +533,43 @@ _empty_path_with() {
   rm -rf "${mockbin}"
 }
 
+# A PATH holding only the builtins' helpers: docker is absent, everything the
+# scripts source still resolves.
+_empty_path_with() {
+  local dir="$1"
+  shift
+  ln -s "$(command -v bash)" "${dir}/bash"
+  ln -s "$(command -v dirname)" "${dir}/dirname"
+}
+
+@test "down.sh stops every rendered gateway compose" {
+  local mockbin dir1 dir2
+  mockbin="$(_mockbin)"
+  dir1="${SANDBOX}/storage/sonarqube/alpha-12345678"
+  dir2="${SANDBOX}/storage/sonarqube/beta-87654321"
+  mkdir -p "${dir1}" "${dir2}"
+  printf 'name: devbot\n' > "${dir1}/docker-compose.yml"
+  printf 'name: devbot\n' > "${dir2}/docker-compose.yml"
+
+  run env PATH="${mockbin}:${PATH}" DEV_BOT_ROOT="${SANDBOX}" bash "${MODULE_DIR}/down.sh"
+  assert_success
+  grep -Fq "compose -f ${dir1}/docker-compose.yml down" "${SANDBOX}/docker.log" \
+    || fail "first compose not stopped"
+  grep -Fq "compose -f ${dir2}/docker-compose.yml down" "${SANDBOX}/docker.log" \
+    || fail "second compose not stopped"
+}
+
+@test "down.sh skips quietly when no gateway was rendered" {
+  local mockbin
+  mockbin="$(_mockbin)"
+
+  run env PATH="${mockbin}:${PATH}" DEV_BOT_ROOT="${SANDBOX}" bash "${MODULE_DIR}/down.sh"
+  assert_success
+  if [[ -f "${SANDBOX}/docker.log" ]]; then
+    refute grep -Fq 'compose -f' "${SANDBOX}/docker.log"
+  fi
+}
+
 @test "install.sh fails clearly when docker is missing" {
   local mockbin
   mockbin="$(mktemp -d)"
@@ -268,6 +578,20 @@ _empty_path_with() {
   run env PATH="${mockbin}" bash "${MODULE_DIR}/install.sh"
   assert_failure
   assert_output --partial 'docker is required'
+
+  rm -rf "${mockbin}"
+}
+
+@test "install.sh fails clearly when bun is missing" {
+  local mockbin
+  mockbin="$(mktemp -d)"
+  _empty_path_with "${mockbin}"
+  printf '#!/usr/bin/env bash\necho "Docker version test"\n' > "${mockbin}/docker"
+  chmod +x "${mockbin}/docker"
+
+  run env PATH="${mockbin}" bash "${MODULE_DIR}/install.sh"
+  assert_failure
+  assert_output --partial 'bun is required'
 
   rm -rf "${mockbin}"
 }

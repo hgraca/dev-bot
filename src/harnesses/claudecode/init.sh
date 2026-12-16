@@ -330,15 +330,17 @@ _wire_mcp() {
     # A canonical manifest marks a server `enabled: false` to ship it wired but
     # not started. `.mcp.json` has no per-server on/off, so a disabled server is
     # omitted entirely — the same end state opencode reaches by not starting it
-    # (audit-76: signoz stayed wired enabled here and failed to connect).
+    # (audit-76: signoz stayed wired enabled here and failed to connect) —
+    # unless it lists `claudecode` in `enabled_when_untoggled`, which requests
+    # the always-on wiring this client has no switch for.
     local total enabled_count disabled_names
     read -r total enabled_count disabled_names < <(python3 -c '
 import sys
 sys.path.insert(0, sys.argv[2])
-from mcp_translate import load_canonical, server_map
+from mcp_translate import enabled_for, load_canonical, server_map
 entries = server_map(load_canonical(sys.argv[1]))
-enabled = [n for n, e in entries.items() if e.get("enabled", True)]
-disabled = [n for n, e in entries.items() if not e.get("enabled", True)]
+enabled = [n for n, e in entries.items() if enabled_for(e, "claudecode")]
+disabled = [n for n, e in entries.items() if not enabled_for(e, "claudecode")]
 print(len(entries), len(enabled), ",".join(disabled))
 ' "${mcp_file}" "${shared_dir}" 2>/dev/null || echo "1 1") || true
     total="${total:-1}"; enabled_count="${enabled_count:-1}"
@@ -366,7 +368,7 @@ import json
 import sys
 
 sys.path.insert(0, sys.argv[5])
-from mcp_translate import load_canonical, resolve_vars, server_map, translate
+from mcp_translate import enabled_for, load_canonical, resolve_vars, server_map, translate
 
 mcp_file, tmp_servers = sys.argv[1], sys.argv[2]
 gpu, root = sys.argv[3], sys.argv[4]
@@ -378,7 +380,7 @@ with open(tmp_servers) as f:
 manifest = load_canonical(mcp_file)
 variables = resolve_vars(manifest, project_dir, global_config)
 for name, entry in server_map(manifest).items():
-    if not entry.get("enabled", True):
+    if not enabled_for(entry, "claudecode"):
         continue
     current[name] = translate(
         entry, "claudecode", gpu=gpu, root=root, variables=variables

@@ -407,6 +407,30 @@ JSON
   refute_output --partial "OFF_TOKEN"
 }
 
+@test "enabled_when_untoggled requires the token on the untoggled harness" {
+  local dir="${BATS_TEST_TMPDIR}/untoggled"
+  mkdir -p "${dir}"
+  cat >"${dir}/mcp.json" <<'JSON'
+{
+  "mcp": {
+    "s": { "type": "stdio", "command": ["s-mcp"], "enabled": false,
+           "enabled_when_untoggled": ["claudecode"],
+           "env": { "S_TOKEN": "{env:S_TOKEN}" } }
+  }
+}
+JSON
+
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${dir}/mcp.json" \
+    --harness claudecode
+  assert_success
+  assert_output --partial "S_TOKEN"
+
+  run python3 "${PROJECT_ROOT}/src/_shared/mcp_env_refs.py" "${dir}/mcp.json" \
+    --harness opencode-v2
+  assert_success
+  refute_output --partial "S_TOKEN"
+}
+
 @test "the selected harness decides which config carries the switch" {
   # A harness switch leaves the old config behind: both files exist, and only the
   # live one may answer. Reading the stale one would either prompt for a token

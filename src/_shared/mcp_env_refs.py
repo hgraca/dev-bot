@@ -109,14 +109,18 @@ def _config_says_enabled(config, server: str):
     return None
 
 
-def _effectively_enabled(entry: dict, server: str, config) -> bool:
+def _effectively_enabled(entry: dict, server: str, config, harness: str = "") -> bool:
     """Is this server going to be launched by the project's harness?"""
     stated = _config_says_enabled(config, server)
     if stated is not None:
         return stated
     if entry.get("wire_disabled") is True:
         return False
-    return entry.get("enabled", True) is not False
+    if entry.get("enabled", True) is not False:
+        return True
+    names = entry.get("enabled_when_untoggled") or []
+    shape = "opencode" if harness == "opencode-v2" else harness
+    return harness in names or shape in names
 
 
 def env_refs(
@@ -151,7 +155,7 @@ def env_refs(
         # Report only what the harness will actually launch: a wired-but-off
         # server's token is not required, and a server the user switched ON is —
         # the config owns that switch, the manifest only supplies its default.
-        if not _effectively_enabled(entry, server, config):
+        if not _effectively_enabled(entry, server, config, harness):
             continue
         for map_key in env_maps:
             env = entry.get(map_key)

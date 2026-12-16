@@ -29,6 +29,13 @@ the user to disable the whole module. opencode honors it as
 than translating them, matching opencode's not-started end state. This
 translator DROPS the key either way, since it is not a Claude Code field.
 
+`enabled_when_untoggled` (optional array of harness names) is for a server that
+is off by default on harnesses with a per-server toggle but should be wired
+enabled on one without a toggle: `enabled: false` plus
+`enabled_when_untoggled: ["claudecode"]` keeps opencode's default off while
+Claude Code wires it whenever the module is enabled. `enabled_for(entry,
+harness)` is the one predicate callers use to honour it.
+
 `timeout` (optional, milliseconds) is the same kind of opencode-only field: it
 raises the 30 s default opencode allows for connecting and fetching tools,
 which a container-backed server exceeds on a cold start. Claude Code sets its
@@ -101,8 +108,8 @@ TRANSPORTS = ("stdio", "http")
 # else is a migration mistake — a leftover harness-specific field such as
 # "environment" — and fails loudly rather than being silently dropped.
 ENTRY_KEYS = (
-    "type", "command", "url", "oauth", "enabled", "timeout", "headers",
-    "env", "wire_disabled",
+    "type", "command", "url", "oauth", "enabled", "enabled_when_untoggled",
+    "timeout", "headers", "env", "wire_disabled",
 )
 
 # A well-formed {env:VAR} reference. An env VALUE must be exactly one of these
@@ -194,6 +201,15 @@ def _validate_entry(server: str, entry: Any) -> None:
         )
     if "enabled" in entry and not isinstance(entry["enabled"], bool):
         raise ValueError(f"server '{server}': enabled must be a boolean")
+    if "enabled_when_untoggled" in entry:
+        untoggled = entry["enabled_when_untoggled"]
+        if not isinstance(untoggled, list) or not all(
+            isinstance(name, str) and name in HARNESSES for name in untoggled
+        ):
+            raise ValueError(
+                f"server '{server}': enabled_when_untoggled must be a list of "
+                f"harness names ({', '.join(HARNESSES)})"
+            )
     if "wire_disabled" in entry and not isinstance(entry["wire_disabled"], bool):
         raise ValueError(f"server '{server}': wire_disabled must be a boolean")
     if "timeout" in entry:
@@ -411,6 +427,17 @@ def _map_env_refs(value: str) -> str:
     return ENV_REF.sub(lambda m: "${" + m.group(0)[len("{env:") : -1] + "}", value)
 
 
+def enabled_for(entry: Any, harness: str) -> bool:
+    """Whether `harness` wires this server enabled (see module docstring)."""
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("enabled", True) is not False:
+        return True
+    names = entry.get("enabled_when_untoggled") or []
+    shape = HARNESS_ALIASES.get(harness, harness)
+    return harness in names or shape in names
+
+
 def translate(
     entry: Any,
     harness: str,
@@ -423,6 +450,7 @@ def translate(
         raise ValueError(
             f"unsupported harness '{harness}' — valid: {', '.join(HARNESSES)}"
         )
+    wired_enabled = enabled_for(entry, harness)
     # 2.x accepts the 1.x shapes, so translate onto the opencode branch — but
     # keep the caller's name for the tokens, which resolve to .opencode either way.
     shape_harness = HARNESS_ALIASES.get(harness, harness)
@@ -453,7 +481,7 @@ def translate(
         if entry.get("wire_disabled"):
             out["enabled"] = False
         elif "enabled" in entry:
-            out["enabled"] = entry["enabled"]
+            out["enabled"] = wired_enabled
         if "timeout" in entry:
             out["timeout"] = entry["timeout"]
         env = entry.get("env")

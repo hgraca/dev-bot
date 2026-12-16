@@ -188,6 +188,32 @@ JSON_EOF
 }
 JSON_EOF
 
+  cat > "$WORK/enabled-untoggled.json" <<'JSON_EOF'
+{
+  "mcp": {
+    "sonarqube": {
+      "type": "stdio",
+      "command": ["bash", "-c", "exec bash {harness-dir}/sonarqube-serve.mcp.sh"],
+      "enabled": false,
+      "enabled_when_untoggled": ["claudecode"]
+    }
+  }
+}
+JSON_EOF
+
+  cat > "$WORK/enabled-untoggled-bad.json" <<'JSON_EOF'
+{
+  "mcp": {
+    "bad": {
+      "type": "stdio",
+      "command": ["qmd", "mcp"],
+      "enabled": false,
+      "enabled_when_untoggled": ["vscode"]
+    }
+  }
+}
+JSON_EOF
+
   # Per-server timeout: a slow-starting server needs longer than opencode's
   # 30 s default before `initialize` answers.
   cat > "$WORK/timeout.json" <<'JSON_EOF'
@@ -468,6 +494,31 @@ JSON_EOF
   run python3 "$TOOL" "$WORK/enabled-true.json" opencode
   assert_success
   assert_json_eq "$output" '{"signoz": {"type": "remote", "url": "http://127.0.0.1:18502/mcp", "enabled": true}}'
+}
+
+@test "enabled_when_untoggled keeps opencode off but wires claudecode on" {
+  run python3 "$TOOL" "$WORK/enabled-untoggled.json" opencode
+  assert_success
+  assert_output --partial '"enabled": false'
+
+  run python3 -c "
+import sys
+sys.path.insert(0, '${PROJECT_ROOT}/src/_shared')
+from mcp_translate import enabled_for, load_canonical, server_map
+entry = server_map(load_canonical('$WORK/enabled-untoggled.json'))['sonarqube']
+assert enabled_for(entry, 'claudecode') is True
+assert enabled_for(entry, 'opencode') is False
+assert enabled_for(entry, 'opencode-v2') is False
+print('UNTOGGLED:OK')
+"
+  assert_success
+  grep -qF 'UNTOGGLED:OK' <<< "$output" || fail "enabled_when_untoggled predicate wrong"
+}
+
+@test "enabled_when_untoggled: an unknown harness name is rejected" {
+  run python3 "$TOOL" "$WORK/enabled-untoggled-bad.json" opencode
+  assert_failure
+  assert_output --partial 'enabled_when_untoggled'
 }
 
 @test "a non-boolean enabled fails loudly" {

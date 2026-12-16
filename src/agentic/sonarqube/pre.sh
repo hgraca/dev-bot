@@ -5,6 +5,7 @@
 #
 # Classification (see the PDR on prerequisite reporting):
 #   - docker: manual, fatal — the MCP server runs as a container.
+#   - bun: manual, fatal — the launcher runs a TypeScript stdio bridge.
 #   - SONARQUBE_TOKEN: advisory — the server starts only when the MCP is
 #     enabled, and cannot authenticate without it.
 
@@ -18,6 +19,7 @@ _main() {
   _header_3 "SonarQube prerequisites"
 
   _prereq_manual docker "docker (for the SonarQube MCP server container)"
+  _prereq_manual bun "bun (for the SonarQube MCP stdio bridge)"
 
   if [[ -n "${SONARQUBE_TOKEN:-}" ]]; then
     _ok "SONARQUBE_TOKEN is set"
