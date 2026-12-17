@@ -7,7 +7,7 @@ description: "Review checks: Read when the diff touches a Kubernetes manifest or
 
 Read when the diff touches a Kubernetes manifest or a container process.
 
-Numbered 1..17 within this file.
+Numbered 1..18 within this file.
 
 1. **Kubernetes Manifest Consistency** — when changeset includes Kubernetes YAML manifests (any file with `apiVersion` and `kind`):
 
@@ -114,3 +114,9 @@ Numbered 1..17 within this file.
 - Check the source address that arrives after the service dataplane's DNAT/SNAT: with the default `externalTrafficPolicy: Cluster`, kube-proxy or klipper can rewrite the client source to a node or cluster address, so a rule admitting only the external client CIDR drops the traffic it exists to allow. Admit the node and cluster ranges too, or set `externalTrafficPolicy: Local` so the client source is preserved.
 - Verify the rule for every protocol the Service publishes, and against the path clients really dial rather than the manifest's assumption about the source address.
 - WARNING; BLOCKER when every client request or media flow is refused after an otherwise-correct apply.
+
+18. **An annotation or label check resolves the object's own metadata, not a nested pod template** — when the change adds or edits a check, selector or script that keys on a Kubernetes label or annotation (a hook classification, a required marker, a policy exemption):
+
+- Resolve the field at the path the semantics attach to: the object's own `metadata.annotations` or `metadata.labels`. A pod template carries its own `metadata` block, so a check that searches the rendered text or any depth matches the template's annotation and classifies a plain object as one the rule governs — a Job without the hook annotation passing as a hook Job, a workload without the marker passing as marked. Read the structured field at the exact path, as the controller acting on it does.
+- Require a fixture where only the nested pod-template annotation is present and assert it is rejected, beside the object-level case that is accepted — the two together pin the path.
+- WARNING; BLOCKER when the check decides a deployment guarantee (a required marker on the workload, a hook classification that gates mutation).

@@ -145,3 +145,15 @@ own text, not its number, because numbers differ between slices.
 - Confirm any digest the change pins beside the URL belongs to that same asset entry, and that the version literal comes from the single pin.
 - Exercise the fetch when no test of the change does: a static assertion over the file, a render or a lint pass never runs the download, so the wrong path surfaces only at build time. State the build or fetch that was run and its exit status.
 - WARNING; BLOCKER when the pinned download fails or would fetch bytes other than the pinned digest.
+
+22. **A regenerated file does not regress a version another update already advanced** — when a change overwrites a generated or managed file from a template or source (a sync, a copy, a scaffold):
+
+- Diff the version pins the replaced file carried against the new copy (`uses: owner/action@vX`, image tags, dependency pins). A template lagging a dependabot-made upgrade silently downgrades it.
+- Require the template or source raised in the same change (or the downgrade stated and justified), never the consumer copy edited alone — the next sync would revert it again.
+- WARNING; BLOCKER when the downgrade drops a fix or returns the artefact to a known-bad version.
+
+23. **A dependency change keeps every tool the repository's own targets invoke** — when a manifest or lock change adds, upgrades or removes packages (a dependency bump, dropped transitive dependencies):
+
+- List the binaries and packages the repo's scripts, Makefile targets and CI steps invoke, and confirm each remains installed under the new resolution. An upgrade can drop transitive dependencies the consumer's own targets relied on.
+- Declare the tools the repository invokes directly in its manifest (for example root `require-dev`) in the same change, or remove the call.
+- WARNING; BLOCKER when a target CI or a documented workflow runs now fails on a missing binary.

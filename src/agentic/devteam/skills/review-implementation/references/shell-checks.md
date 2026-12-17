@@ -7,7 +7,7 @@ description: "Review checks: exit codes, pipelines, argv, timeouts and portabili
 
 Read when the diff touches scripts, CLIs, a Makefile or workflows.
 
-Numbered 1..18 within this file. Report a finding with the check's
+Numbered 1..19 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A documented command runs under the shell mode it will run in** — when the change ships a shell recipe in a document, runbook or skill:
@@ -140,3 +140,29 @@ own text, not its number, because numbers differ between slices.
 - Run the step after every workload it depends on has restarted with the new values and reported ready; an earlier run authenticates against the old process's state.
 - Pin both properties in a test: the credential kind, and the ordering against the workload restart.
 - WARNING; BLOCKER when a credential rotation leaves the script unable to authenticate at all.
+
+19. **A bulk destructive command's partial success is named, not collapsed into one failure** — when a step removes, stops or deletes several items with one command whose exit status is aggregate (`docker rm -f $ids`, `rm` with several paths, a loop that aborts on the first error):
+
+- A batch command can remove some items and still exit non-zero; treating its non-zero status as "nothing changed" leaves the report silent about what was destroyed. Require each item to be removed separately and its own result reported, or the successful removals recorded as they happen before a failure is reported.
+- Require the failure path to name both the items removed and the items that could not be removed, so the report is accurate under partial success.
+- Name the report the caller depends on: a sweep that prints what it removed must still name the removed items when the batch is only partly successful.
+- WARNING; BLOCKER when the report omits a destructive change the step actually made.
+
+20. **A new workflow does not duplicate an existing one on the same trigger and purpose** — when a change adds or enables a CI workflow or automation file (a managed workflow, a sync, a scheduled job):
+
+- List the existing files that react to the same event and perform the same action (approve, merge, label, build, deploy) before accepting the new one. Two workflows on the same trigger doing the same thing run concurrently: both approve and both merge, racing on the same review or push.
+- Require the old one removed, consolidated or retargeted in the same change, including the references to it (badges, docs, branch-protection check names).
+- WARNING; BLOCKER when the overlapping pair mutates the same object — a review, a merge, a label, a deployment.
+
+21. **A workflow branch is reachable under its declared triggers** — when a change adds a condition or range keyed on an event payload field (`github.event.*`):
+
+- Check the field exists for at least one `on:` trigger: `github.event.before` exists only on `push`, `pull_request.base` only on `pull_request`-family events. A branch gated on a field no declared trigger provides is dead code, and the protection it claims to add never runs.
+- When the intent is to protect pushes, add the trigger in the same change; otherwise remove the dead branch and its comments so the workflow does not imply coverage it lacks.
+- WARNING; BLOCKER when the unreachable branch is the only guard a stated property relies on.
+
+22. **A privileged workflow accounts for the token it acts with and the code it runs** — when a change adds or edits a workflow with write permissions on a privileged event (`pull_request_target`, `contents: write`, `pull-requests: write`, merging, approving or pushing):
+
+- Events created using `GITHUB_TOKEN` do not trigger further workflows: a merge or push performed with that token suppresses the `push`-triggered pipelines (deploy, main-branch analysis) that depend on it. Use an App installation token or PAT for the write whose downstream workflows must run, and say in the change that the extra secret is required.
+- Third-party actions in that job execute with the job's write permissions and secrets: require them pinned to an immutable commit SHA, not a mutable tag or branch.
+- Check the trigger's branch filter matches where the repository runs its required checks; a branch with no required checks lets the job approve and merge without a test gate.
+- WARNING; BLOCKER when the job can merge or push with a token whose side effects skip a required downstream pipeline.

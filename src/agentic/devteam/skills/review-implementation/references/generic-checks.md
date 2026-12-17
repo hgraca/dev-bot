@@ -7,7 +7,7 @@ description: "Review checks: guards, ordering, quantifiers and refusal paths."
 
 Always read: these hold for any diff.
 
-Numbered 1..32 within this file. Report a finding with the check's
+Numbered 1..34 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A lookup that returns the first match is verified against a document holding several** — when the change adds a helper that locates a section, entry, row or span in a text or markup file, and a guard or check is then built on it:
@@ -28,6 +28,7 @@ own text, not its number, because numbers differ between slices.
 - Compare the proof's subject against the action's subject **element by element**. Proving the named target safe while the action replays the whole range leaves every other element unproven — and the named target is the one a reviewer checks.
 - Re-prove against the state the action reads, immediately before the action runs. Elements added between proof and action — commits, entries, files — sit outside the proof, and a proof taken before a fetch describes the ref as it was, not as it is.
 - Require the proof to fail closed. A proof whose own failure reads as "nothing found" — a filter's non-zero status taken as no-match, an enumeration that errored — reports a clean result it never computed.
+- When the action covers only a filtered subset, the guard reads the same discriminator. A validator that counts every object of the kind as proven, although the action only touches the selected ones, reports the excluded objects as satisfying the guarantee: a set holding only such an object passes while nothing was applied. Require the guard to select its subjects with the action's own predicate and to reject — or explicitly exempt — a case whose only candidates are excluded.
 - WARNING; BLOCKER when the action rewrites history, deletes, or is otherwise not recoverable from its own result.
 
 4. **An irreversible effect follows every refusal that can precede it** — when the change performs an effect it cannot undo (a push, a publish, a deploy, a delete, a send) and also refuses the call for one or more reasons:
@@ -236,3 +237,16 @@ own text, not its number, because numbers differ between slices.
 - Close the unintended callers explicitly (revoke their access to the relaxed path, narrow the setting to the intended principal) and state per caller why it keeps the relaxation; "it is only used internally" is the assumption the inheritance breaks.
 - Require a negative case for one unintended caller, and one for the intended caller that still works.
 - WARNING; BLOCKER when an unprivileged or public caller can reach what the relaxation permits.
+
+33. **A new read field is fed by every writer of its source** — when the change exposes data derived from another record or history table (a latest-entry timestamp, a history list, a denormalised copy), or adds a field whose change must be recorded:
+
+- Enumerate every writer path of the source, not only the one the change edits. A writer that skips the derived row or updates only one of the fields — a backoffice update path beside the primary API path, a category-only edit beside a text edit — leaves the new read field silently stale or missing.
+- Verify the trigger condition includes every field that changes the meaning of the read value; a condition on one field only leaves an edit of the other unrecorded.
+- WARNING; BLOCKER when the stale read drives a user-facing decision or a finding.
+
+34. **A derived answer is returned only when its proof completed, and a fallback is never cached** — when a change derives a value by walking, grouping or resolving a chain (a parent chain, a directory walk, a fallback configuration, a default lookup) and uses it to identify, attribute or act:
+
+- An intermediate step is not the answer. A walking loop that advances its cursor before the next step is proven returns an unverified value when a lookup fails, comes back empty, hits a cycle or exhausts a depth bound: require the property to be established only on normal termination (the chain ended at a record with no parent), and every other exit to fall back to the safe input the caller started with.
+- Ask what a bound, a cycle or an unreadable step yields — not only whether the loop ends. Each of those exits is a different way to land on a plausible-looking intermediate, and each needs a case asserting the caller's own value comes back.
+- A fallback or failed lookup is not a result to cache. Caching a degraded answer pins every later call for the lifetime of the cache, so a transient failure never recovers; require only a successful resolution to be stored, and the fallback path to retry next time.
+- WARNING; BLOCKER when the derived value authorises a destructive step or attributes work to an actor that did not produce it.

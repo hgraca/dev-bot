@@ -84,6 +84,7 @@ When a change adds or edits a stub, fake or mock — of a binary, an HTTP client
 - When the production code validates the artefact after the call — parses it, checks its shape, resolves a path it records — the stub must emit something that passes that validation. A stub that writes nothing, or writes a payload the validator rejects, silently tests a failure path while the test's name claims success.
 - When the production code publishes, renames or moves the artefact, the stub must produce it at the path the code will move, or the row under test never completes and the assertion is about the double, not the behaviour.
 - Check the assertion's target: a test that only counts invocations is satisfied by a stub that models nothing. Where the test's name claims an artefact, a state or a root, require the assertion to read the artefact back.
+- Model the absence of an optional flag or selector as its own case, never a wildcard. A double whose flagless branch matches every entry lets the test stay green after the flag's call is deleted, while the real tool keeps the entry the deleted call was meant to remove. Require the double to distinguish each command form the production code issues — with the flag and without it — and a test that fails when either call goes away.
 - WARNING; BLOCKER when that double is the only coverage of the contract.
 
 15. An Assertion Only the Subject Can Satisfy
