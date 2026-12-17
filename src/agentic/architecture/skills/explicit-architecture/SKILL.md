@@ -1,11 +1,14 @@
 ---
 name: devbot:explicit-architecture
-description: "Use when placing new files, checking layer dependencies, or reviewing code placement in a layered codebase."
+description: "Use when placing new files, checking layer dependencies, or reviewing code placement in a layered backend codebase (PHP/Laravel or an equivalent src/ layout). Not for Bash/TS tooling or config-only changes."
 ---
 
 # Explicit Architecture
 
 ## When to Apply
+
+**Scope:** layered backend/domain code — PHP/Laravel or an equivalent `src/` layout. It does not
+describe Bash, TypeScript tooling, docs, k8s manifests or CI config — skip it there.
 
 - Understanding project directory structure and where files belong
 - Placing new classes, interfaces, or modules

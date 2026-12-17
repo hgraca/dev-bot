@@ -1,6 +1,6 @@
 ---
 name: devbot:architecture-rules
-description: "Use when making an architectural decision, reviewing code quality, or checking security constraints. Triggers on 'architecture rules', 'design direction', 'security constraints'."
+description: "Use when a change touches layered backend/domain code — architecture rules, design direction, security constraints. Not for Bash/TS tooling, docs, CI or k8s manifests."
 ---
 
 # Architecture Universal Rules
@@ -8,6 +8,10 @@ description: "Use when making an architectural decision, reviewing code quality,
 Architecture: Explicit Architecture (DDD + Hexagonal + CQRS), modular monolith
 
 ## When to Apply
+
+**Scope:** apply when the change touches application/domain/port code. Skip it for Bash,
+TypeScript tooling, docs, CI config or k8s manifests — only the Security rules below can
+still matter there (secrets, TLS, ingress).
 
 - Making architectural decisions or reviewing design choices
 - Checking security constraints or forbidden patterns
