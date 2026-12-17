@@ -74,12 +74,67 @@ jobs:
           git config --global user.email "ci@devbot.local"
           bash src/tools/devbot-cli/init.sh "$GITHUB_WORKSPACE"
       - name: Run BATS slice ${{ matrix.slice }}/9
-        run: make test-bats-slice SLICE=${{ matrix.slice }}
+        run: |
+          start=$(date +%s%3N)
+          status=0
+          make test-bats-slice SLICE=${{ matrix.slice }} || status=$?
+          end=$(date +%s%3N)
+          ms=$((end - start))
+          echo "BATS slice took ${ms}ms" >> "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "${ms}" > "slice-ms-${{ matrix.slice }}.txt"
+          exit "${status}"
+      - name: Upload slice duration
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: slice-time-${{ matrix.slice }}
+          path: slice-ms-${{ matrix.slice }}.txt
+          retention-days: 1
       # The bun and python suites take seconds, so they ride along on the first
       # slice instead of paying for a job of their own.
       - name: Run the bun and python suites
         if: matrix.slice == 1
         run: make test-ts test-py
+
+  # A slice over budget is the call to action the measured-duration weights
+  # need: refresh bin/test-slice-weights.tsv (bin/measure-slice-weights.sh) and
+  # commit it, which repartitions the slices. Only runs once every slice
+  # passed — a failed slice already fails `test`.
+  slice-budget:
+    name: slice-budget
+    needs: test-slice
+    if: needs.test-slice.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: slice-time-*
+          path: slice-times
+      - name: Every slice stayed within the budget
+        env:
+          BUDGET_SECONDS: 240
+          EXPECTED_SLICES: 9
+        run: |
+          found=0
+          failed=0
+          for file in slice-times/slice-time-*/slice-ms-*.txt; do
+            [ -f "${file}" ] || continue
+            found=$((found + 1))
+            slice="$(basename "$(dirname "${file}")" | sed 's/^slice-time-//')"
+            ms="$(cat "${file}")"
+            echo "slice ${slice}: $(( ms / 1000 ))s (${ms}ms)"
+            if [ "${ms}" -gt "$(( BUDGET_SECONDS * 1000 ))" ]; then
+              echo "ERROR: slice ${slice} took $(( ms / 1000 ))s, over the ${BUDGET_SECONDS}s budget"
+              echo "Rebalance the slices: run bin/measure-slice-weights.sh and commit the table."
+              failed=1
+            fi
+          done
+          if [ "${found}" -ne "${EXPECTED_SLICES}" ]; then
+            echo "ERROR: expected ${EXPECTED_SLICES} slice timings, found ${found}."
+            exit 1
+          fi
+          [ "${failed}" -eq 0 ]
 
   # Branch protection on main requires the status check named exactly `test`, so
   # the slices report under their own names and this gate carries the required
@@ -121,7 +176,7 @@ jobs:
 
   test:
     name: test
-    needs: [test-slice, no-fixup]
+    needs: [test-slice, slice-budget, no-fixup]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -129,6 +184,10 @@ jobs:
         run: |
           echo "test-slice: ${{ needs.test-slice.result }}"
           [ "${{ needs.test-slice.result }}" = "success" ]
+      - name: Every slice stayed within budget
+        run: |
+          echo "slice-budget: ${{ needs.slice-budget.result }}"
+          [ "${{ needs.slice-budget.result }}" = "success" ]
       - name: No unfolded fixup commits
         run: |
           echo "no-fixup: ${{ needs.no-fixup.result }}"
