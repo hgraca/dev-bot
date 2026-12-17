@@ -147,6 +147,14 @@ assert m["requires"]["remove-unused-private-methods"] == [], m
   refute_output --partial "RenameDeclarationRector"
 }
 
+@test "ops.py render: move-class rewrites the use imports too" {
+  run bash -c "printf '%s' '{\"op\":\"move-class\",\"from\":\"Demo\\\\Widget\",\"to\":\"Demo\\\\Frontend\\\\Widget\",\"scope\":[\"/app/src\"],\"project\":\"${PHP_FIXTURES}/rename-demo\"}' | python3 '${MODULE_DIR}/langs/php/ops.py' render 0"
+
+  assert_success
+  assert_output --partial "RenameClassRector::class"
+  assert_output --partial "withImportNames"
+}
+
 @test "ops.py move-target: reports the file a class rename must move" {
   run bash -c "printf '%s' '{\"op\":\"rename-class\",\"from\":\"Widget\",\"to\":\"Gadget\",\"project\":\"${PHP_FIXTURES}/rename-demo\"}' | python3 '${MODULE_DIR}/langs/php/ops.py' move-target"
 

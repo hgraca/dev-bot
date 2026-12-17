@@ -106,6 +106,7 @@ OPS = {
         "shape": "map",
         "move_file": True,
         "namespace_move": True,
+        "import_names": True,
         "requires": ["from", "to"],
     },
     # A class constant: the fetch rule rewrites `self::OLD` and leaves the
