@@ -257,19 +257,26 @@ def cbm_project(path):
 
     Engines index `src/` or `app/` below a checkout, so the id belongs to that
     root, not the checkout. Exact match on the index root wins, then the most
-    specific registered root inside the checkout. Falls back to the id the
-    gateway derives from the path when the root is not indexed yet — that is the
-    name `index_repository` will give it.
+    specific registered root inside it. A root the registry does not know is an
+    error: a guessed slug returns empty results as if clean.
     """
     root = os.path.realpath(index_root(path))
-    checkout = os.path.realpath(path)
-    listed = mcp_call("list_projects", {"limit": 200, "offset": 0})
     projects = []
-    if "text" in listed:
+    limit, offset = 200, 0
+    while True:
+        listed = mcp_call("list_projects", {"limit": limit, "offset": offset})
+        if "error" in listed:
+            raise LookupError(
+                "cannot read the gateway project registry: %s" % listed["error"]
+            )
         try:
-            projects = json.loads(listed["text"]).get("projects") or []
-        except ValueError:
-            projects = []
+            entries = json.loads(listed.get("text") or "").get("projects") or []
+        except (AttributeError, ValueError):
+            raise LookupError("cannot read the gateway project registry")
+        projects.extend(entries)
+        if len(entries) < limit:
+            break
+        offset += limit
 
     for entry in projects:
         if os.path.realpath(entry.get("root_path") or "") == root:
@@ -277,12 +284,14 @@ def cbm_project(path):
 
     best, chosen = "", None
     for entry in projects:
-        registered = entry.get("root_path") or ""
-        if registered.startswith(checkout.rstrip("/") + "/") and len(registered) > len(best):
+        registered = os.path.realpath(entry.get("root_path") or "")
+        if registered.startswith(root.rstrip("/") + "/") and len(registered) > len(best):
             best, chosen = registered, entry.get("name")
     if chosen:
         return chosen
-    return root.lstrip("/").replace("/", "-")
+    raise LookupError(
+        "no indexed project root at %s — run reindex-codebase first" % root
+    )
 
 
 def cm_dispatch(verb, positional, opts):
@@ -295,7 +304,11 @@ def cm_dispatch(verb, positional, opts):
         result = mcp_call("index_repository", {"repo_path": root})
         return _emit_or_error(result)
 
-    target = cbm_project(gateway_project)
+    try:
+        target = cbm_project(gateway_project)
+    except LookupError as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
+        return 1
 
     if verb == "search-codebase":
         result = mcp_call(

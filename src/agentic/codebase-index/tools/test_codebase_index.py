@@ -5,7 +5,9 @@ The two engines are stubbed at their boundary — `mcp_call` for the gateway and
 `subprocess.run` for the package CLI — so nothing here needs a running engine.
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -156,6 +158,67 @@ class TestCodebaseMemoryDispatch(_Base):
                        {"max-rows": 10})
         self.assertEqual(self.calls[-1][0], "query_graph")
         self.assertEqual(self.calls[-1][1]["max_rows"], 10)
+
+    def test_an_unindexed_checkout_fails_instead_of_guessing_a_slug(self):
+        def fake_call(tool, arguments, timeout=None):
+            if tool == "list_projects":
+                return {"text": json.dumps({"projects": []})}
+            raise AssertionError("no gateway call expected for an unindexed checkout")
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with mock.patch.object(facade, "mcp_call", side_effect=fake_call):
+                code = facade.cm_dispatch("search-codebase", ["retry"], {"project": self.root})
+        self.assertEqual(code, 1)
+        self.assertIn("no indexed project root", stderr.getvalue())
+        self.assertIn("reindex-codebase", stderr.getvalue())
+
+    def test_a_sibling_nested_project_is_not_taken_for_the_index_root(self):
+        def fake_call(tool, arguments, timeout=None):
+            if tool == "list_projects":
+                return {"text": json.dumps(
+                    {"projects": [{"name": "docs-slug", "root_path": self.root + "/docs"}]}
+                )}
+            raise AssertionError("no gateway call expected for an unindexed checkout")
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            with mock.patch.object(facade, "mcp_call", side_effect=fake_call):
+                code = facade.cm_dispatch("search-codebase", ["retry"], {"project": self.root})
+        self.assertEqual(code, 1)
+        self.assertIn("no indexed project root", stderr.getvalue())
+
+    def test_a_root_nested_inside_the_index_root_is_resolved(self):
+        def fake_call(tool, arguments, timeout=None):
+            if tool == "list_projects":
+                return {"text": json.dumps(
+                    {"projects": [{"name": "nested", "root_path": self.root + "/src/Domain"}]}
+                )}
+            self.calls.append((tool, arguments))
+            return {"text": "ok"}
+
+        with mock.patch.object(facade, "mcp_call", side_effect=fake_call):
+            code = facade.cm_dispatch("search-codebase", ["retry"], {"project": self.root})
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls[-1][1]["project"], "nested")
+
+    def test_a_project_registered_past_the_first_page_is_found(self):
+        page = [{"name": "filler-%d" % i, "root_path": "/elsewhere/%d" % i} for i in range(200)]
+        seen = []
+
+        def fake_call(tool, arguments, timeout=None):
+            if tool == "list_projects":
+                seen.append(arguments.get("offset"))
+                entries = page if arguments.get("offset", 0) == 0 else [
+                    {"name": "second-page", "root_path": self.root + "/src"}
+                ]
+                return {"text": json.dumps({"projects": entries})}
+            return {"text": "ok"}
+
+        with mock.patch.object(facade, "mcp_call", side_effect=fake_call):
+            code = facade.cm_dispatch("search-codebase", ["retry"], {"project": self.root})
+        self.assertEqual(code, 0)
+        self.assertEqual(seen, [0, 200])
 
     def test_a_failed_tool_call_is_an_error_exit(self):
         with mock.patch.object(facade, "mcp_call",

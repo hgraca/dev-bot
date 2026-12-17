@@ -36,6 +36,10 @@ the structural tools first error (audit-51/52 NOTE).
 - **Root-too-broad guard**: `index_repository` rejects a path it judges too
   broad to index as one root (e.g. a whole repo whose only subdirectory is
   `src/`); name a project directory below it (upstream engine heuristic).
+- **Project ids come from the registry**: the gateway accepts an unknown `project` name
+  silently, normalises it to a path slug and returns empty results. Read `list_projects` for
+  the real id — or use the `devbot-tools` codebase-index verbs, which resolve it and fail
+  loudly when the checkout is not indexed yet.
 - **Group-writable daemon warn**: the server may log
   `daemon.private_dir_group_writable_ancestor mode=0775` where the container
   user's home has a group-writable ancestor — benign (server still serves).
