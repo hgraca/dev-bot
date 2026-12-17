@@ -7,13 +7,14 @@ description: "Review checks: writers, locks, races, atomicity and ownership."
 
 Read when the diff writes state another process can also write.
 
-Numbered 1..16 within this file. Report a finding with the check's
+Numbered 1..19 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **TOCTOU / concurrent modification** — after an external/network call, **re-read (with lock) and verify the input still matches** before persisting; never write a stale model captured before the call.
 
 - **A transition between two writers is claimed, not checked.** Where a write can race another writer of the same record, a read followed by a save loses whichever writer lands second. Require the transition as one conditional write (`UPDATE … WHERE <expected state>`, zero rows meaning the claim was lost) or a row lock both writers take, and require the losing path to abandon its work rather than overwrite the winner's.
 - **The lock covers the read that decides the write, not only the write.** Taking the guard after fetching the state it is meant to protect leaves the fetch's answer stale by the time the guard is held: two callers both read "nothing there yet", then both create. Acquire the lock first, read inside it, and decide from that read — and where the state is read to _skip_ work (an existence check, a "have I already made one" probe), treat it as a write path, because that decision is what creates the duplicate.
+- **A predicate derived before the lock is stale once the lock is held.** Where a decision such as "definition changed / unchanged", "work pending" or "free port" is computed before acquiring the lock and then acted on after, the state that produced it may have moved while waiting: a second process can publish the same result, and the first then redoes it and recreates or overwrites the shared thing. Recompute the derived value under the lock from the state present then, or hold the lock across the derivation and the action together.
 - **A value computed from the existing rows needs its owner locked.** When an insert takes its position, sequence or name from the rows already there (`MAX(col) + 1`, a count, "first free name"), there is no row to claim yet: lock the parent that owns the sequence (`SELECT … FOR UPDATE` on the owning row, before the aggregate read), or add a unique constraint on `(owner, value)` with a retry, or let the database generate it. The lock must live in the insert's own transaction — establish whether a framework or bus middleware opens it rather than the handler, and that every entry point passes through it — and every other writer of the same column (reorder, move, copy) must take the same lock. BLOCKER when the duplicated value drives ordering, identity or money.
 - **The race test must come from another session.** A test that changes the record on the same connection — or inside the test's own transaction — proves the branch runs, not that the guard holds: it passes against a read-then-write implementation too. Require a second connection for the competing write, or a direct check of the store's snapshot-versus-locking-read semantics, and ask which one the test does.
 
@@ -127,3 +128,23 @@ own text, not its number, because numbers differ between slices.
 - A command whose failure leaves the system changed must not have that failure ignored: `|| true`, `2>/dev/null` or `cmd || echo` on a state-changing step reports success while the state differs.
 - Every failure path runs the inverse and still reports the failure; a path that reports success must have cleared the state.
 - BLOCKER when the temporary state gates writes or availability and a path can skip its inverse. WARNING when the inverse exists but is best-effort on a path that reports success.
+
+17. **A rotation's completion marker is written after its effects, and its effects never wait on what they create** — when the change rotates a credential or key shared by more than one component (secrets, certificates, tokens, plugin keys):
+
+- Order the steps so every side effect the marker claims completed has already succeeded: restarting a workload with `rollout restart` returns immediately, so wait for the rollout (or its readiness) before recording the new hash; if anything short of completion updates the marker, a blocked rollout suppresses the next run's retry and leaves the two sides on different keys.
+- Do not make the rotation wait on a resource that depends on the value being written: writing the secret needs to precede any readiness wait for a pod that mounts it, or a fresh cluster deadlocks on the secret it is about to create.
+- Require idempotence under partial failure: a crash between writing one of two copies, between restarting two workloads, or between restart and marker must make the next run converge to the same state (marker stale ⇒ repeat), not strand the pair. Test each boundary.
+- WARNING; BLOCKER when a partial failure or blocked rollout leaves components on different keys with no path to recover.
+
+18. **Concurrent operations are credited only for the effect each performed** — when several in-flight operations share one mutable target (a per-user hold, a resource's single status field, one protected action) and each can observe the target's terminal state:
+
+- A success predicate over the shared end state ("configured", "armed: false", "absent") is true for every concurrent caller once one of them completes the change, so a sibling that never performed its action observes that predicate and reports success. It also passes when an ordinary unrelated operation completed it. Require the outcome to be attributed to the operation that caused it — a per-operation completion record, a claim on the shared target only that operation can satisfy, or invalidating every sibling hold when one completes — and make the losing siblings fail rather than report the winner's success.
+- Check the cleanup path for the same asymmetry: when an operation completes a shared change and a sibling still holds the setting, leaving the sibling's hold in place lets its later callback accept the already-finished end state as its own success.
+- WARNING; BLOCKER when the misattributed success grants an outcome, unlocks an irreversible action, or is the only evidence the change happened.
+
+19. **A script run by an orchestrator that does not serialise it writes a shared host path like any other concurrent writer** — when a change adds a script, hook or target that downloads, builds or stamps a shared host artefact (a build cache, generated data, a dependency tree):
+
+- Check whether the runner can invoke it concurrently before assuming it cannot: parallel jobs, two operator terminals and two checkouts sharing one working tree all run the same hook or target at once, and a fixed download path (`.part`), output directory or stamp overwritten mid-write leaves a corrupt artefact. Do not rely on the caller to schedule it — require the script itself to take a lock covering the download, the work and the publication of the stamped result.
+- Require the lock to be bounded and fail closed: wait with a timeout and abort with an actionable message, never fall through unlocked when acquisition times out.
+- Re-evaluate the skip decision under the lock, so a run that waited sees the finished artefact and skips; and write the artefact's success stamp only after the complete pipeline, under the same lock, never before a step that can fail.
+- WARNING; BLOCKER when concurrent runs can leave a partial or corrupt shared artefact.

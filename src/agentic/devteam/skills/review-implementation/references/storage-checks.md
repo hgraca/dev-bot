@@ -7,7 +7,7 @@ description: "Review checks: schema, serialized shapes, records, caches and quer
 
 Read when the diff changes what is persisted or how it is read back.
 
-Numbered 1..19 within this file. Report a finding with the check's
+Numbered 1..22 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Migration correctness** — `down()` must restore the **exact prior schema** (including nullability/index changes); run precondition checks **before destructive operations** (MySQL DDL commits per statement); document intentional asymmetry.
@@ -160,3 +160,10 @@ own text, not its number, because numbers differ between slices.
 - Order the two halves by which failure is recoverable. Deleting the container first and then its dependents is right when the container's removal can be refused (not empty, still in use): the refusal then leaves everything revocable and visible. Revoking the dependents first and then failing to delete the container leaves a resource the caller can no longer see, open, or clean up — the worse state, and the one to require against.
 - Check the same ordering against concurrency: a dependent created between the enumeration and the deletion survives it, so either the deletion reads the dependents **after** the container is gone, or it holds the same lock that creating one takes.
 - WARNING; BLOCKER when a dependent that still grants access survives its container: a live credential, a readable object, a reachable route.
+
+22. **A persisted allocation or identity is revalidated before use, reclaimed when its owner is gone, and cleared by the teardown that retires it** — when a change stores a reservation (a port, lock slot, id) or an identity record (target URL, project key) beside the resource it describes:
+
+- Treat a stored reservation as a claim to re-check, not a fact: check availability against the authority before persisting a new one, reclaim allocations whose recorded owner no longer exists instead of treating the store as permanently full, and revalidate a persisted value whenever its owner is not running — a port another process took while the service was stopped must be reallocated and the service definition updated to match.
+- Check the teardown path against every record that blocks the documented recovery: a message that tells the operator to run teardown and then retry only works if teardown clears the recorded identity or allocation that triggers the refusal, and the retry is tested after it.
+- Clear only the record owned by the retired resource, never a sibling's, and keep the clearing on the successful teardown path.
+- WARNING; BLOCKER when a stale record makes a start fail, leaks a reservation forever, or makes a documented recovery loop.

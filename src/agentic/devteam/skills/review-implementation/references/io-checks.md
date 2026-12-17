@@ -7,7 +7,7 @@ description: "Review checks: external calls, credentials, retries, pagination, w
 
 Read when the diff talks to another process or service.
 
-Numbered 1..23 within this file. Report a finding with the check's
+Numbered 1..26 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **API contract round-trip** — every field required by a request must appear in the response representation (clients cannot round-trip otherwise); computed flags must handle **null vs empty** explicitly; cover with response tests.
@@ -135,7 +135,7 @@ own text, not its number, because numbers differ between slices.
 - Ask what the grant silently widens: enabling a module, installing a package or adding a config entry must not enlarge what a non-interactive run may call without anyone deciding it.
 - WARNING; BLOCKER when the widened authority reaches an unattended or production path.
 
-19. **A retryable failure advertises a retry only where replay is safe and the cause is transient** — when the change maps a dependency failure to a "try again" response, status or job re-run: one exception class usually covers several causes (a selection failure, a socket reset mid-operation, a certificate rejection, an unresolvable host), so verify the classification separates the transient ones from those that need intervention; **never** attach a retry hint to an operation whose outcome is unknown — a write that may already have committed must not be replayed — and gate the hint on replay safety rather than on the error alone; and match the whole exception chain (`getPrevious()` or equivalent), since the driver error usually arrives wrapped. WARNING; BLOCKER when the advertised retry can repeat a non-idempotent effect.
+19. **A retryable failure advertises a retry only where replay is safe and the cause is transient** — when the change maps a dependency failure to a "try again" response, status or job re-run: one exception class usually covers several causes (a selection failure, a socket reset mid-operation, a certificate rejection, an unresolvable host), so verify the classification separates the transient ones from those that need intervention; **never** attach a retry hint to an operation whose outcome is unknown — a write that may already have committed must not be replayed — and gate the hint on replay safety rather than on the error alone; and match the whole exception chain (`getPrevious()` or equivalent), since the driver error usually arrives wrapped. Classify by the error code or kind the dependency names, not by the transport status: a 401 on a misconfigured client credential is not a rejected end-user secret, and mapping both to one user-facing outcome lies to the caller and hides the misconfiguration. WARNING; BLOCKER when the advertised retry can repeat a non-idempotent effect.
 
 20. **A cross-cutting failure handler keeps every surface's contract and silences nothing it does not intend to** — when the change adds a branch to a central error handler, middleware or reporter: a generic fallback runs for every path whose specific handler declined, so imposing one body shape there breaks the surfaces that document their own (a problem+json API, a `{code, message}` API, an HTML view) — enumerate them and scope the branch; and suppression written for an HTTP request also silences a queue worker, a CLI command or a scheduled job, where the log is the only evidence — keep the log and suppress only the alerting path. Verify the tests cover a surface that must keep its old contract and a context that must still report. WARNING; BLOCKER when the change makes a real failure invisible or breaks a documented client contract.
 
@@ -148,3 +148,23 @@ own text, not its number, because numbers differ between slices.
 - Check the Host header or URL host against the service's configured allow-list, not merely whether the socket connects: an address like `localhost` or a Service name that is not in the trusted list is rejected before the handler runs, so the call fails on every attempt while the network path looks correct.
 - Send the trusted host explicitly (or use the canonical URL) and test against the real service configuration; a unit stub that ignores host checks hides the rejection.
 - WARNING; BLOCKER when the internal call is how the change provisions, reconciles or restores state.
+
+24. **A signed capability token is not a live flow** — when a change accepts a signed token, nonce or state value in a callback or action route to resume or complete a flow:
+
+- Verify the signature and expiry, then verify against the store that owns the flow that the flow is still live — not cancelled, not consumed, not superseded — before acting on it, and mark it consumed on use. A token whose signature still verifies after cancellation, completion or timeout must be refused rather than opening a fresh callback state for a flow that no longer exists.
+- A signature proves who minted the token, never that the operation it authorises is still pending. Where the flow is stored, accept only a token whose identity is present in that live state, and check the consuming lookup itself is not deferred past the decision it guards.
+- WARNING; BLOCKER when the token starts a privileged action or its acceptance is reported as a completed operation.
+
+25. **A negotiated protocol value comes from the peer's answer, and fixed framing is parsed after the buffer** — when the change writes a client or proxy for a protocol that negotiates versions, sessions or framing:
+
+- Read the version, session id or capability the peer returned in its handshake response and send that on later requests; echoing the value the client requested selects a version the peer never agreed to. Capture it from the parsed response, not from the request parameters.
+- A framed stream's delimiter can split across reads: `\r\n\r\n` arriving as `\r\n` plus `\r\n`, or a multi-byte character cut mid-chunk, misses a per-chunk replacement and the event is never dispatched. Buffer the bytes, split on `\n`, strip any trailing `\r` from the line, and test a frame split inside the terminator.
+- Parse only complete messages from the buffer, and flush a final unterminated frame on stream end.
+- WARNING; BLOCKER when the wrong negotiated value makes the peer reject every later request, or a split frame stalls the client indefinitely.
+
+26. **A side effect created while proving a credential is undone on every outcome, and its cleanup retries after a stale credential** — when a change verifies a secret by signing in, requesting a token or opening a connection:
+
+- The provider may create durable state that outlives the check — a session, a refresh token, a connection slot. Remove it before answering the caller, and make the removal run on the failure and refusal paths too (a rejected write included): a compensating step placed after a branch that returns is the defect.
+- When the cleanup authenticates with a cached credential, drop it on a 401 and retry once, the way the other calls on that path do; log a cleanup that still fails rather than masking the outcome.
+- Test success, refusal and provider-failure outcomes for the cleanup, and assert the resource is gone in each.
+- WARNING; BLOCKER when a credential or session the caller did not ask for stays active.

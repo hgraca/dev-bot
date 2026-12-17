@@ -7,7 +7,7 @@ description: "Review checks: render sites, view state and accessibility."
 
 Read when the diff changes what a user sees.
 
-Numbered 1..7 within this file. Report a finding with the check's
+Numbered 1..12 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Asynchronous state is judged by its settled, authoritative value** — when a change polls or waits on state produced by another party (a server session, a job, a deployed build):
@@ -47,6 +47,7 @@ own text, not its number, because numbers differ between slices.
 
 - Walk each exit path and confirm every flag the entry path sets is cleared or transitioned. A path that records the error and returns while leaving the pending flag set strands the consumer: a spinner that never stops, a lock never released, a job that never reports.
 - Compare the paths against each other. When the success path clears a flag the failure paths must clear it too, and the asymmetry is the defect — invisible to a happy-path test. SKILL.md step 8 covers the opposite failure, a reset that fires too early.
+- A control that starts a request is disabled or guarded while that request is in flight: a second activation must not replay a credential the first one consumed, or overwrite the outcome it reported.
 - Require a case per exit path asserting the terminal state, not only the error value.
 - WARNING; BLOCKER when the stranded flag blocks the next operation or hides the error.
 
@@ -62,3 +63,30 @@ own text, not its number, because numbers differ between slices.
 - Verify margins, padding, gaps and radius come from the token scale (a spacing token, a radius token), not hard-coded literals such as `3rem` or `1.25rem`. A page can match the palette and the type scale while its spacing still diverges — partly on-brand, with a seam a screenshot does not reveal.
 - Read the tokens the change consumes against the contract's categories — spacing and radius included — not only the ones the diff happens to name.
 - WARNING.
+
+9. **A wrapping layout is allowed to wrap all the way down** — when the change places a wrapping navigation, list or control row beside another element:
+
+- Check the row is constrained by its parent: a flex item aligned to an edge, or a shrink-to-fit wrapper, takes its content's max-content width, so a child's `flex-wrap` never engages and the row overflows the viewport. The row needs a width cap (`max-w-full`) and each wrapping child permission to shrink (`min-w-0`).
+- Verify at narrow widths by measuring the document's scroll width against the viewport, not by reading the classes: an overflowing row can still leave `scrollWidth` at the viewport width while its content clips.
+- WARNING; BLOCKER when a control or panel is pushed off-screen or unreachable at a supported viewport width.
+
+10. **An overridden custom property keeps every consumer's shape and companion values** — when a change repoints another system's CSS variables or design tokens at its own values:
+
+- Enumerate every consumer of each variable — not only declarations that read it as a colour: the same name is used in shorthand pairs (`scrollbar-color`, `shadow`), as a single background colour, and as comma-separated channel triplets in legacy `rgba(var(--x-rgb), …)` wrappers. A value with the wrong shape (two colours where one is expected, or a raw token triplet beside a derived/tinted colour) makes the consuming declaration invalid or paints a different colour.
+- When a mapped value is derived rather than copied (a `color-mix` tint, a lightened/darkened state), derive its companion encodings from the same formula; a legacy channel triplet that still names the source token fragments the surface's appearance.
+- Keep single-colour properties single and put multi-value syntax where it is consumed; verify the resolved values and computed styles on real components across every variant and mode, not only that the variable is declared.
+- WARNING; BLOCKER when a themed control becomes unreadable or an overlay paints the wrong colour.
+
+11. **Rewriting a host's mode attributes preserves its accessibility and supplementary states** — when a change replaces or normalises global state attributes or classes on a page it does not own (a theme mode, a colour scheme, a contrast or motion preference):
+
+- Enumerate every value the server or host library can render on that element, not only the normal light/dark pair: high-contrast, forced-colours, dyslexia font, reduced motion and user/enforced theme overrides are separate values that select accessibility stylesheets or component rules.
+- Preserve or explicitly translate each active state when writing the chosen mode; replacing the set with only `light`/`dark` silently disables accessibility themes for those users.
+- Pin each preserved state with a test, and make the overridden token block beat every host stylesheet that sets values on the same element rather than deleting the host attributes wholesale.
+- WARNING; BLOCKER when accessibility modes are disabled silently.
+
+12. **A form's native submission path carries the same rules and protections as its script** — when a change adds or edits a form the browser can submit without the page script (scripting blocked, the module failed to load, an early Enter):
+
+- Every rule enforced only in the submit handler is enforced again where the native request lands: a mismatched confirmation, a required field, a length bound. A client-side-only check is bypassed by the request the form itself can make.
+- Give a native-capable form `method="post"` and an explicit `action`: a form without `method` defaults to GET and puts its fields in the URL, history and access logs.
+- Exercise the direct request in a test (the route handler with the form body) as well as the scripted path.
+- WARNING; BLOCKER when a credential can land in a URL or a client-only check guards a write.

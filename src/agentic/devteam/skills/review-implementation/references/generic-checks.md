@@ -7,7 +7,7 @@ description: "Review checks: guards, ordering, quantifiers and refusal paths."
 
 Always read: these hold for any diff.
 
-Numbered 1..27 within this file. Report a finding with the check's
+Numbered 1..32 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A lookup that returns the first match is verified against a document holding several** — when the change adds a helper that locates a section, entry, row or span in a text or markup file, and a guard or check is then built on it:
@@ -57,6 +57,8 @@ own text, not its number, because numbers differ between slices.
 - Enumerate the cases the quantifier covers and verify the code enumerates them. A field documented as "every ignored check" but populated only from the failing subset is a finding even though each line is correct — the contract is the union, not the interesting half.
 - Do not resolve the mismatch by narrowing the wording and leaving the code: the contract may be what a caller depends on, and the review names which side is wrong rather than picking the cheaper repair.
 - Require a test per case class (passing, failing, absent), not one representative: a quantifier proven on the failing case is the one that was certainly implemented.
+- A probe or validator claiming a set of cases (every response type, every required directive, every supported form) must actually check each case and fail when one is missing: one representative read, or validating a single directive of a multi-part contract, does not satisfy the quantifier even when every line it ran is correct.
+- A case that could not be read — a request failed, a response was empty — is reported unknown or incomplete; dropping it leaves the whole check green on the cases that answered.
 - WARNING; BLOCKER when a caller's decision depends on an omitted case.
 
 8. **A tolerance is scoped to the case that needs it** — when the change adds an exception, comparison tolerance or ignore rule to a shared helper (a field dropped before comparing, a value normalised away, a key exempted from a check):
@@ -85,6 +87,7 @@ own text, not its number, because numbers differ between slices.
 - Enumerate the layers that can rewrite the target between the name and the operation: an override of the same setting under another key, a rewrite rule on the value, a mirror or fan-out to several destinations, an alias, an environment-scoped default. Validate what the operation actually reaches; a check that passes on the name proves nothing when the name resolves elsewhere.
 - Treat an unresolvable target as a refusal, never as a default: no answer, more than one destination, or a destination outside the expected class is "undetermined", and an undetermined target is not a safe one. Falling back to a cached or local copy of the fact turns the gate into a formality.
 - Ask whether the fact being read is a **snapshot** of something the source can be asked directly — a locally cached default branch, HEAD, tag, or version. A cache is written once and not refreshed by ordinary traffic, so a rename upstream leaves it answering the old value forever; require the live read, and require the code to fail closed when the live read is unavailable.
+- A guard applied to one candidate of a resolution leaves the others unguarded: when a target can be named under more than one root or construction (two prefix roots, an allowed directory joined with a path that can traverse out of it), resolve every candidate and validate the value the operation actually uses — never only the branch the author remembered.
 - WARNING; BLOCKER when the operation is destructive or irreversible and the gate can be satisfied by a target it never touches.
 
 12. **Widening which inputs a step runs over is a behaviour change, not a selection change** — when the change makes a step run for a different, larger or broader set (one project instead of many, every target instead of the selected one, all tenants, an unset filter):
@@ -119,6 +122,7 @@ own text, not its number, because numbers differ between slices.
 
 - Find every implementation and run one input through all of them. Each looks correct alone; the defect is the pair disagreeing on an input both accept — one path treats it as a match and the other does not, and the components that disagree are usually on either side of a language or process boundary.
 - Prefer collapsing to one implementation. Where the boundary prevents it (a script beside a module, a host adapter beside a library), require a test that asserts the two agree on an input exercising the rule's edge, and treat an edit to either copy as an edit to both.
+- When the new predicate answers an eligibility question a path already answers — may this host, name or tenant be used — read the existing rule's whole set of exclusions (a reserved-name set, a suffix or prefix ban, a normalisation) and require that rule, not just its shape test. A syntax check beside a rule that also refuses reserved names and suffixes disagrees on exactly the inputs the rule exists to refuse.
 - Name the input shape that splits them before accepting the pair as correct. A disagreement reachable only from a contrived value is a comment; one reachable from ordinary data is the finding.
 - Count the paths that **build** the record, not only the ones that run the rule. Creation, adoption of an existing row, an upsert, a restore, an import and a seeder each construct the same entity, and a policy applied to one leaves the others writing their own defaults — so one input produces two different rows depending on which path took it. Run the same input through every path and compare the resulting values.
 - WARNING; BLOCKER when the two paths make opposite decisions about the same user-visible outcome.
@@ -218,3 +222,17 @@ own text, not its number, because numbers differ between slices.
 - Check the bound where the value is composed, in the same function, not only in the per-part validators: a predicate that accepts each part in isolation and refuses nothing about the sum reads as validated and is not. Where one part is fixed by an earlier decision (an account name, a namespace, a deployed identifier), the remaining parts' budgets must be derived from the space it leaves, and zero space must be a refusal rather than a shorter name.
 - Ask which producer is the authority for the limit and whether the diff duplicates it: a literal copied from another component's constant drifts silently, while a limit enforced by the consumer is only knowable from its documentation or a failing call. Name the source.
 - WARNING; BLOCKER when the over-long value is one an ordinary input produces: the write fails after the user has supplied everything, or the record is truncated and no longer resolves.
+
+31. **A parser accepts every legal spelling of what it extracts, and validates the value it read** — when the change adds a scan or parser over structured text (markup, headers, JSON, config or CLI output) to check a property:
+
+- Enumerate the syntax the format allows for the elements and attributes you match: quoting styles (double, single, unquoted), case-insensitivity of names, protocol-relative or relative forms, whitespace around punctuation, attribute order and optional attributes. A matcher written against the producer's spelling skips valid input without error and reports clean; require a case for each accepted spelling and for the sibling syntax that must be skipped (a link that is not an asset, a header that is not the policy).
+- Do not test only for presence of an attribute or token: parse the value and verify it against the contract it must satisfy — the algorithm and encoded length of a digest, an allowed enum value, a non-empty value, the full origin when "same-origin" is the claim (scheme, host and port, not host alone). A presence check accepts an empty or malformed value and reports success.
+- Require one negative case per malformed value shape and one positive case per valid form, and a case showing the parser fails on a legal spelling the generator never emits.
+- WARNING; BLOCKER when the skipped spelling or unchecked value makes a security or validation check report success on the case it exists to catch.
+
+32. **A relaxation of a shared control is scoped to the caller that needs it, and every other principal inheriting it is closed** — when a change weakens, disables or bypasses a control in a shared policy (an authentication flow, a global gate, a default middleware, a permission default) so one caller can pass:
+
+- Enumerate every caller that inherits the control, not the one named in the task: default and public clients, anonymous paths, system tenants, every endpoint on a shared middleware. A relaxation intended for one confidential caller is inherited by every other one unless the change closes them in the same step.
+- Close the unintended callers explicitly (revoke their access to the relaxed path, narrow the setting to the intended principal) and state per caller why it keeps the relaxation; "it is only used internally" is the assumption the inheritance breaks.
+- Require a negative case for one unintended caller, and one for the intended caller that still works.
+- WARNING; BLOCKER when an unprivileged or public caller can reach what the relaxation permits.

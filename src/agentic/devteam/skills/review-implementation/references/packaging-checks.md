@@ -7,7 +7,7 @@ description: "Review checks: builds, artifacts, generated files, vendoring and d
 
 Read when the diff touches CI, a Dockerfile, a generated file or a checkout.
 
-Numbered 1..18 within this file. Report a finding with the check's
+Numbered 1..21 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A cached build artifact is invalidated when its inputs change** — when the change alters what a cached artifact is built from (an image's Dockerfile, extension or runtime versions, a lockfile, a toolchain pin) and something reuses that artifact by name — a build step that skips when the tag exists, a compose file pinned to a tag, a cache key, a prebuilt binary path:
@@ -132,3 +132,16 @@ own text, not its number, because numbers differ between slices.
 - WARNING; BLOCKER when a consumer file the tool never wrote can be deleted, or a write can land outside the project.
 
 19. **A dependency manifest edit leaves the lock's section membership in agreement** — when the change moves a package between a manifest's runtime and development sets (or edits it by hand): the committed lock must record that package in the matching section, because a production install (`--no-dev`, `--omit=dev`, `--production`) installs only the runtime set. A package the manifest requires but the lock still lists as development is absent at runtime, and the failure surfaces only where dev dependencies are not installed. Regenerate the lock in the same change and verify with a production-mode install or the manifest validator. WARNING; BLOCKER when a package the runtime code loads is left in the development section of the lock.
+
+20. **Every runtime the shipped entry point invokes is declared by the installer and prerequisite check** — when a change adds an entry point that shells out to a runtime (a stack binary, interpreter or build tool), the module's installer and prerequisite script must require it too:
+
+- Grep every executable the new path calls — a direct command, `command -v`, a shebang interpreter — and confirm each is checked at install and prerequisite time, failing with a clear message that names the install command. A toolkit dependency assumed present on the developer machine is absent on a consumer's and surfaces only when the first session starts the entry point.
+- Add a test for the missing-runtime path, and keep the guard before any cheap work it would repeat.
+- WARNING; BLOCKER when the missing runtime surfaces only at first use while install reports success.
+
+21. **A pinned download URL names the asset the producer actually publishes** — when a change adds or edits a download URL for a pinned release asset (a tarball, an archive, a package path):
+
+- Verify the URL's exact path against the producer's published asset list — the release or package listing's download URLs and digests — not against the shape of a neighbouring line. The version in a URL is templated; the filename is the producer's own choice and may carry a prefix, a suffix or a different directory scheme, so a path built by pattern from the version can point at nothing while every assertion that only checks the version appears stays green.
+- Confirm any digest the change pins beside the URL belongs to that same asset entry, and that the version literal comes from the single pin.
+- Exercise the fetch when no test of the change does: a static assertion over the file, a render or a lint pass never runs the download, so the wrong path surfaces only at build time. State the build or fetch that was run and its exit status.
+- WARNING; BLOCKER when the pinned download fails or would fetch bytes other than the pinned digest.

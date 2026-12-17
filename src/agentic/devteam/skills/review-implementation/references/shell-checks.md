@@ -7,7 +7,7 @@ description: "Review checks: exit codes, pipelines, argv, timeouts and portabili
 
 Read when the diff touches scripts, CLIs, a Makefile or workflows.
 
-Numbered 1..15 within this file. Report a finding with the check's
+Numbered 1..18 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A documented command runs under the shell mode it will run in** — when the change ships a shell recipe in a document, runbook or skill:
@@ -72,6 +72,7 @@ own text, not its number, because numbers differ between slices.
 - Treat a non-zero exit as "no result", never as data. Output written before a failure still parses, so the caller proceeds on a half-built answer and reports success for a command that failed.
 - Validate the parsed value against the contract the reader depends on — an object, the required keys, their types, non-empty values — before indexing into it. A document of the wrong shape then reads as absent instead of raising.
 - Require a case per rejection: non-zero exit, empty output, and each shape the parser would otherwise accept.
+- A command whose output feeds a loop through process substitution (`while ... < <(cmd)`) or a pipeline loses the command's exit status, so an unreadable input leaves empty output that reads as success. Capture the output with a checked substitution or propagate the status, fail closed on an unreadable or missing input, and prove the unreadable case fails rather than yielding empty data.
 - WARNING; BLOCKER when a failure reported as success feeds a later decision.
 
 9. **A number is normalised and bounded before it reaches arithmetic** — when a change converts a string from arguments, configuration or data into an integer:
@@ -125,3 +126,17 @@ own text, not its number, because numbers differ between slices.
 - Verify the path the wrapper `exec`s exists and is this module's own entry point, not a sibling that happens to exist; a rename updates the `exec` line, the wrapper's declared name and description (its metadata branch), and the usage line together.
 - Pin it with a test that names the expected target — or runs the wrapper's metadata/usage branch — rather than one that only checks that some file is there.
 - WARNING; BLOCKER when every invocation dies before the entry point loads.
+
+17. **An env-file sync detects keys with every grammar the consumer's parser accepts** — when a script decides whether a configuration key is already defined before appending or replacing it:
+
+- Match the forms the consumer's parser accepts, not only the bare `KEY=` line: many dotenv parsers allow leading whitespace, an `export ` prefix and whitespace around `=`, and ignore comment lines. A check like `grep -q "^KEY="` misses those, appends a second assignment, and last-assignment-wins loading overrides the value that was already configured.
+- Match with a pattern equivalent to the parser (for example `^[[:space:]]*(export[[:space:]]+)?KEY[[:space:]]*=`), ignore blank and `#` comment lines, and keep the existing value untouched.
+- Require tests for whitespace-prefixed, `export`-prefixed and spaced assignments, and for a key that only appears in a comment.
+- WARNING; BLOCKER when the appended duplicate can replace a credential or a user's configured value.
+
+18. **A script authenticates with a credential the running service honours, after the service picked up the new configuration** — when a script (a reset, a seed, a reconciliation) logs in to a service whose credentials it or an earlier step just wrote:
+
+- A boot-time bootstrap credential is created once at first start and does not follow the secret rotated later: a script that authenticates with it breaks as soon as the value changes. Authenticate with a credential the service reads continuously (a service-account client secret), or prove the bootstrap flow updates the stored credential.
+- Run the step after every workload it depends on has restarted with the new values and reported ready; an earlier run authenticates against the old process's state.
+- Pin both properties in a test: the credential kind, and the ordering against the workload restart.
+- WARNING; BLOCKER when a credential rotation leaves the script unable to authenticate at all.

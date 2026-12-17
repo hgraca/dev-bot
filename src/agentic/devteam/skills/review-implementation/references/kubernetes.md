@@ -7,7 +7,7 @@ description: "Review checks: Read when the diff touches a Kubernetes manifest or
 
 Read when the diff touches a Kubernetes manifest or a container process.
 
-Numbered 1..10 within this file.
+Numbered 1..17 within this file.
 
 1. **Kubernetes Manifest Consistency** — when changeset includes Kubernetes YAML manifests (any file with `apiVersion` and `kind`):
 
@@ -21,6 +21,8 @@ Numbered 1..10 within this file.
 - Verify load-bearing metadata survives the move — `argocd.argoproj.io/*` annotations, tracking labels, and any selector a controller matches on. A relocated object that lost its `sync-wave` is not the same object. WARNING.
 - Verify the controller that rendered the old location can no longer prune it. A directory that still renders something compares the rest of its set and deletes what disappeared; only a path that no longer exists stops the comparison. Moving the last file out of a directory and moving one of several are different changes. BLOCKER when the pruned object owns resources of its own.
 - Verify the new location matches the glob the generator actually reads — name, depth and the segment that decides the namespace or destination. A directory the generator does not match is applied by nothing.
+- Search the moved app for the old namespace written literally — command hints and comments (`-n <old>`), example snippets, env fallback defaults and namespace-qualified service DNS names — and update each. A move leaves stale instructions beside correct manifests. WARNING.
+- For a namespace move, check the runtime consumers that reach the app by a namespace-qualified name: other repositories' env defaults, code fallbacks and tests, and any allowlist that names the old namespace. A consumer that still resolves the old namespace fails after its resources are pruned; require the qualified name updated and deployed in the same rollout window. WARNING; BLOCKER when a consumer would resolve the old namespace after its resources are pruned.
 
 3. **The stop signal is the image's, not the convention** — when a change adds or edits a process that must shut down on termination, or the image it runs in:
 
@@ -70,3 +72,45 @@ Numbered 1..10 within this file.
 - Validate every archived object before applying it: it must be the expected kind, carry the expected owning name prefix and belong to the target namespace (with no duplicates), because the restore applies it with the operator's credentials. Reject the whole archive rather than applying a misidentified item.
 - Restart consumers that cache the credentials after reapplying them, so no process keeps using the old values.
 - WARNING; BLOCKER when a restore leaves restored data unusable, or applies an archived object of unverified identity.
+
+11. **A chart's pinned image matches the version the chart was written for** — when the diff installs or upgrades a Helm chart and overrides its image tag or digest:
+
+- Read the chart's `appVersion` from the pinned chart package (`Chart.yaml`) and compare it with the overridden image reference. A chart's config schema and rendered startup contract ship with its `appVersion`: an older image can reject new config (`field … not found` at startup) and a newer one can ignore fields the chart renders. Require the override to equal `appVersion` unless a test proves the combination works, and pin the expectation in the chart test so a later chart bump cannot silently drift.
+- Verify the rendered Deployment actually runs the chosen image (chart templates may honour a `tag`, an explicit `image` map or neither).
+- WARNING; BLOCKER when the overridden image rejects the chart's rendered configuration or silently ignores it.
+
+12. **A default-deny NetworkPolicy admits the health probes its controller runs** — when the change adds or edits a default-deny ingress policy for pods whose chart or manifest declares liveness/readiness/startup probes:
+
+- Locate each probe's port and scheme in the rendered workload (a chart may gate probes on a flag or move them onto a metrics port), then confirm an ingress rule admits the probe source on that port. Kubelet probes come from a node address rather than a pod selector, so a policy that admits only in-cluster peers blocks them in a cluster where the CNI enforces policy against node traffic; admit the node/edge CIDR variables on the probe port.
+- Verify a chart flag that enables probes is not left on a port the policy keeps closed, and that turning the flag off does not silently drop the probes.
+- WARNING; BLOCKER when the workload can never become Ready (or loses its liveness probe) because the policy denies the probe port.
+
+13. **A default-deny egress rule names its destinations** — when the change adds egress rules to a NetworkPolicy:
+
+- Flag any rule with no `to` selector (and DNS rules with a selector but no port restriction): without `to` it permits every destination the protocol/port allows, so an explicit "only the central API" comment beside a bare `- ports: [443]` is an internet-wide grant. Either constrain the destination, or state the limitation in the rule comment and the module docs (hostname allowlists need L3/L4 knowledge of rotating CDN addresses or an L7 egress proxy).
+- Check the `except:` / CIDR variables cover the cluster ranges so the rule cannot open an internal path it meant to keep closed.
+- WARNING; BLOCKER when a default-deny policy exists only to narrow egress and the added rule reopens it to all destinations.
+
+14. **A cross-namespace reference is enabled at the controller that resolves it** — when the change has a controller or gateway reference an object in another namespace (an entrypoint middleware in a route's namespace referenced from the controller's namespace, a provider watching CRDs elsewhere):
+
+- Verify the controller's provider flag that allows cross-namespace references is set explicitly (many default to false — e.g. a Gateway/Ingress provider's `allowCrossNamespace`), rather than relying on the API server accepting the object. A reference the controller rejects fails silently as a missing middleware/route.
+- Assert the effective runtime configuration in a test — the rendered controller arguments or a live check — because an accepted Custom Resource proves only admission.
+- WARNING; BLOCKER when traffic is meant to pass through the cross-namespace object and the controller silently drops it.
+
+15. **A selector names the pods its object governs** — when the change adds or edits a namespaced object that selects pods (a PodDisruptionBudget, Service, ScaledObject/HPA or ServiceMonitor):
+
+- Compare every selector (`matchLabels` and `matchExpressions`) with the workload's pod-template labels. The object can apply cleanly, report Healthy and select zero pods: a PodDisruptionBudget with a stale selector protects nothing, and a Service with one has no endpoints. WARNING; BLOCKER when the workload would have no endpoints.
+- Check the moved or copied object too — a selector carried verbatim into a new namespace can stop matching the pods there — and flag a single-replica PodDisruptionBudget that uses `minAvailable` instead of `maxUnavailable: 1`, because the percentage rounds up and blocks every drain. WARNING.
+
+16. **A rebuilt artefact that running pods mount is published versioned and the consumers rolled** — when a host-side, init or sidecar build writes data a live workload reads from a shared volume (a built graph, an index, a cache):
+
+- Follow what an unchanged pod template does on the next apply: `kubectl apply` does not restart pods when nothing in the template changed, so they keep reading the old path (or the files they mapped) while the build replaces it in place. Require a new versioned directory plus an atomic pointer swap (never overwriting a mapped file in place), and an explicit rollout of every consuming Deployment after a successful rebuild.
+- Confirm the manifest reads through the pointer so a fresh install and a rebuilt one resolve the same path, and that the success stamp is written only after the artefact is complete and readable by the pod's (often non-root) user — a build running as root can leave files a non-root pod cannot open.
+- Require a check that the rollout path runs when the artefact changed and is skipped when it did not.
+- WARNING; BLOCKER when running pods serve stale or partially overwritten data.
+
+17. **A policy admitting ingress to a LoadBalancer service names the source the packets really carry** — when the change adds or edits a NetworkPolicy for pods behind a LoadBalancer or NodePort Service:
+
+- Check the source address that arrives after the service dataplane's DNAT/SNAT: with the default `externalTrafficPolicy: Cluster`, kube-proxy or klipper can rewrite the client source to a node or cluster address, so a rule admitting only the external client CIDR drops the traffic it exists to allow. Admit the node and cluster ranges too, or set `externalTrafficPolicy: Local` so the client source is preserved.
+- Verify the rule for every protocol the Service publishes, and against the path clients really dial rather than the manifest's assumption about the source address.
+- WARNING; BLOCKER when every client request or media flow is refused after an otherwise-correct apply.

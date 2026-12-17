@@ -7,7 +7,7 @@ description: "Review checks: settings, defaults, precedence, rollout and reconci
 
 Read when the diff adds or changes configuration, a manifest or a deployment.
 
-Numbered 1..25 within this file. Report a finding with the check's
+Numbered 1..29 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Security/availability invariants for config-like entities** — an entity must not be routable/usable before it is fully valid; when old credentials are kept during a migration, block routing if the **security context changed**; represent "ready" as persisted derived state, not just an `enabled` flag; clearing valid fields must not take a working system offline.
@@ -120,10 +120,11 @@ own text, not its number, because numbers differ between slices.
 
 19. **A user-supplied configuration value is resolved as a set of unset forms, and missing configuration is not a broken artifact** — when the change reads a value the user provides (an endpoint, a path, a credential reference) and substitutes a default:
 
-- Enumerate every form that means "unset" for the reader the code actually uses — absent, `null`, the empty string, a whitespace-only string — and treat them together. A truthiness test (`value or default`) silently converts a supplied `false`, `0` or empty list into the default too, hiding a typo; only the unset forms may fall through, and every other type must fail loudly.
+- Enumerate every form that means "unset" for the reader the code actually uses — absent, `null`, the empty string, a whitespace-only string — and treat them together. A truthiness test (`value or default`) silently converts a supplied `false`, `0` or empty list into the default too, hiding a typo; only the unset forms may fall through, and every other type must fail loudly. A template placeholder is one of those forms: a value copied from a template file carries a recognisable placeholder marker until it is filled, and treating it as a real value prints or sends the marker instead of the fallback.
 - Check the **classification** of a missing value: configuration the user still has to supply is not a defect in the manifest. Skip that consumer with a notice naming the exact key and keep the rest running, and keep a malformed declaration an error — a run that aborts because one optional module is unconfigured, or a typo reported as "unconfigured", are the same defect seen from either side.
 - Verify **every consumer** of the resolver receives the same context (precedence chain, section/namespace, working directory). A caller that omits it resolves the default instead, so an overridden value is replaced by the default on the next run — the feature works from one entry point and silently reverts from another.
 - Require the precedence to be stated and tested in both directions: a project value wins, and only **unset** falls through to the wider scope.
+- When the change introduces a new resolver or merged-file reader, require every consumer to receive the same full precedence chain — caller environment, then local overrides, then defaults — including explicit empty overrides; a consumer that reads the files directly drops the caller's values. Test a caller override and an explicit empty override at each consumer.
 - WARNING; BLOCKER when a wrong classification aborts a run or ships a value that dials the wrong target.
 
 20. **A configuration rewrite is atomic, mode-preserving, and edits only the member it owns** — when the change rewrites a user's configuration file (a migration, a reconciler, an in-place edit):
@@ -169,3 +170,31 @@ own text, not its number, because numbers differ between slices.
 - Do not initialise the pinned value as `${VAR:-}` and fill it from the manifest only when empty: that makes the environment the first source and the pin the fallback. Read the pin from its source unconditionally.
 - Test the override attempt: it must be refused or equal the pin.
 - WARNING; BLOCKER when the override can run an unpinned image or point the consumer at an unverified target.
+
+26. **A third-party plugin or middleware's defaults are checked against the required failure mode** — when the change enables a plugin, middleware, integration or sidecar and configures it from its catalog or default configuration:
+
+- Read the pinned version's defaults for failure behaviour, timeouts and startup blocking — a security filter that fails closed by default (rejects all traffic, or holds config load, when its dependency is unreachable or errors) turns a dependency restart into an outage. Require explicit settings that match the stated degradation stance (e.g. never mark the stream unhealthy, do not block startup) and pin those settings in a test.
+- Verify the defaults of the dependency's own registration or startup path: an init step that is not idempotent (fails when its record already exists) turns a pod restart into a crash loop.
+- WARNING; BLOCKER when the default takes all traffic down or prevents startup on a dependency failure contradicting the change's stated availability goal.
+
+27. **A shared service definition carries only what every caller shares, and its identity covers what changes behaviour** — when the change runs one shared instance behind requests from several callers (a gateway, worker or proxy) and reads caller-scoped settings from the environment:
+
+- Put only values identical for every caller in the shared definition. A per-session credential, organization, toolset, mode or log level baked into the shared container becomes the first caller's setting for everyone, and rewriting it to admit the next caller recreates or restarts the instance and drops live connections. Forward supported per-caller settings over the request channel the service already accepts (a header, a token, a parameter), through the request adapter rather than the shared config.
+- Any input that changes the service's behaviour or capabilities — its target URL, a startup credential that determines the tool or feature set, a schema default — is part of the instance's identity, not a setting to update in place. Key the instance (its name, runtime directory, port) on those inputs so callers that differ get distinct instances, and refuse an in-place switch of an input that cannot be scoped per request rather than recreating under live callers.
+- A digest used as an identity boundary must be long enough to bound collisions (64 bits or more, never a display-sized prefix): two identities collapsing onto one key share another caller's state or mounts rather than merely mislabelling a log line.
+- Verify with two callers holding different values for the caller-scoped settings, and two holding different values for an identity input, asserting each caller sees its own settings and neither instance is recreated.
+- WARNING; BLOCKER when a caller's credential or capability set reaches another caller, or a live connection is dropped to admit a new setting.
+
+28. **A guard resolves configuration through the parser its consumer uses and preserves the parser's types** — when code validates or probes a connection or endpoint derived from configuration (a URL and its credentials, a host and port, a scheme):
+
+- Resolve the value through the same parser, aliases and precedence path as the consumer, instead of re-parsing the raw keys. A parser may merge URL components over configured fields (a URL without a port keeps the configured port), map scheme aliases to a driver (a TLS scheme becomes `tls`), and take credentials from the URL; a hand-written parse that drops one of those reads a different endpoint or credential than the component it guards.
+- Preserve the types the parser produces. Parsers may coerce numeric URL components to integers or floats, so code expecting strings silently discards a numeric username or password and skips authentication; normalise scalar values to the type the consumer uses, and test a numeric credential.
+- Test the shapes that alter the resolved endpoint: URL with port, URL without port falling back to configured port, TLS scheme, and configured credentials.
+- WARNING; BLOCKER when the guard validates a different endpoint or credential than the consumer dials.
+
+29. **A convergence script owns the whole entry list, not only its own entry** — when a seed, reconcile or setup script configures an external tool through add and delete commands that append entries (servers, peers, credentials, routes):
+
+- Treat the desired state as the complete list: require the stored list to equal exactly the intended entries, not `any(...)` matching one of them, and when it differs delete every existing entry before adding the intended ones. Checking membership and deleting only the exact tuple leaves stale entries from an earlier configuration in place and appends beside them.
+- Read every key the delete command needs to identify an entry (scheme, protocol, scope) from the tool's own list output; deleting by only one variant leaves entries with another variant behind.
+- Test the migration from a stale configuration — an extra entry, a different variant, a wrong credential — not only a clean install; a check written against the add command's own output passes while the stale entry survives.
+- WARNING; BLOCKER when the tool routes by the list and a stale entry competes with the intended one.

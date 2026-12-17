@@ -132,3 +132,15 @@ When a test asserts a side effect — a log line, a marker file, a counter, a ro
 - Match the matcher to the pattern: a fixed-string matcher reads a regex literal (`[0-9a-f]{64}`, `.*`, anchors) as ordinary characters, so the test fails on a valid value or passes only on the literal text. Use the regex matcher for a pattern and the fixed-string matcher for text that contains regex metacharacters.
 - Check the failing direction too: a matcher that treats a pattern literally can never reject a wrong value; prove the assertion fails on a near-miss value.
 - WARNING; BLOCKER when the test is the only guard on the property.
+
+22. **Teardown releases every durable hold it armed, through the owning API, before resetting the backing system** — when a test arms durable server-side state (a hold, an armed action, a queued entry, a lock) through an API and its cleanup resets the system that stores it:
+
+- Capture every token, id or key the flow created — each one its own response carried, not the last one overwritten — and release each through the same API that armed it, inside a `finally` so an assertion failure still cleans up. Resetting the backing system can clear the visible symptom while the service's own durable record survives and changes the outcome of later runs.
+- Release before resetting, not after: the reset may make the armed item unknown to the owning API, leaving its record unremovable.
+- WARNING; BLOCKER when the leftover durable state alters a later run's outcome.
+
+23. **A test that depends on an environment-gated feature skips where that feature is absent** — when the diff adds or changes a test exercising an app, route, service or seeded behaviour that the project deploys only in some environments (an environment allow-list, a disabled marker, or a per-environment feature flag):
+
+- Identify the availability rule the deployment uses and verify the test follows the same predicate — skip where the feature is absent, and keep the environment-independent assertions (layout, routing, configuration shared everywhere) in a test that runs in every environment.
+- Flag a test that asserts a positive state backed by that feature — an inbox, a seeded account, a hostname, a configured integration — but runs unconditionally in environments the feature is not deployed in: it fails where the absence is correct. A negative assertion cannot rescue it, because a test that passes before the feature's UI settles proves nothing.
+- WARNING; BLOCKER when the test fails the suite in an environment the project supports.
