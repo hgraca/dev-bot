@@ -101,7 +101,7 @@ make_fixture() {
   printf 'not: a\nmanifest: here\n' > "$file"
 
   run bash "$TOOL" "$file"
-  assert_success
+  assert_failure
   # Explicit target: the file is reported (not silently skipped).
   assert_output --partial "noise.yml"
   refute_output --partial "All valid"
@@ -125,7 +125,7 @@ make_fixture() {
   # parsed --schema flag actually reaches kubeconform (-schema-location),
   # rather than being parsed and silently dropped (shellcheck SC2034).
   run bash "$TOOL" --schema /nonexistent/schemas "$dir"
-  assert_success
+  assert_failure
   refute_output --partial "All valid"
 }
 
@@ -261,4 +261,119 @@ make_fixture() {
   assert_success
   assert_output --partial '"files":0'
   assert_output --partial '"changed":true'
+}
+
+@test "JSON stays parseable when kube-linter reports policy violations" {
+  local dir="$BATS_TEST_TMPDIR/policy"
+  mkdir -p "$dir"
+  cat > "$dir/deploy.yml" <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo
+  template:
+    metadata:
+      labels:
+        app: demo
+    spec:
+      containers:
+        - name: demo
+          image: nginx:latest
+YAML
+
+  run bash "$TOOL" --json "$dir"
+
+  # Policy findings are advisory: schema is valid, so the run still succeeds.
+  assert_success
+  printf '%s' "$output" > "$BATS_TEST_TMPDIR/report.json"
+  run python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if len(d['kubelinter']['report']['Reports'])>0 else 1)" "$BATS_TEST_TMPDIR/report.json"
+  assert_success
+}
+
+@test "--json stays clean and exits 0 when kubeconform rejects a manifest" {
+  local dir="$BATS_TEST_TMPDIR/invalid"
+  mkdir -p "$dir"
+  cat > "$dir/bad.yml" <<'YAML'
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo
+spec:
+  replicas: "three"
+  selector:
+    matchLabels:
+      app: demo
+  template:
+    metadata:
+      labels:
+        app: demo
+    spec:
+      containers:
+        - name: demo
+          image: nginx:1.25
+YAML
+
+  run bash "$TOOL" --json "$dir"
+
+  assert_success
+  printf '%s' "$output" > "$BATS_TEST_TMPDIR/bad.json"
+  run python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d['kubeconform']['valid'] is False else 1)" "$BATS_TEST_TMPDIR/bad.json"
+  assert_success
+}
+
+@test "--json records a kube-linter operational failure instead of a clean audit" {
+  local dir="$BATS_TEST_TMPDIR/klfail"
+  mkdir -p "$dir"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n' > "$dir/manifest.yml"
+  local fake="$BATS_TEST_TMPDIR/fakehome/.local/bin"
+  mkdir -p "$fake"
+  ln -sf "$(command -v kubeconform)" "$fake/kubeconform"
+  printf '#!/usr/bin/env bash\necho boom >&2\nexit 2\n' > "$fake/kube-linter"
+  chmod +x "$fake/kube-linter"
+
+  run env HOME="$BATS_TEST_TMPDIR/fakehome" bash "$TOOL" --json "$dir"
+
+  assert_success
+  printf '%s' "$output" > "$BATS_TEST_TMPDIR/kl.json"
+  run python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d['kubelinter'].get('error') else 1)" "$BATS_TEST_TMPDIR/kl.json"
+  assert_success
+}
+
+@test "text mode exits 1 on a kube-linter operational failure" {
+  local dir="$BATS_TEST_TMPDIR/klfail-text"
+  mkdir -p "$dir"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n' > "$dir/manifest.yml"
+  local fake="$BATS_TEST_TMPDIR/fakehome-text/.local/bin"
+  mkdir -p "$fake"
+  ln -sf "$(command -v kubeconform)" "$fake/kubeconform"
+  printf '#!/usr/bin/env bash\necho boom >&2\nexit 2\n' > "$fake/kube-linter"
+  chmod +x "$fake/kube-linter"
+
+  run env HOME="$BATS_TEST_TMPDIR/fakehome-text" bash "$TOOL" "$dir"
+
+  assert_equal "$status" 1
+  assert_output --partial "kube-linter failed"
+}
+
+@test "malformed kube-linter JSON with exit 1 is an operational error" {
+  local dir="$BATS_TEST_TMPDIR/klbad"
+  mkdir -p "$dir"
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: demo\n' > "$dir/manifest.yml"
+  local fake="$BATS_TEST_TMPDIR/fakehome-bad/.local/bin"
+  mkdir -p "$fake"
+  ln -sf "$(command -v kubeconform)" "$fake/kubeconform"
+  printf '#!/usr/bin/env bash\necho "{\\"Reports\\": ["\nexit 1\n' > "$fake/kube-linter"
+  chmod +x "$fake/kube-linter"
+
+  run env HOME="$BATS_TEST_TMPDIR/fakehome-bad" bash "$TOOL" --json "$dir"
+
+  assert_success
+  printf '%s' "$output" > "$BATS_TEST_TMPDIR/klbad.json"
+  run python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d['kubelinter'].get('error') else 1)" "$BATS_TEST_TMPDIR/klbad.json"
+  assert_success
 }

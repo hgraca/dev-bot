@@ -54,33 +54,32 @@ lint-k8s(path: "<file-or-dir>", format: "markdown")
 
 ### Reading the result
 
-The tool returns a JSON object:
+With `--json` the tool returns a JSON object:
 
 ```json
 {
-  "success": true,
   "path": "/abs/path/to/manifests",
-  "kubeconform": {
-    "valid": true,
-    "summary": "...",
-    "results": [{ "filename": "...", "status": "valid|invalid|error", "message": "..." }]
-  },
-  "kubelinter": {
-    "valid": true,
-    "summary": "N violation(s) across M file(s)",
-    "violations": 0,
-    "report": {/* full kube-linter JSON report */}
-  }
+  "files": 3,
+  "changed": false,
+  "kubeconform": { "valid": true, "summary": "all valid" },
+  "kubelinter": { "report": {/* full kube-linter JSON report */} }
 }
 ```
+
+`kubeconform.valid` is the schema verdict (`summary` names issues). The kube-linter report carries
+its own `Reports` array and summary; `kubelinter.error` is set when kube-linter failed to run —
+that is a failed audit, not a clean one. `--json` exits 0 once a report is produced so it stays
+parseable; preflight failures (missing binaries, bad target, no manifests, bad args) exit
+non-zero with no JSON. Text and markdown modes exit 1 when kubeconform rejects a manifest or
+kube-linter fails — policy findings never fail the run.
 
 Kinds with no bundled schema (CRDs such as ArgoCD Applications or ExternalSecrets) are reported as
 skipped, not failed. Passing an explicit `schema` turns that leniency off: a manifest that cannot
 resolve against the named schema stays an error.
 
-**kubeconform failures** (`valid: false`) = hard errors. Manifest rejected by API server. Fix immediately.
+**kubeconform failures** (`kubeconform.valid: false`) = hard errors. Manifest rejected by API server. Fix immediately.
 
-**kube-linter violations** (`violations > 0`) = best-practice recommendations. Review each:
+**kube-linter violations** (entries in `kubelinter.report.Reports`) = best-practice recommendations. Review each:
 
 - Security-related (privileged, hostNetwork, capabilities) — fix always
 - Resource-related (missing limits/requests) — fix unless intended
@@ -97,7 +96,7 @@ resolve against the named schema stays an error.
    - Report kubeconform errors with filename + message
    - Report kube-linter violations grouped by severity (from `kubelinter.report`)
 4. **Fix** each finding or explain why it is acceptable
-5. **Re-run** `devbot:lint-k8s` after fixes — confirm `success: true` and zero failures
+5. **Re-run** `devbot:lint-k8s` after fixes — confirm `kubeconform.valid: true` (text mode: exit 0)
 
 ## Testing the hook
 

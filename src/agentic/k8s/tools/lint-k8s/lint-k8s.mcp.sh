@@ -22,6 +22,11 @@
 #
 # CRDs and other kinds without a bundled schema are skipped, not failed: they
 # were the dominant source of false errors on real repositories.
+#
+# Exit code: text and markdown modes exit 1 when kubeconform rejects a
+# manifest or kube-linter fails; --json exits 0 once a report is produced
+# (preflight failures exit non-zero) — read kubeconform.valid there.
+# kube-linter policy findings never fail the run.
 # =============================================================================
 
 set -euo pipefail
@@ -39,7 +44,7 @@ RESOLVE_PROJECT="${SCRIPT_DIR}/../../../../_shared/resolve_project.py"
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"lint-k8s","description":"Audit Kubernetes, Kustomize, or Helm manifests using kubeconform (schema validation) and kube-linter (best practices). Skips kinds with no bundled schema (CRDs) unless --schema is explicit.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path|project-name> [--json] [--format text|json|markdown] [--schema <location>] [--changed] [--base <ref>]"}},"required":["args"]}}
+{"name":"lint-k8s","description":"Audit Kubernetes, Kustomize, or Helm manifests using kubeconform (schema validation) and kube-linter (best practices). Skips kinds with no bundled schema (CRDs) unless --schema is explicit. --json exits 0 once a report is produced (preflight failures exit non-zero; read kubeconform.valid); text/markdown exit 1 on schema or kube-linter-run errors.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path|project-name> [--json] [--format text|json|markdown] [--schema <location>] [--changed] [--base <ref>]"}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -240,10 +245,22 @@ if [[ "$FORMAT" == "json" ]]; then
   echo '  },'
   echo '  "kubelinter": {'
 
-  KL_OUTPUT=$("$KUBELINTER" lint "${FILES[@]}" --format json 2>/dev/null || echo '{"Reports":[],"Summary":{"TotalViolations":0,"FilesWithViolations":0,"TotalFilesScanned":0}}')
+  # exit 1 is policy findings; 2+ or non-JSON output is an operational failure.
+  KL_RC=0
+  KL_OUTPUT=$("$KUBELINTER" lint "${FILES[@]}" --format json 2>/dev/null) || KL_RC=$?
+  KL_ERROR=""
+  if (( KL_RC > 1 )) || ! printf '%s' "$KL_OUTPUT" \
+    | python3 -c 'import json,sys; json.load(sys.stdin)' 2>/dev/null; then
+    KL_ERROR="kube-linter failed (exit $KL_RC)"
+    KL_OUTPUT='{"Reports":[],"Summary":{"TotalViolations":0,"FilesWithViolations":0,"TotalFilesScanned":0}}'
+  fi
+  if [[ -n "$KL_ERROR" ]]; then
+    echo '    "error": "'"$KL_ERROR"'",'
+  fi
   echo '    "report": '"$KL_OUTPUT"
   echo '  }'
   echo "}"
+  # JSON stays clean: the runner wraps a non-zero exit as an error string.
 else
   # Text/markdown output
   manifest_note=""
@@ -270,9 +287,16 @@ else
     echo "--- kube-linter ---"
   fi
 
-  "$KUBELINTER" lint "${FILES[@]}" 2>&1 || true
+  KL_TEXT_RC=0
+  "$KUBELINTER" lint "${FILES[@]}" 2>&1 || KL_TEXT_RC=$?
 
   if [[ "$FORMAT" == "markdown" ]]; then
     echo '```'
+  fi
+  # Text/markdown gates on kubeconform; kube-linter findings are advisory.
+  [[ $KC_ERRORS -eq 0 ]] || exit 1
+  if (( KL_TEXT_RC > 1 )); then
+    echo "kube-linter failed (exit $KL_TEXT_RC)" >&2
+    exit 1
   fi
 fi
