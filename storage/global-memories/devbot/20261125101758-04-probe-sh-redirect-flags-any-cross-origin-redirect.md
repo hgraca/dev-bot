@@ -2,9 +2,13 @@
 date: 2026-11-25
 keywords: ["devbot", "pentest", "probe", "open-redirect"]
 aliases: ["false positive", "redirect check"]
+superseded_by:
+  ["devbot/20261216165758-01-probe-sh-redirect-fails-only-on-payload.md"]
 ---
 
 ## probe.sh reports any cross-origin redirect as an open redirect
+
+> **Superseded by** `devbot/20261216165758-01-probe-sh-redirect-fails-only-on-payload.md` (2026-12-16).
 
 ## probe.sh reports any cross-origin redirect as an open redirect
 
