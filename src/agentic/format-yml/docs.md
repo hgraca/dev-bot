@@ -20,6 +20,8 @@ A run uses the project's prettier configuration when it declares one — a `.pre
 
 A project that declares prettier gets its own settings, apart from the parser and print width dev-bot pins on the command line, and its `.prettierignore` is honoured — the `.agents/` workspace is always formatted. Without a declaration dev-bot's defaults apply. Nothing needs adding to `opencode.json`.
 
+Pass the files you mean: a **directory** argument is swept recursively, formatting every `.yml`/`.yaml` under it that `.prettierignore` does not exclude, skipping dev-bot's excluded directories (`.git`, `no-vcs`, `node_modules`, `storage`, `tests`, `vendor`, `__pycache__`, `.opencode`, `.ai`, `graphify-out`). Formatting is prettier's, so a file that drifted from the project style is rewritten whole — expect wide diffs on a file that has not been formatted before.
+
 ## See also
 
 - [Format MD](/modules/agentic/format-md)
