@@ -292,6 +292,12 @@ async function callTool(
         return await IN_PROCESS_HANDLERS[tool.inProcess](scriptArgs);
     }
 
+    if (!fs.existsSync(tool.scriptPath)) {
+        throw new Error(
+            `Tool '${tool.name}' script is missing: ${tool.scriptPath} — run devbot reinit to repair the tool farm.`,
+        );
+    }
+
     return new Promise((resolve, reject) => {
         const proc = Bun.spawn(["bash", tool.scriptPath, ...scriptArgs], {
             stdout: "pipe",

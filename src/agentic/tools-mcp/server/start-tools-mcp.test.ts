@@ -116,6 +116,20 @@ echo "never printed"
 `,
     );
 
+    // Discovered at server start, then removed: the tool farm lost its script.
+    fs.writeFileSync(
+        path.join(toolsDir, "vanish-tool.mcp.sh"),
+        `#!/usr/bin/env bash
+if [[ "\${1:-}" == "mcp-meta" ]]; then
+  cat <<'EOF'
+{"name":"vanish-tool","description":"A stub tool whose script disappears after discovery","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"}},"required":[]}}}
+EOF
+  exit 0
+fi
+echo "vanish-tool ok"
+`,
+    );
+
     // In-process tool: only mcp-meta is meaningful. Its body exits non-zero, so
     // a regression that spawns it instead of dispatching fails the call loudly.
     fs.copyFileSync(
@@ -234,6 +248,21 @@ describe("devbot-tools MCP server", () => {
         const res = await next();
         expect(res.id).toBe(2);
         expect(res.result.tools.map((t: any) => t.name)).toContain("fake-tool");
+    });
+
+    test("a tool whose script vanished fails with a repair hint, not exit 127", async () => {
+        fs.rmSync(
+            path.join(tmpDir, ".agents", "tools", "vanish-tool.mcp.sh"),
+        );
+        send(18, "tools/call", {
+            name: "vanish-tool",
+            arguments: { args: [] },
+        });
+        const res = await next();
+        expect(res.id).toBe(18);
+        expect(res.result.isError).toBe(true);
+        expect(res.result.content[0].text).toContain("script is missing");
+        expect(res.result.content[0].text).toContain("devbot reinit");
     });
 
     test("tools/call runs the tool and returns its output", async () => {
