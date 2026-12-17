@@ -18,6 +18,29 @@
 # The checks need a container for each exact bash version.
 # =============================================================================
 
+setup_file() {
+  TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
+  PROJECT_ROOT="$(cd "$TEST_DIR/../../.." && pwd)"
+
+  # Every tracked bash script: .sh and .bash, plus tracked files whose first
+  # line is a bash shebang (bin/devbot, the opencodebase-index stubs). Scanned
+  # once per file: in setup() it ran before every test and dominated the run.
+  # The shebang probe reads the first line with the builtin, no fork per file.
+  (
+    cd "${PROJECT_ROOT}" || exit 1
+    git ls-files '*.sh' '*.bash'
+    git ls-files -z | while IFS= read -r -d '' f; do
+      case "${f}" in *.sh | *.bash) continue ;; esac
+      # read returns 1 at EOF without a trailing newline even though it filled
+      # `first`, so only an empty first line (an empty file) has no shebang.
+      first=""
+      IFS= read -r first <"${f}" || true
+      [[ -n "${first}" && "${first}" =~ ^#!\ *([^\ ]*/)?(env\ +)?bash ]] &&
+        printf '%s\n' "${f}"
+    done
+  ) | sort -u >"${BATS_FILE_TMPDIR}/scripts"
+}
+
 setup() {
   bats_load_library bats-support
   bats_load_library bats-assert
@@ -27,18 +50,6 @@ setup() {
   FLOOR="5.2"
   FLOOR_IMAGE="bash:5.2"
   BELOW_FLOOR_IMAGES="3.2 5.0 5.1"
-
-  # Every tracked bash script: .sh and .bash, plus tracked files whose first
-  # line is a bash shebang (bin/devbot, the opencodebase-index stubs).
-  (
-    cd "${PROJECT_ROOT}" || exit 1
-    git ls-files '*.sh' '*.bash'
-    git ls-files | while IFS= read -r f; do
-      case "${f}" in *.sh | *.bash) continue ;; esac
-      [ -f "${f}" ] || continue
-      head -1 "${f}" | grep -qE '^#! *([^ ]*/)?(env +)?bash' && printf '%s\n' "${f}"
-    done
-  ) | sort -u > "${BATS_TEST_TMPDIR}/scripts"
 }
 
 _require_docker() {
@@ -56,7 +67,7 @@ _require_docker() {
   local anchor
   for anchor in bin/devbot install.sh src/_shared/functions.sh \
     src/_shared/tests/lib/scenario.bash tests/test-project/test-lib.sh; do
-    grep -qxF "${anchor}" "${BATS_TEST_TMPDIR}/scripts" || {
+    grep -qxF "${anchor}" "${BATS_FILE_TMPDIR}/scripts" || {
       echo "the script scan missed ${anchor}"
       return 1
     }
@@ -64,7 +75,7 @@ _require_docker() {
 
   run docker run --rm --network none \
     -v "${PROJECT_ROOT}:/repo:ro,z" \
-    -v "${BATS_TEST_TMPDIR}:/list:ro,z" \
+    -v "${BATS_FILE_TMPDIR}:/list:ro,z" \
     "${FLOOR_IMAGE}" bash -c '
       fail=0
       while IFS= read -r f; do
