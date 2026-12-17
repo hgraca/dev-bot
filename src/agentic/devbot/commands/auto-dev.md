@@ -12,12 +12,15 @@ Task: $ARGUMENTS
 
 1. **Resolve the task** — the argument is the task itself. An existing file path is read, a URL is
    fetched, and anything else is taken as the task in the user's own words. With no argument at all,
-   the task is the assignment already in progress in this session — its todo list and the step it
-   last reported — so continue it from where it stopped under this command's rules, without asking.
-   Uncommitted changes corroborate that the assignment is the same one, never define it: changes you
-   cannot attribute to this session's assignment mean stop and ask, and never adopt or discard them.
-   Only when there is neither an argument nor an assignment in progress, ask for the task before
-   doing anything else. A Jira issue key or URL (`PROJ-123`,
+   ask for the task before doing anything else: reply `Understood, what is the task?` and stop,
+   waiting for the reply; when an assignment is already in progress in this session, name it — its
+   todo list and the step it last reported — so the user can answer with `continue`. A `continue`
+   resumes that assignment from where it stopped under this command's rules; with no assignment in
+   progress it is answered by asking again and stopping, waiting for the reply; any other answer is
+   the task, resolved exactly as an argument would have been, Jira key included. Uncommitted
+   changes corroborate that the
+   assignment is the same one, never define it: changes you cannot attribute to this session's
+   assignment mean stop and ask, and never adopt or discard them. A Jira issue key or URL (`PROJ-123`,
    `https://<site>.atlassian.net/browse/PROJ-123`) is this run's ticket, not a search target —
    resolve it with `devbot:jira-workflow`.
 

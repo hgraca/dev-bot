@@ -33,10 +33,18 @@ setup() {
   grep -qi 'anything else is taken as the task' "$FLAT"
 }
 
-@test "no argument continues an assignment already in progress" {
-  grep -q 'the assignment already in progress in this session' "$FLAT"
-  grep -q 'continue it from where it stopped' "$FLAT"
-  grep -q 'neither an argument nor an assignment in progress' "$FLAT"
+@test "no argument asks for the task immediately" {
+  grep -q 'With no argument at all, ask for the task before doing anything else' "$FLAT"
+  grep -qF 'Understood, what is the task?' "$FLAT"
+  # The ask stops the run until the user answers.
+  grep -q 'and stop, waiting for the reply' "$FLAT"
+  # The question names any assignment in progress so "continue" can resume it.
+  grep -q 'when an assignment is already in progress in this session, name it' "$FLAT"
+  grep -q 'so the user can answer with `continue`' "$FLAT"
+  grep -q 'A `continue` resumes that assignment from where it stopped' "$FLAT"
+  # Cold session: a stray continue re-asks; anything else is the task itself.
+  grep -q 'with no assignment in progress it is answered by asking again and stopping, waiting for the reply' "$FLAT"
+  grep -q 'any other answer is the task, resolved exactly as an argument would have been, Jira key included' "$FLAT"
   # Uncommitted work corroborates, it never defines the assignment.
   grep -q 'corroborate that the assignment is the same one' "$FLAT"
   grep -q 'never adopt or discard them' "$FLAT"
