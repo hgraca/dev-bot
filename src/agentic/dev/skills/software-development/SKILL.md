@@ -178,8 +178,9 @@ list, retry once with the bare directory name before falling back to reading its
 
 For a library, framework, SDK or API question, prefer the official documentation over memory:
 use `context7` (`resolve-library-id` → `query-docs`) when the MCP is available in this project;
-otherwise fetch the vendor docs with `webfetch`/`websearch`. Check the installed version first — a
-docs answer for the wrong major version is worse than no answer.
+otherwise fetch the vendor docs with `webfetch` (prefer a known URL); reserve `websearch` for
+current web information — it costs roughly ten times more per call. Check the installed version
+first — a docs answer for the wrong major version is worse than no answer.
 
 ## Code-Quality Principles
 
