@@ -12,6 +12,10 @@ Use at session start to collect targeted context for the orchestrator before wor
 - Orchestrator delegates context-gathering for a topic or set of keywords.
 - Session starts and orchestrator needs primed context before planning or delegating.
 
+**Standalone use:** when the task only needs the Jira ticket lookup (an autonomous
+run, a resumed or jirabot session), jump straight to step 8 — it is self-contained.
+The scout fan-out, report template and steps 1–7, 9–13 are not required for it.
+
 ## Procedure
 
 ### 0. Load the scoped project's memory, then ensure its description
@@ -144,6 +148,8 @@ bash tree my/path/one my/other/path
 ```
 
 ### 8. Look up the task's Jira ticket (only when the atlassian MCP is live)
+
+Self-contained: step 8 works on its own, without the rest of this skill.
 
 Two switches must both be on, and neither is assumed:
 
