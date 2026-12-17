@@ -19,10 +19,13 @@ integrated local ONNX MiniLM model (no Ollama, no GPU, no embedding server).
 
 ## What the memory module runs
 
-| Step                  | Command                                                       | When                         |
-| --------------------- | ------------------------------------------------------------- | ---------------------------- |
-| Build / refresh index | `md-search index <corpus> --db-path <index>`                  | init, update, memory reindex |
-| Search                | `md-search search "<query>" --json --limit <n> --db-path <i>` | `search-memories`            |
+| Step                  | Command                                                          | When                         |
+| --------------------- | ---------------------------------------------------------------- | ---------------------------- |
+| Build / refresh index | `md-search index <corpus> --db-path <index>`                     | init, update, memory reindex |
+| Search                | `md-search search "<query>" -o json -k <n> -l <n> --db-path <i>` | `search-memories`            |
+
+`-k` and `-l` are both passed the requested window: md-search rejects `-l`
+greater than the default `-k` (10).
 
 There is **no `md-search init`** in dev-bot's lifecycle — it writes a project
 config file into the checkout, and dev-bot owns registration itself.
@@ -46,7 +49,10 @@ An overridden `memory_collections.global.path` gets its own index under
 - **Model**: first index/search downloads the pinned ~24 MB MiniLM q8 model to
   `$XDG_CACHE_HOME/md-search/models` (or `~/.cache/md-search/models`).
 - **No configuration required**: the integrated local model is the default.
-  `~/.config/md-search/config.yaml` may override it for a user.
+  `~/.config/md-search/config.yaml` may override it for a user. After a model
+  change, md-search refuses the old vector space; rebuild each index with
+  `md-search index <corpus> --force --db-path <index>` (or delete the db) before
+  reindexing.
 - **Semantic results**: scores are similarity values (higher is better), so a
   `semantic` flag on a `memory_collections` entry is inherently satisfied under
   this engine.

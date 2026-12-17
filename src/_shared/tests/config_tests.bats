@@ -209,7 +209,7 @@ _write_project_cfg() {
 
   run _devbot_get_disabled_modules "${PROJECT_DIR}"
   assert_success
-  assert_output '["opencode", "opencode-v2", "opencodebase-index", "qmd", "react"]'
+  assert_output '["mdctx", "opencode", "opencode-v2", "opencodebase-index", "qmd", "react"]'
 }
 
 @test "_devbot_get_disabled_modules disables the unselected harness without src/harnesses" {

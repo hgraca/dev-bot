@@ -5,10 +5,11 @@ description: "Use when you need to understand or maintain the qmd memory-search 
 
 # QMD — Quick Markdown Search (engine reference)
 
-qmd is one of the two memory-search engines dev-bot can use, active only when
+qmd is one of the three memory-search engines dev-bot can use, active only when
 `memory_search_provider` is `"qmd"` in `.devbot.global.jsonc` (default is
-`mdctx`). In dev-bot it is **BM25-only**: no GGUF models are downloaded and no
-embeddings are computed (ADR `20260913072905-qmd-bm25-only-no-model-downloads`).
+`md-search`; the other alternative is mdctx). In dev-bot it is **BM25-only**: no
+GGUF models are downloaded and no embeddings are computed (ADR
+`20260913072905-qmd-bm25-only-no-model-downloads`).
 
 > **Agents do not invoke qmd directly.** Memory recall goes through the
 > **`search-memories`** tool (see `devbot:search-memory`) — it wraps qmd's

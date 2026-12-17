@@ -190,8 +190,12 @@ title: DevBot
         <p>Curated knowledge vault with keyword search. Goals, decisions, patterns, and gotchas in human-readable markdown notes.</p>
       </div>
       <div class="feature-card">
+        <h3><a href="{{ '/modules/agentic/md-search' | relative_url }}">md-search Semantic Search</a></h3>
+        <p>Local-embedding semantic search over a portable SQLite vector index &mdash; no Ollama, no GPU, no embedding server. The default vault engine.</p>
+      </div>
+      <div class="feature-card">
         <h3><a href="{{ '/modules/agentic/mdctx' | relative_url }}">mdctx Keyword Search</a></h3>
-        <p>Zero-ML keyword search over the same vault &mdash; deterministic, offline, git-diffable index. The lightweight default engine.</p>
+        <p>Zero-ML keyword search over the same vault &mdash; deterministic, offline, git-diffable index. The lightweight keyword alternative.</p>
       </div>
       <div class="feature-card">
         <h3><a href="{{ '/modules/agentic/guards' | relative_url }}">Guards</a></h3>

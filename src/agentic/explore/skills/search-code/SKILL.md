@@ -22,20 +22,20 @@ from.
 
 ## Tool Selection
 
-| Question type                                          | Tool                        | Why                                                                             |
-| ------------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------- |
-| Meaning-based search ("where is auth logic?")          | `search-codebase`           | Engine-agnostic verb; see `devbot:codebase-index`                               |
-| Quick lookup ("find payment handler")                  | `search-codebase`           | Ranked locations; `Read` the one you need                                       |
-| Jump to definition ("where is validateToken defined?") | `read-codebase-symbol`      | Authoritative source, skipping tests and examples                               |
-| Who calls this? / What does this call?                 | `trace-codebase-calls`      | Callers and callees by symbol, to a depth                                       |
-| Duplicate or similar code                              | engine MCP escape hatch     | No facade verb: only the embeddings engine offers it                            |
-| File path lookup by pattern                            | `Glob`                      | Fast glob matching (`**/*.ts`, `src/**/Handler.php`)                            |
-| Exact string or regex in file contents                 | `Grep`                      | Regex search across files, filterable by extension                              |
-| Same, when raw output would swamp the context          | `search` (devbot-tools)     | Per-file digest — path, match count, first hits — so one call replaces a re-run |
-| AST structural pattern matching                        | `ast-grep`                  | Matches code by AST structure, not text                                         |
-| Cross-file relationships, architecture                 | `devbot:graphify` (CLI+MCP) | Knowledge graph with communities, god nodes, paths                              |
-| Full directory context for audit/analysis              | `repomix` (CLI)             | Packs files into single structured dump                                         |
-| Markdown notes/docs in the memory vault                | `search-memories`           | Searches the project + global vault under the configured engine (qmd or mdctx)  |
+| Question type                                          | Tool                        | Why                                                                                       |
+| ------------------------------------------------------ | --------------------------- | ----------------------------------------------------------------------------------------- |
+| Meaning-based search ("where is auth logic?")          | `search-codebase`           | Engine-agnostic verb; see `devbot:codebase-index`                                         |
+| Quick lookup ("find payment handler")                  | `search-codebase`           | Ranked locations; `Read` the one you need                                                 |
+| Jump to definition ("where is validateToken defined?") | `read-codebase-symbol`      | Authoritative source, skipping tests and examples                                         |
+| Who calls this? / What does this call?                 | `trace-codebase-calls`      | Callers and callees by symbol, to a depth                                                 |
+| Duplicate or similar code                              | engine MCP escape hatch     | No facade verb: only the embeddings engine offers it                                      |
+| File path lookup by pattern                            | `Glob`                      | Fast glob matching (`**/*.ts`, `src/**/Handler.php`)                                      |
+| Exact string or regex in file contents                 | `Grep`                      | Regex search across files, filterable by extension                                        |
+| Same, when raw output would swamp the context          | `search` (devbot-tools)     | Per-file digest — path, match count, first hits — so one call replaces a re-run           |
+| AST structural pattern matching                        | `ast-grep`                  | Matches code by AST structure, not text                                                   |
+| Cross-file relationships, architecture                 | `devbot:graphify` (CLI+MCP) | Knowledge graph with communities, god nodes, paths                                        |
+| Full directory context for audit/analysis              | `repomix` (CLI)             | Packs files into single structured dump                                                   |
+| Markdown notes/docs in the memory vault                | `search-memories`           | Searches the project + global vault under the configured engine (md-search, mdctx or qmd) |
 
 ## Detailed Guidance
 
@@ -173,7 +173,7 @@ The canonical way to search the agent memory vault — `.md` notes under
 `.agents/memory/` (latent notes, ADRs, PDRs, gotchas, patterns, work artefacts,
 decisions, retrospectives). `search-memories` searches the CURRENT project
 vault, the shared global store, **and** any configured custom collection, under
-whichever engine `memory_search_provider` selects (qmd or mdctx).
+whichever engine `memory_search_provider` selects (md-search, mdctx or qmd).
 
 **Use when:**
 
@@ -188,8 +188,9 @@ whichever engine `memory_search_provider` selects (qmd or mdctx).
 
 **Engine specifics** — each engine's native CLI subcommands, MCP tools and
 index locations are documented in the ACTIVE engine's own skill:
-`devbot:qmd` when `memory_search_provider` is `qmd`, `devbot:mdctx` when it is
-`mdctx`. Only the selected engine's skill is linked.
+`devbot:md-search` when `memory_search_provider` is `md-search` (the default),
+`devbot:qmd` when it is `qmd`, `devbot:mdctx` when it is `mdctx`. Only the
+selected engine's skill is linked.
 
 **Tips:**
 

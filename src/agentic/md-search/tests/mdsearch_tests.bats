@@ -11,7 +11,6 @@ setup() {
 
   TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
-  PROJECT_ROOT="$(cd "$TEST_DIR/../../../.." && pwd)"
 }
 
 # ── Module structure ──────────────────────────────────────────────────────────
@@ -45,8 +44,26 @@ setup() {
   assert_success
 }
 
-@test "pre.sh checks for the Bun runtime" {
-  run grep -q 'command -v bun' "${MODULE_DIR}/pre.sh"
+@test "install.sh links the Bun global bin onto the devbot PATH and fails when missing" {
+  run grep -q '_ensure_md_search_on_path' "${MODULE_DIR}/install.sh"
+  assert_success
+  run grep -q 'ln -sf' "${MODULE_DIR}/install.sh"
+  assert_success
+  run grep -q 'not on PATH' "${MODULE_DIR}/install.sh"
+  assert_success
+}
+
+@test "update.sh links the Bun global bin onto the devbot PATH" {
+  run grep -q '_ensure_md_search_on_path' "${MODULE_DIR}/update.sh"
+  assert_success
+  run grep -q 'ln -sf' "${MODULE_DIR}/update.sh"
+  assert_success
+  run grep -q 'not on PATH' "${MODULE_DIR}/update.sh"
+  assert_success
+}
+
+@test "pre.sh provisions the Bun runtime through the shared helper" {
+  run grep -q '_devbot_ensure_bun' "${MODULE_DIR}/pre.sh"
   assert_success
   run grep -q 'https://bun.sh' "${MODULE_DIR}/pre.sh"
   assert_success

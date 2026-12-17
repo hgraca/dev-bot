@@ -15,7 +15,7 @@
   },
   "ollama_local_api": "http://localhost:18434", // Ollama API endpoint for model pulls; read only by the opencodebase-index engine — inert when another codebase engine is selected
   "codebase_index_provider": "codebase-memory", // opencodebase-index | codebase-memory (absent => codebase-memory); pin "opencodebase-index" to keep the Ollama-based engine
-  "memory_search_provider": "mdctx", // qmd | mdctx (absent => mdctx); pin "qmd" to keep the semantic/GPU engine
+  "memory_search_provider": "md-search", // qmd | mdctx | md-search (absent => md-search); pin "mdctx" or "qmd" for keyword search
   // Per-module enablement. Harnesses are not toggled here: the root `harness`
   // key alone decides which one is wired, and a harness name in this map is
   // silently ignored.

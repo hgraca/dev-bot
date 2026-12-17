@@ -17,6 +17,21 @@ source "${MODULE_DIR}/functions.sh"
 
 # ── main ─────────────────────────────────────────────────────────────────────
 
+# Bun installs global bins under $BUN_INSTALL/bin (default ~/.bun/bin), while
+# devbot's PATH carries ~/.local/bin — link the binary there so every consumer
+# finds it (same pattern as _devbot_ensure_bun for bun itself).
+_ensure_md_search_on_path() {
+  command -v md-search >/dev/null 2>&1 && return 0
+  local bin_dir="${BUN_INSTALL:-${HOME}/.bun}/bin"
+  if [[ -x "${bin_dir}/md-search" ]]; then
+    mkdir -p "${HOME}/.local/bin"
+    ln -sf "${bin_dir}/md-search" "${HOME}/.local/bin/md-search"
+    PATH="${HOME}/.local/bin:${PATH}"
+    export PATH
+  fi
+  command -v md-search >/dev/null 2>&1
+}
+
 main() {
   _info "md-search — install"
 
@@ -33,7 +48,12 @@ main() {
 
   _info "Installing md-search via bun (global)..."
   if bun add -g md-search >/dev/null 2>&1; then
-    _ok "md-search installed: $(md-search --version 2>/dev/null || echo 'present')"
+    if _ensure_md_search_on_path; then
+      _ok "md-search installed: $(md-search --version 2>/dev/null || echo 'present')"
+    else
+      _error "md-search installed but not on PATH — add \${BUN_INSTALL:-$HOME/.bun}/bin to PATH"
+      return 1
+    fi
   else
     _error "bun add -g md-search failed — check network / npm registry access."
     return 1

@@ -599,7 +599,7 @@ class TestDualStoreDefaultContract(unittest.TestCase):
 # resolve_provider (memory_search_provider engine selection)
 # ---------------------------------------------------------------------------
 # The memory-search engine is chosen by the global-only key
-# memory_search_provider (absent => mdctx). SEARCH_MEMORIES_PROVIDER env
+# memory_search_provider (absent => md-search). SEARCH_MEMORIES_PROVIDER env
 # overrides for hermetic tests (mirrors SEARCH_MEMORIES_XDG_CACHE_HOME).
 
 
@@ -623,27 +623,42 @@ class TestResolveProvider(unittest.TestCase):
             (self.root / ".devbot.global.jsonc").write_text(config_text)
         return patch.object(_search_memories, "DEVBOT_ROOT", self.root)
 
-    def test_defaults_to_mdctx_when_no_override_and_no_config(self):
+    def test_defaults_to_md_search_when_no_override_and_no_config(self):
         with patch.dict(os.environ, {}, clear=False):
             with self._make_sandbox():
-                self.assertEqual(_search_memories.resolve_provider(), "mdctx")
+                self.assertEqual(_search_memories.resolve_provider(), "md-search")
 
     def test_env_override_wins(self):
         with patch.dict(os.environ, {"SEARCH_MEMORIES_PROVIDER": "qmd"}):
             with self._make_sandbox('{"memory_search_provider": "mdctx"}'):
                 self.assertEqual(_search_memories.resolve_provider(), "qmd")
 
+    def test_devbot_env_override_wins_over_config(self):
+        # The bash lifecycle exports the DEVBOT_ spelling; both resolvers must
+        # read the same variable and precedence.
+        with patch.dict(
+            os.environ,
+            {"DEVBOT_MEMORY_SEARCH_PROVIDER": "mdctx", "SEARCH_MEMORIES_PROVIDER": "qmd"},
+        ):
+            with self._make_sandbox('{"memory_search_provider": "md-search"}'):
+                self.assertEqual(_search_memories.resolve_provider(), "mdctx")
+
     def test_reads_memory_search_provider_from_global_config(self):
         with patch.dict(os.environ, {}, clear=False):
             with self._make_sandbox('{"memory_search_provider": "qmd"}'):
                 self.assertEqual(_search_memories.resolve_provider(), "qmd")
 
-    def test_defaults_to_mdctx_for_invalid_config_value(self):
+    def test_passes_through_md_search(self):
+        with patch.dict(os.environ, {}, clear=False):
+            with self._make_sandbox('{"memory_search_provider": "md-search"}'):
+                self.assertEqual(_search_memories.resolve_provider(), "md-search")
+
+    def test_defaults_to_md_search_for_invalid_config_value(self):
         with patch.dict(os.environ, {}, clear=False):
             with self._make_sandbox('{"memory_search_provider": "bogus"}'):
-                self.assertEqual(_search_memories.resolve_provider(), "mdctx")
+                self.assertEqual(_search_memories.resolve_provider(), "md-search")
 
-    def test_defaults_to_mdctx_for_jsonc_config_with_comments(self):
+    def test_defaults_to_md_search_for_jsonc_config_with_comments(self):
         # read_jsonc.py strips comments; the scalar must still resolve.
         with patch.dict(os.environ, {}, clear=False):
             with self._make_sandbox('{\n  // engine selection\n  "memory_search_provider": "qmd"\n}'):
@@ -695,6 +710,112 @@ class TestBuiltinCollections(unittest.TestCase):
         self.assertEqual(
             project["path"], str(root / ".agents" / "memory" / "latent")
         )
+
+    def test_fallback_index_paths_follow_the_provider(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(_search_memories, "DEVBOT_ROOT", root), \
+                 patch.object(_search_memories, "resolve_provider", return_value="md-search"):
+                entries = _search_memories._builtin_collections(root)
+            project = next(e for e in entries if e["key"] == "project")
+            glob = next(e for e in entries if e["key"] == "global")
+            self.assertEqual(project["index"], str(root / ".md-search" / "index.db"))
+            self.assertEqual(
+                glob["index"], str(root / "storage" / ".md-search" / "index.db")
+            )
+
+
+# ---------------------------------------------------------------------------
+# search_md_search (mock md-search CLI)
+# ---------------------------------------------------------------------------
+
+
+class TestSearchMdSearch(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmpdir.name)
+        self.latent = self.root / ".agents" / "memory" / "latent"
+        self.latent.mkdir(parents=True)
+        self.global_dir = self.root / "storage" / "global-memories"
+        self.global_dir.mkdir(parents=True)
+        (self.latent / "note.md").write_text("# Note\nbody\n")
+        (self.global_dir / "global.md").write_text("# Global\nbody\n")
+        (self.root / ".md-search").mkdir()
+        (self.root / ".md-search" / "index.db").write_bytes(b"SQLite format 3\x00")
+        (self.root / "storage" / ".md-search").mkdir(parents=True)
+        (self.root / "storage" / ".md-search" / "index.db").write_bytes(
+            b"SQLite format 3\x00"
+        )
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _response(self, entries):
+        return json.dumps({"query": "q", "count": len(entries), "results": entries})
+
+    def test_result_rows_are_mapped_to_absolute_paths(self):
+        responses = [
+            self._response([{"file": "note.md", "score": 0.9}]),
+            self._response([{"file": "global.md", "score": 0.8}]),
+        ]
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.root), \
+             patch.object(_search_memories, "run_md_search_cli", side_effect=[(r, None) for r in responses]) as mock_run:
+            results, err = _search_memories.search_md_search(["q"], self.root, 5)
+        self.assertIsNone(err)
+        files = [r["file"] for r in results]
+        self.assertEqual(files[0], str((self.latent / "note.md").resolve()))
+        self.assertIn(str((self.global_dir / "global.md").resolve()), files)
+        # indexed by --db-path and limited, JSON output via -o json
+        cmd = mock_run.call_args_list[0][0][0]
+        self.assertIn("-o", cmd)
+        self.assertEqual(cmd[cmd.index("-o") + 1], "json")
+        self.assertIn("-k", cmd)
+        self.assertIn("-l", cmd)
+        self.assertIn("--db-path", cmd)
+        self.assertIn(str(self.root / ".md-search" / "index.db"), cmd)
+
+    def test_missing_indexes_report_a_clear_error(self):
+        (self.root / ".md-search" / "index.db").unlink()
+        (self.root / "storage" / ".md-search" / "index.db").unlink()
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.root):
+            results, err = _search_memories.search_md_search(["q"], self.root, 5)
+        self.assertIsNone(results)
+        self.assertIn("md-search index not found", err)
+
+    def test_engine_failure_is_returned(self):
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.root), \
+             patch.object(_search_memories, "run_md_search_cli", return_value=(None, "md-search crashed")):
+            results, err = _search_memories.search_md_search(["q"], self.root, 5)
+        self.assertIsNone(results)
+        self.assertIn("md-search crashed", err)
+
+    def test_error_payload_is_returned(self):
+        payload = json.dumps({"error": "index corrupted"})
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.root), \
+             patch.object(_search_memories, "run_md_search_cli", return_value=(payload, None)):
+            results, err = _search_memories.search_md_search(["q"], self.root, 5)
+        self.assertIsNone(results)
+        self.assertIn("index corrupted", err)
+
+    def test_unparseable_output_is_reported(self):
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.root), \
+             patch.object(_search_memories, "run_md_search_cli", return_value=("not json", None)):
+            results, err = _search_memories.search_md_search(["q"], self.root, 5)
+        self.assertIsNone(results)
+        self.assertIn("Failed to parse md-search output", err)
+
+    def test_project_hits_rank_before_global(self):
+        global_hits = [{"file": "global.md", "score": 0.99}]
+        project_hits = [{"file": "note.md", "score": 0.4}]
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.root), \
+             patch.object(
+                 _search_memories,
+                 "run_md_search_cli",
+                 side_effect=[(self._response(project_hits), None), (self._response(global_hits), None)],
+             ):
+            results, err = _search_memories.search_md_search(["q"], self.root, 5)
+        self.assertIsNone(err)
+        self.assertTrue(results[0]["file"].endswith("note.md"))
 
 
 # ---------------------------------------------------------------------------
@@ -1176,8 +1297,9 @@ class TestEnsureIndexCurrent(unittest.TestCase):
 
 
 class TestMainEngineDispatch(unittest.TestCase):
-    """main() routes to search_qmd under provider qmd and search_mdctx under
-    provider mdctx — the two engines are interchangeable behind one CLI."""
+    """main() routes to search_md_search under provider md-search,
+    search_mdctx under mdctx and search_qmd under qmd — the three engines are
+    interchangeable behind one CLI."""
 
     def _run_main(self, provider, search_ret, body_ret, monkey):
         """Run main with patched provider + engine fns; returns captured fmt out."""
@@ -1192,6 +1314,10 @@ class TestMainEngineDispatch(unittest.TestCase):
             captured["mdctx"] = True
             return search_ret
 
+        def fake_search_md_search(*a, **k):
+            captured["md-search"] = True
+            return search_ret
+
         def fake_fetch(path):
             captured.setdefault("fetches", []).append(path)
             return body_ret
@@ -1200,11 +1326,20 @@ class TestMainEngineDispatch(unittest.TestCase):
              patch.object(_search_memories, "ensure_index_current", return_value=(True, "")), \
              patch.object(_search_memories, "search_qmd", side_effect=fake_search_qmd), \
              patch.object(_search_memories, "search_mdctx", side_effect=fake_search_mdctx), \
+             patch.object(_search_memories, "search_md_search", side_effect=fake_search_md_search), \
              patch.object(_search_memories, "fetch_file_body", side_effect=fake_fetch), \
              patch.object(_search_memories, "fetch_mdctx_body", side_effect=fake_fetch), \
              patch.object(sys, "argv", ["search-memories"] + args):
             _search_memories.main()
         return captured
+
+    def test_provider_md_search_routes_to_search_md_search(self):
+        f = Path(tempfile.mkdtemp()) / "a.md"
+        f.write_text("# A\n\nbody")
+        captured = self._run_main("md-search", ([{"file": str(f), "score": 1.0, "title": "A"}], None), ("body", None), None)
+        self.assertIn("md-search", captured)
+        self.assertNotIn("mdctx", captured)
+        self.assertNotIn("qmd", captured)
 
     def test_provider_mdctx_routes_to_search_mdctx(self):
         f = Path(tempfile.mkdtemp()) / "a.md"
@@ -1212,11 +1347,13 @@ class TestMainEngineDispatch(unittest.TestCase):
         captured = self._run_main("mdctx", ([{"file": str(f), "score": 1.0, "title": "A"}], None), ("body", None), None)
         self.assertIn("mdctx", captured)
         self.assertNotIn("qmd", captured)
+        self.assertNotIn("md-search", captured)
 
     def test_provider_qmd_routes_to_search_qmd(self):
         captured = self._run_main("qmd", ([{"file": "qmd://x.md", "score": 1.0}], None), ("body", None), None)
         self.assertIn("qmd", captured)
         self.assertNotIn("mdctx", captured)
+        self.assertNotIn("md-search", captured)
 
 
 # ---------------------------------------------------------------------------

@@ -239,11 +239,35 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
   assert_equal "$(field docs exists)" "true"
 }
 
-@test "defaults: the built-in index paths are reported" {
+@test "defaults: the built-in md-search index paths are reported" {
+  resolve
+  assert_success
+  assert_equal "$(field project index)" "${PROJECT_DIR}/.md-search/index.db"
+  assert_equal "$(field global index)" "${SANDBOX_DIR}/storage/.md-search/index.db"
+}
+
+@test "provider mdctx: the built-in mdctx index paths are reported" {
+  _write_global_cfg '{ "memory_search_provider": "mdctx" }'
   resolve
   assert_success
   assert_equal "$(field project index)" "${PROJECT_DIR}/.mdctx/context-index.json"
   assert_equal "$(field global index)" "${SANDBOX_DIR}/storage/.mdctx/context-index.json"
+}
+
+@test "provider mdctx: custom and overridden-global collections keep the mdctx index layout" {
+  _write_global_cfg '{
+    "memory_search_provider": "mdctx",
+    "memory_collections": {
+      "notes": { "path": "/n" },
+      "global": { "path": "/custom/global" }
+    }
+  }'
+  resolve
+  assert_success
+  [[ "$(field notes index)" == "${SANDBOX_DIR}/storage/.mdctx/collections/"*.json ]] \
+    || fail "mdctx custom index path wrong: $(field notes index)"
+  [[ "$(field global index)" == "${SANDBOX_DIR}/storage/.mdctx/collections/"*.json ]] \
+    || fail "mdctx overridden-global index path wrong: $(field global index)"
 }
 
 @test "custom: a key carries a corpus-path identity" {
@@ -256,7 +280,7 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
   assert_success
   [[ "$(field notes physical)" == dev-bot-custom-* ]] \
     || fail "physical not corpus-scoped: $(field notes physical)"
-  [[ "$(field notes index)" == "${SANDBOX_DIR}/storage/.mdctx/collections/"* ]] \
+  [[ "$(field notes index)" == "${SANDBOX_DIR}/storage/.md-search/collections/"*.db ]] \
     || fail "index not corpus-scoped: $(field notes index)"
 }
 
@@ -387,7 +411,7 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
   assert_equal "$(field alias index)" "$(field project index)"
 }
 
-@test "global: an overridden store gets a separate mdctx index" {
+@test "global: an overridden store gets a separate md-search index" {
   _write_global_cfg '{
     "memory_collections": { "global": { "path": "/custom/global" } }
   }'
@@ -395,7 +419,7 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
   resolve
   assert_success
   assert_equal "$(field global path)" "/custom/global"
-  [[ "$(field global index)" == "${SANDBOX_DIR}/storage/.mdctx/collections/"* ]] \
+  [[ "$(field global index)" == "${SANDBOX_DIR}/storage/.md-search/collections/"*\.db ]] \
     || fail "override does not get an isolated index: $(field global index)"
 }
 

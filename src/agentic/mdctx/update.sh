@@ -23,8 +23,8 @@ main() {
 
   # Self-healing: `npm update -g` on a never-installed package is a silent
   # no-op (exit 0, nothing installed). devbot update never runs module
-  # install.sh, so an install that adopts mdctx via update+reinit (memory_search
-  # _provider absent => mdctx default) would register the MCP server with no
+  # install.sh, so an install that adopts mdctx via update+reinit
+  # (memory_search_provider set to mdctx) would register the MCP server with no
   # binary. Fall back to install when the binary is missing (codebase-memory /
   # chrome-devtools update pattern).
   if command -v mdctx >/dev/null 2>&1; then

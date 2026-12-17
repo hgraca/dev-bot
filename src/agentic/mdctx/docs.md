@@ -49,19 +49,20 @@ An overridden `memory_collections.global.path` gets its own index under
 
 ## Selecting the engine
 
-This module is one of two interchangeable memory-search engines. Which one is
-active is set by `memory_search_provider` in `.devbot.global.jsonc` (see
+This module is one of three interchangeable memory-search engines. Which one
+is active is set by `memory_search_provider` in `.devbot.global.jsonc` (see
 [Configuration](/configuration)):
 
-| Provider | Engine                                                        |
-| -------- | ------------------------------------------------------------- |
-| `mdctx`  | Zero-ML keyword BM25 over a flat git-diffable index (default) |
-| `qmd`    | BM25 keyword search over registered collections (no models)   |
+| Provider    | Engine                                                               |
+| ----------- | -------------------------------------------------------------------- |
+| `mdctx`     | Zero-ML keyword BM25 over a flat git-diffable index                  |
+| `qmd`       | BM25 keyword search over registered collections (no models)          |
+| `md-search` | Semantic local-embedding search over a SQLite vector index (default) |
 
-The two are mutually exclusive — flip the key, run `devbot reinit`, and only
-the selected engine is wired. Both engines are keyword-only: no
-semantic/vector search and no LLM reranking. A custom collection's `semantic`
-flag is ignored under `mdctx`; under `qmd` it is accepted but reserved.
+The three are mutually exclusive — flip the key, run `devbot reinit`, and only
+the selected engine is wired. mdctx is keyword-only: no semantic/vector search
+and no LLM reranking. A custom collection's `semantic` flag is ignored under
+`mdctx`; under `qmd` it is accepted but reserved.
 
 ## Known limits
 
@@ -85,6 +86,7 @@ config) and reindex builds its shared index under
 
 ## See also
 
+- [md-search](/modules/agentic/md-search) — the semantic sibling engine (default)
 - [QMD](/modules/agentic/qmd) — the sibling keyword engine
 - [Configuration](/configuration) — `memory_search_provider` and
   `memory_collections`

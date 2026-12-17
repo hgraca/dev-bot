@@ -410,48 +410,52 @@ machine; to clear it, delete this key and re-run `devbot up`.
 ### `memory_search_provider`
 
 ```jsonc
-{ "memory_search_provider": "qmd" }
+{ "memory_search_provider": "md-search" }
 ```
 
-**Type:** `string` (`"qmd"` \| `"mdctx"`)
-**Default:** `"mdctx"`
+**Type:** `string` (`"md-search"` \| `"mdctx"` \| `"qmd"`)
+**Default:** `"md-search"`
 **Required:** no
 **Scope:** global only
 
-Selects which memory-search engine is active. The two engines are
+Selects which memory-search engine is active. The three engines are
 interchangeable — the agent-facing entry point (`search-memories`) stays the
-same and dispatches to whichever engine this key selects (both search the
-project memory vault and the shared global store); the engine's own MCP server
-and skill are registered for the selected engine only. Swap by flipping this
-one key, then running `devbot reinit`:
+same and dispatches to whichever engine this key selects (all search the
+project memory vault, the shared global store, and configured custom
+collections); the selected engine's skill is registered only for that engine.
+Swap by flipping this one key, then running `devbot reinit`:
 
-| Value     | Engine                                                                                                                             | Integration                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| `"qmd"`   | `@tobilu/qmd` (BM25 keyword search over per-project collections — no models, no embeddings)                                        | CLI (guard-blocked for agents) |
-| `"mdctx"` | `mdctx` (zachkepe/mdctx — zero-ML-dependency RAKE + BM25 keyword index over a flat, git-diffable JSON file; no embeddings, no GPU) | MCP server + CLI               |
+| Value         | Engine                                                                                                                             | Integration                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `"md-search"` | `md-search` (semantic markdown search — local ONNX MiniLM embeddings over a per-corpus SQLite vector index; no Ollama, no GPU)     | CLI (Bun runtime)              |
+| `"qmd"`       | `@tobilu/qmd` (BM25 keyword search over per-project collections — no models, no embeddings)                                        | CLI (guard-blocked for agents) |
+| `"mdctx"`     | `mdctx` (zachkepe/mdctx — zero-ML-dependency RAKE + BM25 keyword index over a flat, git-diffable JSON file; no embeddings, no GPU) | MCP server + CLI               |
 
-The two modules are **mutually exclusive**: `_devbot_get_disabled_modules`
-auto-appends the non-selected engine to the disabled set, so exactly one is
-ever wired. An explicit `modules`-map `false` on the _selected_ engine still
-hard-disables it (no memory-search engine); enabling the _non-selected_ one via
-`modules` is ignored. The qmd/mdctx pair is independent of the
+The three modules are **mutually exclusive**: `_devbot_get_disabled_modules`
+auto-appends every non-selected memory engine to the disabled set, so exactly
+one is ever wired. An explicit `modules`-map `false` on the _selected_ engine
+still hard-disables it (no memory-search engine); enabling a _non-selected_ one
+via `modules` is ignored. The memory-engine set is independent of the
 `codebase_index_provider` pair — both auto-exclusions apply.
 
-**Both engines are keyword-only:** `mdctx` is keyword-only by design (RAKE +
-BM25, no embeddings); `qmd` is used BM25-only through the memory module — no
-model download, no embeddings (ADR `20260913072905-qmd-bm25-only-no-model-
-downloads`). Memory search is deterministic BM25 against descriptive
-titles/keywords under either engine.
+**Two keyword engines and one semantic engine:** `mdctx` and `qmd` are
+keyword-only (BM25; `qmd` runs BM25-only with no model download, ADR
+`20260913072905-qmd-bm25-only-no-model-downloads`), while `md-search` embeds
+with a local model (~24 MB, downloaded once to the user cache) and ranks by
+semantic similarity.
 
-**Upgrade note:** existing installs that do not set this key get the `mdctx`
-default and will stop registering `qmd` on the next reinit. Pin
-`"memory_search_provider": "qmd"` _before_ updating dev-bot to keep the
-BM25 engine and its existing collections.
+**Upgrade note:** `devbot update` reconciles the global config by adding only
+keys absent from it — an existing `memory_search_provider` value is never
+overwritten. Managed installs from before this release already pin `"mdctx"`,
+so they keep `mdctx` (and its indexes) after updating; only a fresh install or a
+hand-written config without the key takes the new `md-search` default. Set this
+key explicitly to choose the engine — `"md-search"` for semantic search,
+`"mdctx"` or `"qmd"` to keep keyword search.
 
 **Flip:** after changing the key, run `devbot reinit` so the newly selected
-engine's MCP/skill is registered, the losing engine's entries are pruned, and
-its index is built (`mdctx build` of the project vault + global store, or qmd
-collection registration).
+engine's skill is registered, the losing engines' entries are pruned, and its
+index is built (`md-search index` into `.md-search/index.db` per corpus, `mdctx
+build` of the project vault + global store, or qmd collection registration).
 
 **Behaviour on disable** matches `codebase_index_provider` above: disabling a
 module unregisters the plugin/MCP entries dev-bot recorded writing, at the next
@@ -492,24 +496,25 @@ The two built-ins are reserved:
 Custom keys may be set in either file. The two maps merge (global first, then
 project); when both define the same custom key, the project entry **replaces**
 the global one wholesale. A custom collection's identity is derived from its
-normalized path: its qmd collection is `dev-bot-custom-<path-hash>` and its
-mdctx index is `collections/<path-hash>.json`, where `<path-hash>` is the first
-12 hex characters of SHA-256. Keys and projects that name the same path share
-one registration and index; different paths never collide. The logical key is
-what `--collection` selects. A custom collection cannot alias another
-registered project's vault; that project's own sessions own it. If the built-in
-`global` path is overridden, it gets its own mdctx index under `collections/`;
-the mdctx gateway continues to serve the shipped store, so the two cannot
-overwrite each other.
+normalized path: its qmd collection is `dev-bot-custom-<path-hash>`, its mdctx
+index is `collections/<path-hash>.json`, and its md-search index is
+`collections/<path-hash>.db`, where `<path-hash>` is the first 12 hex characters
+of SHA-256. Keys and projects that name the same path share one registration
+and index; different paths never collide. The logical key is what
+`--collection` selects. A custom collection cannot alias another registered
+project's vault; that project's own sessions own it. If the built-in `global`
+path is overridden, it gets its own index under `collections/`; the mdctx
+gateway continues to serve the shipped store, so the two cannot overwrite each
+other.
 
 Placeholders: `{project}` (the project root), `{devbot_dir}` (the resolved
 `devbot_dir`), `${DEV_BOT_ROOT}` (the dev-bot install root), and `~` (home).
 Relative paths resolve against the project root.
 
-`semantic` is reserved: a `true` value is accepted and stored but is inert
-today — both engines are keyword-only (BM25; see `memory_search_provider`), so
-a search emits a `NOTICE` and runs BM25. It will select qmd's model path when
-that path is restored.
+`semantic` is reserved for the keyword engines: under `mdctx` it is inert and
+under `qmd` it is accepted and stored but a search emits a `NOTICE` and runs
+BM25. Under `md-search` every collection is semantic by nature and the flag is
+satisfied.
 
 In a polyrepo project, the `project` collections follow the `--focus` read
 set, while the `global` and custom collections are always searched. Custom

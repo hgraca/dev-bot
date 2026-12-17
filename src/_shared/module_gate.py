@@ -159,7 +159,11 @@ def main(argv):
     disabled.add("codebase-memory" if provider == "opencodebase-index" else "opencodebase-index")
 
     mem_provider = opts["mem"] or global_cfg.get("memory_search_provider")
-    disabled.add("mdctx" if mem_provider == "qmd" else "qmd")
+    if mem_provider not in ("qmd", "mdctx", "md-search"):
+        mem_provider = "md-search"
+    for engine in ("qmd", "mdctx", "md-search"):
+        if engine != mem_provider:
+            disabled.add(engine)
 
     disabled |= harnesses - selected_harnesses
     print(json.dumps(sorted(disabled)))

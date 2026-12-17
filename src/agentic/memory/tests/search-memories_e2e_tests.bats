@@ -34,9 +34,11 @@ setup() {
   export XDG_CACHE_HOME="$E2E_CACHE"
   export SEARCH_MEMORIES_XDG_CACHE_HOME="$E2E_CACHE"
   # Pin the qmd provider: this suite exercises the real qmd path — without it,
-  # the tool dispatches on the host config (absent key => mdctx) and the isolated
-  # qmd fixtures are never searched.
+  # the tool dispatches on the host config (absent key => md-search) and the
+  # isolated qmd fixtures are never searched. The bash reindex tool reads the
+  # DEVBOT_ spelling, so pin both.
   export SEARCH_MEMORIES_PROVIDER=qmd
+  export DEVBOT_MEMORY_SEARCH_PROVIDER=qmd
   # The query path now runs the branch-freshness check (search-memories.py →
   # reindex-passive-memories.sh --ensure) before dispatching. This suite runs
   # from the repo root, whose real vault would look stale and trigger a live

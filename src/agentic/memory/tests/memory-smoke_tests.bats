@@ -12,8 +12,8 @@ setup() {
   MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
   FIXTURES="$BATS_TEST_TMPDIR"   # per-test; no shared fixtures dir (parallel-safe)
   # Neutral init.sh tests must not depend on the host's live engine pin:
-  # the default engine is mdctx, which would run a real mdctx build of the
-  # actual global store on an mdctx-default host. Pin qmd here; the mdctx
+  # the default engine is md-search, which would run a real md-search build of
+  # the actual global store on a default host. Pin qmd here; the keyword/semantic
   # tests override with a sandboxed DEV_BOT_ROOT + provider env.
   export DEVBOT_MEMORY_SEARCH_PROVIDER=qmd
   # init.sh registers the shared collection through the real qmd CLI. qmd reads

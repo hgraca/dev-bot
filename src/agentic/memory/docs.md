@@ -49,20 +49,22 @@ never the polyrepo.
 `search-memories` and `reindex-memories` cover the project latent corpus, the
 shared global store, and any custom collection configured under
 `memory_collections` (project or global config). Each entry is a name mapped to
-a `path` and a `semantic` flag; the flag is reserved — both engines are
-keyword-only today. See [Configuration](/configuration#memory_collections) for
-the shape, precedence, and placeholders.
+a `path` and a `semantic` flag; the flag is reserved for the keyword engines
+and satisfied under md-search. See [Configuration](/configuration#memory_collections)
+for the shape, precedence, and placeholders.
 
 ## Configuration
 
 The vault is published on the owning project's memory pull request when
 `commit_memory` is `true` (the default is `false`) in the devbot config. Search engine choice —
-`mdctx` (keyword) or `qmd` (BM25 keyword) — is set by `memory_search_provider` in
-`.devbot.global.jsonc`; the searched corpora are listed under `memory_collections`.
+`md-search` (semantic, default), `mdctx` (keyword) or `qmd` (BM25 keyword) — is
+set by `memory_search_provider` in `.devbot.global.jsonc`; the searched corpora
+are listed under `memory_collections`.
 
 ## See also
 
 - [Polyrepo sessions](/polyrepo-sessions) — how this module scopes itself to the owning project
+- [md-search](/modules/agentic/md-search) — the semantic vector vault search engine
 - [QMD](/modules/agentic/qmd) — the BM25 vault search engine
 - [mdctx](/modules/agentic/mdctx) — the keyword vault search engine
 - [Configuration](/configuration) — `memory_search_provider`, `memory_collections`, and `commit_memory`

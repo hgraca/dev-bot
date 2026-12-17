@@ -13,7 +13,7 @@ setup() {
   export XDG_CACHE_HOME="$WORK"
 
   # Pin the qmd provider so the tool's engine dispatch is deterministic and
-  # independent of the real machine config (default engine is mdctx).
+  # independent of the real machine config (default engine is md-search).
   export DEVBOT_MEMORY_SEARCH_PROVIDER=qmd
 
   # Run from a scratch dir so the tool's cwd-derived log target stays inside
@@ -1355,4 +1355,152 @@ SCRIPT
   cd "$WORK"
   assert_success
   assert_output --partial '"status":"current"'
+}
+
+# ── md-search engine dispatch (memory_search_provider = md-search) ────────────
+# Under md-search the reindex indexes each collection into its own SQLite db
+# (`md-search index <corpus> --db-path <db>`). Provider is pinned via env so the
+# test is independent of the machine config.
+
+_make_md_search_env() {
+  local devroot="$1"
+  local proj="$2"
+  mkdir -p "$devroot/storage/global-memories" "$devroot/storage/.md-search"
+  mkdir -p "$proj/.agents/memory/latent" "$proj/.agents/logs" "$proj/.md-search"
+  export DEV_BOT_ROOT="$devroot"
+  export DEVBOT_MEMORY_SEARCH_PROVIDER=md-search
+  _write_md_search_stub
+}
+
+# A fake md-search that records its argv and writes a SQLite-header db at the
+# requested --db-path, so the row's completeness check accepts it.
+_write_md_search_stub() {
+  cat > "$STUB_DIR/md-search" <<'SCRIPT'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  echo "0.6.2"
+  exit 0
+fi
+echo "$*" >> "${MD_SEARCH_CALL_LOG:-/dev/null}"
+db=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --db-path) db="${2:-}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [[ -n "$db" ]]; then
+  mkdir -p "$(dirname "$db")"
+  python3 - "$db" <<'PY'
+import sqlite3
+import sys
+
+conn = sqlite3.connect(sys.argv[1])
+conn.executescript(
+    """
+    CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS documents (
+      source_name TEXT NOT NULL, file_path TEXT NOT NULL,
+      PRIMARY KEY (source_name, file_path)
+    );
+    CREATE TABLE IF NOT EXISTS chunks (
+      id TEXT NOT NULL, source_name TEXT NOT NULL, file_path TEXT NOT NULL,
+      PRIMARY KEY (source_name, id)
+    );
+    INSERT OR IGNORE INTO metadata (key, value) VALUES ('schema_version', '6');
+    """
+)
+conn.commit()
+conn.close()
+PY
+fi
+exit 0
+SCRIPT
+  chmod +x "$STUB_DIR/md-search"
+}
+
+@test "md-search provider: background reindex builds project + global indexes" {
+  local devroot="$WORK/devroot-md-search"
+  local proj="$WORK/project-md-search"
+  _make_md_search_env "$devroot" "$proj"
+  local call_log="$WORK/md-search-calls.log"
+  local index_log="$proj/.agents/logs/memory-index.log"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" MD_SEARCH_CALL_LOG="$call_log" bash "$TOOL"
+  cd "$WORK"
+  assert_success
+  assert_output --partial '"status":"started"'
+
+  local i
+  for i in $(seq 1 50); do
+    [[ "$(wc -l < "$call_log" 2>/dev/null || echo 0)" -ge 2 ]] && break
+    sleep 0.1
+  done
+  run cat "$call_log"
+  assert_line --index 0 --regexp "^index ${proj}/\.agents/memory/latent --db-path ${proj}/\.md-search/index\.db$"
+  assert_line --index 1 --regexp "^index ${devroot}/storage/global-memories --db-path ${devroot}/storage/\.md-search/index\.db$"
+
+  local j
+  for j in $(seq 1 50); do
+    grep -q "finished project_rc=0 global_rc=0" "$index_log" 2>/dev/null && break
+    sleep 0.1
+  done
+  run cat "$index_log"
+  assert_output --regexp "\[reindex-memories\] full start"
+  assert_output --regexp "\[reindex-memories\] full finished project_rc=0 global_rc=0"
+  run cat "$proj/.agents/logs/memory-index-branch.json"
+  assert_output --partial '"provider": "md-search"'
+}
+
+@test "md-search provider: --ensure reports current once built" {
+  local devroot="$WORK/devroot-md-search-ensure"
+  local proj="$WORK/project-md-search-ensure"
+  _make_md_search_env "$devroot" "$proj"
+  local call_log="$WORK/md-search-calls-ensure.log"
+  local index_log="$proj/.agents/logs/memory-index.log"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" MD_SEARCH_CALL_LOG="$call_log" bash "$TOOL" --sync
+  assert_success
+  assert_output --partial '"status":"rebuilt"'
+  run env PATH="$STUB_DIR:$PATH" MD_SEARCH_CALL_LOG="$call_log" bash "$TOOL" --ensure
+  cd "$WORK"
+  assert_success
+  assert_output --partial '"status":"current"'
+}
+
+@test "md-search provider: a damaged-but-headered sqlite index is not reported current" {
+  local devroot="$WORK/devroot-md-search-damaged"
+  local proj="$WORK/project-md-search-damaged"
+  _make_md_search_env "$devroot" "$proj"
+  local call_log="$WORK/md-search-calls-damaged.log"
+  local index="$proj/.md-search/index.db"
+
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" MD_SEARCH_CALL_LOG="$call_log" bash "$TOOL" --sync
+  assert_success
+  assert_output --partial '"status":"rebuilt"'
+
+  # A truncated file with only the SQLite magic header must not look current.
+  printf 'SQLite format 3\0' > "$index"
+  run env PATH="$STUB_DIR:$PATH" MD_SEARCH_CALL_LOG="$call_log" bash "$TOOL" --ensure
+  assert_success
+  assert_output --partial '"status":"rebuilt"'
+
+  # A valid SQLite file with the md-search schema missing must not look current.
+  rm -f "$index" "${index}-wal" "${index}-shm"
+  python3 - "$index" <<'PY'
+import sqlite3
+import sys
+
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("CREATE TABLE unrelated (x TEXT)")
+conn.commit()
+conn.close()
+PY
+  run env PATH="$STUB_DIR:$PATH" MD_SEARCH_CALL_LOG="$call_log" bash "$TOOL" --ensure
+  cd "$WORK"
+  assert_success
+  assert_output --partial '"status":"rebuilt"'
 }

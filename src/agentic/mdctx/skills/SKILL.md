@@ -11,13 +11,13 @@ titles and keywords), then answers "which files are relevant to X" in
 milliseconds from a single flat JSON file. No embeddings, no vector DB, no
 GPU, no model downloads.
 
-mdctx is one of the two **memory-search engines** dev-bot can use. It is active
-only when `memory_search_provider` is `mdctx` (the default) in
-`.devbot.global.jsonc`; the alternative engine is qmd (semantic + BM25 over
-per-project collections). Whichever engine is selected, **memory search routes
-through `search-memories`** (see `devbot:search-memory`) — this skill documents
-mdctx's native surface for engine-specific work (building/refreshing indexes,
-browsing the index), not the everyday search route.
+mdctx is one of the three **memory-search engines** dev-bot can use. It is
+active only when `memory_search_provider` is `mdctx` in
+`.devbot.global.jsonc` (default is `md-search`; the other alternative is qmd).
+Whichever engine is selected, **memory search routes through `search-memories`**
+(see `devbot:search-memory`) — this skill documents mdctx's native surface for
+engine-specific work (building/refreshing indexes, browsing the index), not the
+everyday search route.
 
 ## When to Use
 

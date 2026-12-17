@@ -1452,7 +1452,8 @@ _devbot_check_session_logs() {
 
 # _devbot_prune_memories_detached <project_dir>
 #   Fires the memory delete→prune self-heal (qmd: cleanup && update, no embed;
-#   mdctx: incremental build of project + global indexes) detached BEFORE the
+#   mdctx: incremental build of project + global indexes; md-search: incremental
+#   index build of each collection) detached BEFORE the
 #   harness starts. The engine is the one selected by memory_search_provider;
 #   the reindex tool dispatches internally. Moved out of the session.created
 #   hook (memory/hooks.json) into the harness start.sh scripts (audit-36):
@@ -1490,11 +1491,11 @@ _devbot_prune_memories_detached() {
   # Fail open when the SELECTED engine's binary is missing.
   local provider
   provider="$(_devbot_get_memory_search_provider "${project_dir}")"
-  if [[ "${provider}" == "mdctx" ]]; then
-    command -v mdctx >/dev/null 2>&1 || return 0
-  else
-    command -v qmd >/dev/null 2>&1 || return 0
-  fi
+  case "${provider}" in
+    md-search) command -v md-search >/dev/null 2>&1 || return 0 ;;
+    mdctx) command -v mdctx >/dev/null 2>&1 || return 0 ;;
+    *) command -v qmd >/dev/null 2>&1 || return 0 ;;
+  esac
 
   # Resolve the tool next to this file (functions.sh → src/_shared), not via
   # DEV_BOT_ROOT, which may be overridden to a sandbox root in tests.
@@ -1725,10 +1726,10 @@ _devbot_warn_codebase_memory_scope() {
 # ── Memory-search engine provider (config-driven) ─────────────────────────────
 #
 # _devbot_get_memory_search_provider [project_dir]
-#   Prints the active memory-search engine module name: "qmd" or "mdctx".
-#   Selected by the global-only key "memory_search_provider" in
-#   .devbot.global.jsonc; absent or invalid => "mdctx" (the zero-dependency
-#   keyword-index default). The DEVBOT_MEMORY_SEARCH_PROVIDER env override
+#   Prints the active memory-search engine module name: "qmd", "mdctx" or
+#   "md-search". Selected by the global-only key "memory_search_provider" in
+#   .devbot.global.jsonc; absent or invalid => "md-search" (the local semantic
+#   SQLite-index default). The DEVBOT_MEMORY_SEARCH_PROVIDER env override
 #   wins for hermetic tests. project_dir is accepted for signature symmetry
 #   but not read in v1 — the provider is deliberately global-only (no
 #   per-project override yet).
@@ -1748,8 +1749,8 @@ _devbot_get_memory_search_provider() {
   fi
 
   case "${provider}" in
-    qmd | mdctx) echo "${provider}" ;;
-    *) echo "mdctx" ;;
+    qmd | mdctx | md-search) echo "${provider}" ;;
+    *) echo "md-search" ;;
   esac
 }
 
@@ -1778,15 +1779,51 @@ _devbot_mdctx_build() {
   return "${rc}"
 }
 
+# _devbot_md_search_index_valid <index>
+#   True when the SQLite file passes quick_check and carries the md-search schema
+#   tables — a truncated or header-only file is not a usable index.
+_devbot_md_search_index_valid() {
+  local index="${1:?Usage: _devbot_md_search_index_valid <index>}"
+  [[ -f "${index}" ]] || return 1
+  python3 - "${index}" <<'PY'
+import sqlite3
+import sys
+
+required = {"metadata", "documents", "chunks"}
+try:
+    conn = sqlite3.connect(sys.argv[1])
+    try:
+        check = conn.execute("PRAGMA quick_check").fetchall()
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        schema = conn.execute(
+            "SELECT value FROM metadata WHERE key = 'schema_version'"
+        ).fetchone()
+    finally:
+        conn.close()
+except sqlite3.Error:
+    sys.exit(1)
+sys.exit(0 if check == [("ok",)] and required <= tables and schema is not None else 1)
+PY
+}
+
 # _devbot_md_search_build <corpus> <index>
 #   Build or refresh the md-search SQLite index for <corpus> at <index>.
 #   Runs from the index directory so a stray project .md-search.yaml cannot
-#   alter the embedding config; md-search reconciles deleted files itself.
+#   alter the embedding config; md-search reconciles deleted files itself. A
+#   damaged index is removed first — md-search refuses to open a corrupt db.
 _devbot_md_search_build() {
   local corpus="${1:?Usage: _devbot_md_search_build <corpus> <index>}" index="${2:?}"
   local dir
   dir="$(dirname "${index}")"
   mkdir -p "${dir}" 2>/dev/null || true
+  if [[ -f "${index}" ]] && ! _devbot_md_search_index_valid "${index}"; then
+    rm -f "${index}" "${index}-wal" "${index}-shm" 2>/dev/null || true
+  fi
   ( cd "${dir}" && md-search index "${corpus}" --db-path "${index}" )
 }
 
@@ -1985,9 +2022,9 @@ _devbot_list_has() {
 #   The two codebase engine modules (opencodebase-index / codebase-memory) are
 #   mutually exclusive: whichever is NOT selected by codebase_index_provider
 #   is appended to the disabled set, so exactly one engine is ever wired.
-#   The two memory-search engine modules are mutually exclusive the same way via
-#   memory_search_provider - both pairs are independent and both non-selected
-#   engines are appended.
+#   The memory-search engine modules (qmd / mdctx / md-search) are mutually
+#   exclusive the same way via memory_search_provider — both pairs are
+#   independent and every non-selected memory engine is appended.
 #   Harnesses are selected, never module-toggled: the root `harness` key alone
 #   decides which one is enabled. Every other harness directory is appended to
 #   the disabled set, and a harness name in the modules maps is ignored.

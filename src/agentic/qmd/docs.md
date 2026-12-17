@@ -8,11 +8,12 @@ tools: ["qmd"]
 QMD (Query Markdown Documents) powers the knowledge vault — decisions, patterns,
 and gotchas are searchable by keyword.
 
-QMD is one of two interchangeable memory-search engines; it is active only when
-`memory_search_provider` is `"qmd"` in `.devbot.global.jsonc` (default is
-`mdctx`, see [mdctx](/modules/agentic/mdctx) and
-[Configuration](/configuration)). Agents search the vault through
-**`search-memories`**, which swaps engines transparently.
+QMD is one of three interchangeable memory-search engines; it is active only
+when `memory_search_provider` is `"qmd"` in `.devbot.global.jsonc` (default is
+`md-search`, see [md-search](/modules/agentic/md-search),
+[mdctx](/modules/agentic/mdctx) and [Configuration](/configuration)). Agents
+search the vault through **`search-memories`**, which swaps engines
+transparently.
 
 ## What it does
 
@@ -41,6 +42,7 @@ qmd runs the BM25 path and a search emits a `NOTICE`.
 ## See also
 
 - [Memory Management](/module-reference) — vault structure and conventions
+- [md-search](/modules/agentic/md-search) — the semantic sibling engine
 - [mdctx](/modules/agentic/mdctx) — the sibling keyword engine
 - [Graphify](/modules/agentic/graphify) — structural knowledge graph
 - [Configuration](/configuration) — `memory_search_provider` and

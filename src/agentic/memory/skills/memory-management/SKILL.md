@@ -83,6 +83,7 @@ Each `latent/` file is a standalone `.md` with YAML frontmatter (`date`, `keywor
 | Bucket            | Match when content mentions…                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------- |
 | `devbot:qmd`      | qmd, XDG_CACHE_HOME, BM25 search, tobiqmd                                                   |
+| `md-search`       | md-search, .md-search/index.db, MiniLM, embedding, ONNX, memory_search_provider             |
 | `mdctx`           | mdctx, MDCTX_ROOT, context-index, memory_search_provider                                    |
 | `devbot:graphify` | graphify, knowledge graph, god nodes                                                        |
 | `promptfoo`       | promptfoo, eval assertion, rubric assertion                                                 |
@@ -148,9 +149,9 @@ polyrepo's.
 
 - `active/` loads automatically at session start for the **session project** — do not re-read it. In a polyrepo session a child project's `active/` is not loaded automatically: load it with `devbot tool project-memory <owner>` the first time you work there (see §2).
 - latent/ files: use `search-memories` for all categories — do NOT read entire folders
-  - `search-memories` searches the CURRENT project vault + the shared global store + any configured custom collection under whichever engine `memory_search_provider` selects (qmd or mdctx); it returns file content with frontmatter stripped (data only)
+  - `search-memories` searches the CURRENT project vault + the shared global store + any configured custom collection under whichever engine `memory_search_provider` selects (md-search, mdctx or qmd; default md-search); it returns file content with frontmatter stripped (data only)
   - Read specific files directly only when you know the exact filename
-- **Memory search MUST go through `search-memories`** (devbot-tools MCP tool or CLI): it always scopes to the CURRENT project vault, the global store, and the configured custom collections — nothing else. Raw engine-native tools (qmd MCP/CLI, mdctx MCP) can span other stores/roots or miss the current project's. Both engines are keyword-only (BM25) — there is no semantic route to reach for.
+- **Memory search MUST go through `search-memories`** (devbot-tools MCP tool or CLI): it always scopes to the CURRENT project vault, the global store, and the configured custom collections — nothing else. Raw engine-native tools (qmd CLI, mdctx MCP) can span other stores/roots or miss the current project's. mdctx and qmd are keyword-only (BM25); md-search (the default) ranks by local embeddings — in every case search only through `search-memories`.
 - **Polyrepo sessions** pass `--focus <path>` so the touched project(s) join the read set (touched projects + polyrepo + global + custom collections). A session inside a managed project uses no `--focus` and never sees the polyrepo.
 - All other files: search before read; max 3 non-latent notes per task; discard results with relevance score < 0.6
 - If `search-memories` returns no matches, the index may not be built yet or a reindex may still be in progress — do not loop reindex → search → reindex. Check `reindex-memories status`; if `in_progress`, wait and re-search once. Repeated reindex calls coalesce into one job.
@@ -278,7 +279,7 @@ keywords: ["keyword1", "keyword2"]
 ```
 
 - File name: `YYYYMMDDHHMMSS-<slug>.md`, with §6's optional `NN` segment when the timestamp is shared.
-- `keywords`: 1–5 focused terms. Both memory engines are keyword-only, so a reference file without them is invisible to a later search.
+- `keywords`: 1–5 focused terms. The keyword engines (mdctx, qmd) find a file only by words it or its frontmatter contains, so a reference file without them is invisible to them; md-search also ranks by embeddings.
 - Body: `#` title, then whatever structure the material needs.
 
 ### Supersession and aliases (all latent formats)
@@ -293,7 +294,7 @@ keywords: ["keyword1", "keyword2"]
 - The banner is load-bearing: `search-memories` strips frontmatter from everything it returns, so a `superseded_by:` key alone is invisible to the reader. The key exists for tooling and cross-reference integrity; the banner is what a human or agent actually sees.
 - For a cross-store link (a project note superseding a global note, or vice versa) use the path as it resolves from the referencing note's own store root.
 
-**Aliases** — `aliases:` is an optional array of 1–5 synonyms, alternate names, or in-vault coinages that do **not** appear verbatim in the note: the words a future search might use instead. Both memory engines are keyword/BM25 only, so a note is found only by words it (or its frontmatter) contains; `aliases` widens that surface.
+**Aliases** — `aliases:` is an optional array of 1–5 synonyms, alternate names, or in-vault coinages that do **not** appear verbatim in the note: the words a future search might use instead. The keyword engines (mdctx, qmd) find a note only by words it (or its frontmatter) contains, so `aliases` widens that surface; md-search adds semantic matching.
 
 ### Entry quality rules (all formats)
 

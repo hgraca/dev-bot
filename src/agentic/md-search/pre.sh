@@ -19,10 +19,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/functions.sh"
 main() {
   _info "md-search — prerequisites"
 
-  if command -v bun >/dev/null 2>&1; then
+  if _devbot_ensure_bun; then
     _ok "Bun found: $(bun --version)"
   else
-    _fatal "Bun not found. Install Bun first: https://bun.sh"
+    _fatal "Bun is required and could not be installed: https://bun.sh"
     exit 1
   fi
 

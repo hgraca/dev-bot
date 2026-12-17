@@ -40,10 +40,11 @@ _resolve_root() {
 # ── Shared global store registration ─────────────────────────────────────────
 # Neither engine follows symlinks, so the latent/global symlink is never
 # indexed — each engine must register the REAL global-memories path:
-#   - qmd:   a "dev-bot-global" collection pointing at the real path (fixed
-#            shared name — all projects share the same global knowledge base)
-#   - mdctx: a flat keyword index at ${DEV_BOT_ROOT}/storage/.mdctx (already
-#            gitignored: .gitignore has storage/* except global-memories/)
+#   - qmd:       a "dev-bot-global" collection pointing at the real path (fixed
+#                shared name — all projects share the same global knowledge base)
+#   - mdctx:     a flat keyword index at ${DEV_BOT_ROOT}/storage/.mdctx
+#   - md-search: a SQLite vector index at ${DEV_BOT_ROOT}/storage/.md-search
+#                (both gitignored: .gitignore has storage/* except global-memories/)
 # audit-25 F6: registration failure must surface loudly — a silently
 # swallowed '&& _ok' left the global store unreachable on a fresh install
 # with no visible error (only the absence of the collection/index).
@@ -61,7 +62,13 @@ _register_global_memories() {
   global_memories_dir="$(_devbot_memory_collection_field "${target_path}" global path)"
   [[ -n "${global_memories_dir}" ]] || global_memories_dir="${GLOBAL_MEMORIES_DIR}"
   global_index="$(_devbot_memory_collection_field "${target_path}" global index)"
-  [[ -n "${global_index}" ]] || global_index="${DEV_BOT_ROOT}/storage/.mdctx/context-index.json"
+  if [[ -z "${global_index}" ]]; then
+    if [[ "$(_devbot_get_memory_search_provider "${target_path}")" == "md-search" ]]; then
+      global_index="${DEV_BOT_ROOT}/storage/.md-search/index.db"
+    else
+      global_index="${DEV_BOT_ROOT}/storage/.mdctx/context-index.json"
+    fi
+  fi
 
   provider="$(_devbot_get_memory_search_provider "${target_path}")"
 
@@ -83,6 +90,22 @@ _register_global_memories() {
       else
         _warn "Could not build mdctx global index for ${global_memories_dir}"
         _warn "The global memory store will be unreachable via search-memories — check that mdctx is installed."
+      fi
+    fi
+    return 0
+  fi
+
+  if [[ "${provider}" == "md-search" ]]; then
+    if ! command -v md-search >/dev/null 2>&1; then
+      _warn "md-search not installed — skipping global index build (run 'devbot install' first)"
+    else
+      mkdir -p "$(dirname "${global_index}")"
+      if _devbot_md_search_build "${global_memories_dir}" "${global_index}" >/dev/null 2>&1; then
+        _ok "md-search global index written (${global_index})"
+      else
+        _warn "Could not build md-search global index for ${global_memories_dir}"
+        _warn "The global memory store will be unreachable via search-memories — check that md-search is installed."
+        _warn "If the embedding model changed, rebuild with: md-search index ${global_memories_dir} --force --db-path ${global_index}"
       fi
     fi
     return 0

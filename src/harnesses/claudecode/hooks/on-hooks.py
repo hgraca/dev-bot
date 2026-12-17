@@ -281,7 +281,11 @@ def disabled_modules(project_dir):
         "codebase-memory" if codebase_provider == "opencodebase-index" else "opencodebase-index"
     )
     memory_provider = os.environ.get("DEVBOT_MEMORY_SEARCH_PROVIDER") or global_cfg.get("memory_search_provider")
-    disabled.add("mdctx" if memory_provider == "qmd" else "qmd")
+    if memory_provider not in ("qmd", "mdctx", "md-search"):
+        memory_provider = "md-search"
+    for engine in ("qmd", "mdctx", "md-search"):
+        if engine != memory_provider:
+            disabled.add(engine)
     return disabled
 
 

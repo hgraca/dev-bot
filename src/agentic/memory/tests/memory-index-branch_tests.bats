@@ -18,8 +18,8 @@ setup() {
   WORK="$(mktemp -d)"
   export XDG_CACHE_HOME="$WORK"
 
-  # Pin the mdctx engine so dispatch is deterministic (default engine is mdctx,
-  # but the machine config must not leak in).
+  # Pin the mdctx engine so dispatch is deterministic (default engine is
+  # md-search, but the machine config must not leak in).
   export DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx
 
   # Sandbox devbot root: the global store the engine also builds, isolated from

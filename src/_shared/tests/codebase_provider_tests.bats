@@ -114,7 +114,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-memory", "mdctx"]'
+  assert_output '["codebase-memory", "md-search", "mdctx"]'
 }
 
 @test "the pre-1.26 alias selects opencodebase-index and disables codebase-memory" {
@@ -122,7 +122,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-memory", "mdctx"]'
+  assert_output '["codebase-memory", "md-search", "mdctx"]'
 }
 
 @test "disabled set auto-disables opencodebase-index when provider defaults to codebase-memory" {
@@ -130,7 +130,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["mdctx", "opencodebase-index"]'
+  assert_output '["md-search", "mdctx", "opencodebase-index"]'
 }
 
 @test "disabled set keeps explicit modules-map disables alongside the auto-disable" {
@@ -138,7 +138,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["graphify", "mdctx", "opencodebase-index"]'
+  assert_output '["graphify", "md-search", "mdctx", "opencodebase-index"]'
 }
 
 @test "explicit false on the selected engine still disables it (no codebase engine)" {
@@ -146,7 +146,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-memory", "mdctx", "opencodebase-index"]'
+  assert_output '["codebase-memory", "md-search", "mdctx", "opencodebase-index"]'
 }
 
 @test "both engines explicitly false => both disabled (no codebase engine)" {
@@ -160,7 +160,7 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-memory", "mdctx", "opencodebase-index"]'
+  assert_output '["codebase-memory", "md-search", "mdctx", "opencodebase-index"]'
 }
 
 @test "project modules-map disable of the selected engine wins over global provider" {
@@ -169,5 +169,5 @@ _write_project_cfg() {
 
   run _engine_disabled_set
   assert_success
-  assert_output '["codebase-memory", "mdctx", "opencodebase-index"]'
+  assert_output '["codebase-memory", "md-search", "mdctx", "opencodebase-index"]'
 }

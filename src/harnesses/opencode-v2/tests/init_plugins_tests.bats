@@ -388,7 +388,9 @@ PY
 
   # init recorded `mdctx`, then the entry went away behind dev-bot's back. A line
   # that outlives its entry would claim a project server added later under that
-  # name, so the reset settles it instead of carrying it forward.
+  # name, so the reset settles it instead of carrying it forward. Pin the mdctx
+  # engine for this run — md-search is the default, and has no MCP server.
+  DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
   printf '{ "harness": "opencode-v2", "modules": { "mdctx": false } }\n' \
     > "${PROJECT}/.devbot.project.jsonc"
   v2 remove-mcp "${CONFIG}" mdctx >/dev/null

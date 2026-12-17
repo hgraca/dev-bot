@@ -1111,7 +1111,13 @@ sys.exit(0 if 'memory' in json.load(sys.stdin) else 1)
     global_path="$(_devbot_memory_collection_field "${p}" global path)"
     [[ -n "${global_path}" ]] || global_path="${DEV_BOT_ROOT}/storage/global-memories"
     global_index="$(_devbot_memory_collection_field "${p}" global index)"
-    [[ -n "${global_index}" ]] || global_index="${DEV_BOT_ROOT}/storage/.mdctx/context-index.json"
+    if [[ -z "${global_index}" ]]; then
+      if [[ "${provider}" == "md-search" ]]; then
+        global_index="${DEV_BOT_ROOT}/storage/.md-search/index.db"
+      else
+        global_index="${DEV_BOT_ROOT}/storage/.mdctx/context-index.json"
+      fi
+    fi
 
     # A project may pin a different engine or store, so rebuild once per
     # distinct target rather than assuming the whole run shares one.

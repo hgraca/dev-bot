@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """search-memories — search the memory vault and return bounded snippets.
 
-Searches the configured engine (qmd or mdctx) for files matching the given
-queries, then reports each match as a short excerpt: path, title, score and the
+Searches the configured engine (md-search, mdctx or qmd) for files matching the
+given queries, then reports each match as a short excerpt: path, title, score and the
 most relevant line. `--full` returns every matched file's complete body
 (frontmatter stripped) instead — deliberately opt-in, because one long note can
 dominate the response and the harness truncates past its output limit.
@@ -120,20 +120,25 @@ def _read_jsonc_scalar(cfg_path: Path, key: str, section: str = "") -> str:
 
 
 def resolve_provider() -> str:
-    """Resolve the active memory-search engine module: "qmd" or "mdctx".
+    """Resolve the active memory-search engine: "qmd", "mdctx" or "md-search".
 
-    SEARCH_MEMORIES_PROVIDER env override wins (hermetic tests, mirrors
-    SEARCH_MEMORIES_XDG_CACHE_HOME). Otherwise the global-only key
-    memory_search_provider is read from <DEVBOT_ROOT>/.devbot.global.jsonc via
-    read_jsonc.py (JSONC-aware). Absent or invalid => "mdctx" — must agree with
-    _devbot_get_memory_search_provider in src/_shared/functions.sh.
+    DEVBOT_MEMORY_SEARCH_PROVIDER (shared with the bash lifecycle) and
+    SEARCH_MEMORIES_PROVIDER (hermetic tests, mirrors
+    SEARCH_MEMORIES_XDG_CACHE_HOME) override the config, in that order.
+    Otherwise the global-only key memory_search_provider is read from
+    <DEVBOT_ROOT>/.devbot.global.jsonc via read_jsonc.py (JSONC-aware).
+    Absent or invalid => "md-search" — must agree with
+    _devbot_get_memory_search_provider in src/_shared/functions.sh and
+    memory_collections._memory_search_provider.
     """
-    override = os.environ.get("SEARCH_MEMORIES_PROVIDER")
-    if override in ("qmd", "mdctx"):
+    override = os.environ.get("DEVBOT_MEMORY_SEARCH_PROVIDER") or os.environ.get(
+        "SEARCH_MEMORIES_PROVIDER"
+    )
+    if override in ("qmd", "mdctx", "md-search"):
         return override
 
     provider = _read_jsonc_scalar(DEVBOT_ROOT / ".devbot.global.jsonc", "memory_search_provider")
-    return provider if provider in ("qmd", "mdctx") else "mdctx"
+    return provider if provider in ("qmd", "mdctx", "md-search") else "md-search"
 
 
 # Outer cap (seconds) for the query-time freshness check. It must exceed the
@@ -150,7 +155,7 @@ def _kill_process_group(proc: subprocess.Popen) -> None:
 
     The script runs in its own session (start_new_session), so its pgid is its
     pid. Killing only the direct child would orphan the engine grandchild
-    (mdctx/qmd), leaving it running and holding the build lock.
+    (md-search/mdctx/qmd), leaving it running and holding the build lock.
     """
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -200,7 +205,7 @@ def ensure_index_current(project_root: Path, provider: str) -> tuple[bool, str]:
             text=True,
             env=env,
             # Own session: a timeout must be able to reap the engine grandchild
-            # (mdctx/qmd), not just the bash script.
+            # (md-search/mdctx/qmd), not just the bash script.
             start_new_session=True,
         )
     except OSError as e:  # noqa: BLE001 — any spawn failure is fail-open
@@ -288,6 +293,30 @@ def run_mdctx_cli(args: list[str]) -> tuple[str | None, str | None]:
         return None, "mdctx CLI not found. Install with: npm install -g mdctx"
     except subprocess.TimeoutExpired:
         return None, "mdctx search timed out after 30s"
+
+
+def run_md_search_cli(
+    args: list[str], cwd: Path | None = None
+) -> tuple[str | None, str | None]:
+    """Run the md-search CLI with given args. Returns (stdout, error_message)."""
+    binary = shutil.which("md-search")
+    if not binary:
+        return None, "md-search CLI not found. Install with: bun add -g md-search"
+    try:
+        result = subprocess.run(
+            [binary] + args,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            cwd=str(cwd) if cwd else None,
+        )
+        if result.returncode != 0:
+            return None, result.stderr.strip() or result.stdout.strip()
+        return result.stdout.strip(), None
+    except FileNotFoundError:
+        return None, "md-search CLI not found. Install with: bun add -g md-search"
+    except subprocess.TimeoutExpired:
+        return None, "md-search search timed out after 60s"
 
 
 def search_qmd(
@@ -642,37 +671,21 @@ def search_with_hyphen_fallback(search, queries):
     return search(widened)
 
 
-def search_mdctx(
+def _search_scoped_indexes(
     queries: list[str],
-    project_root: Path,
+    read_projects: list[Path],
+    pairs: list[tuple[Path, Path, str, int, str]],
     max_results: int,
-    projects: list[Path] | None = None,
-    collections: list[dict] | None = None,
+    search_pair,
 ) -> tuple[list[dict] | None, str | None]:
-    """Search the mdctx project + global indexes for each query.
+    """Run `search_pair` over every (query, index) pair and rank the hits.
 
-    mdctx search yields root-relative paths; each result is mapped to an
-    absolute path under its docs root so body fetching is a plain disk read
-    (no `mdctx get`). Results from both stores are merged and deduplicated by
-    absolute path, mirroring search_qmd's dual-collection contract.
-
-    Merging is **project-first** (audit-53 FAIL-1): mdctx BM25 scores are
-    corpus-relative (IDF over each index's own document set), so a small
-    project vault and the 613-file global store are not on a comparable scale
-    — a raw-score merge (or a flat multiplier on it) lets global partial
-    matches bury the project's full matches below the result window. The
-    project vault's hits therefore rank first (sorted by their own score), and
-    the global store fills the remaining slots — the project vault is never
-    silent behind global noise.
+    Hits are deduplicated by absolute path and ranked **project-first**
+    (audit-53 FAIL-1): a small project vault must never be buried by the larger
+    global store or a custom corpus. `search_pair(query, index_file, limit)`
+    returns `(rows, error)` where each row carries `path`, `score` and
+    `title`, and `(None, None)` skips an unreadable store.
     """
-    read_projects = list(projects) if projects else [project_root]
-    pairs = _scoped_mdctx_pairs(read_projects, collections)
-    if not pairs:
-        return None, (
-            "mdctx index not found — run `devbot reinit` (or mdctx init.sh) so the "
-            ".mdctx/context-index.json files are built first"
-        )
-
     project_buckets: dict[int, list[dict]] = {}
     global_results: list[dict] = []
     custom_buckets: dict[str, list[dict]] = {}
@@ -700,35 +713,25 @@ def search_mdctx(
 
     for query in queries:
         for root, index_file, kind, group, key in pairs:
-            cmd = ["search", query, "--json", "-n", str(max_results), "-i", str(index_file)]
-            stdout, err = run_mdctx_cli(cmd)
+            rows, err = search_pair(query, index_file, max_results)
             if err:
                 return None, err
-            if stdout is None:
+            if rows is None:
                 continue
-            try:
-                data = json.loads(stdout)
-            except json.JSONDecodeError:
-                return None, f"Failed to parse mdctx output: {stdout[:500]}"
-
-            if not isinstance(data, list):
-                continue
-
             if kind == "global":
                 store_results = global_results
             elif kind == "custom":
                 store_results = custom_buckets.setdefault(key, [])
             else:
                 store_results = project_buckets.setdefault(group, [])
-            for r in data:
+            for r in rows:
                 rel = r.get("path", "")
                 if not rel:
                     continue
                 _append(store_results, root, rel, r.get("score", 0), r.get("title", ""))
 
     # Rank project-by-project in read-set order (focus projects, then the
-    # polyrepo), each internally by score, then the global store — never
-    # compare corpus-relative BM25 scores across vaults (audit-53).
+    # polyrepo), each internally by score, then the global store.
     ordered: list[dict] = []
     for group in range(len(read_projects)):
         bucket = project_buckets.get(group, [])
@@ -736,20 +739,17 @@ def search_mdctx(
         ordered.extend(bucket)
     global_results.sort(key=lambda r: r.get("score", 0), reverse=True)
 
-    # Custom collections are their own corpora too: never compare their
-    # corpus-relative scores against the vaults or the global store. They rank
-    # last, in key order.
+    # Custom collections are their own corpora too: they rank last, in key
+    # order.
     custom_results: list[dict] = []
     for key in sorted(custom_buckets):
         bucket = custom_buckets[key]
         bucket.sort(key=lambda r: r.get("score", 0), reverse=True)
         custom_results.extend(bucket)
 
-    # audit-52/55/56 NOTE: mdctx indexes a capped set of extracted keywords per
-    # file — an exact literal (error code, slug, numeric/dashed marker, filename
-    # stem) is usually NOT among them, so a keyword search silently misses files
-    # that plainly contain the term. When the keyword index yields nothing, fall
-    # back to a bounded full-text substring scan of the vault roots.
+    # audit-52/55/56 NOTE: keyword engines can miss exact literals, and a
+    # semantic engine can miss a rare literal too. When no index yields a hit,
+    # fall back to a bounded full-text substring scan of the vault roots.
     if not ordered and not global_results and not custom_results:
         return _literal_fallback(queries, [(r, i) for r, i, *_ in pairs], max_results), None
 
@@ -765,6 +765,206 @@ def search_mdctx(
     else:
         merged = (ordered + deferred)[:max_results]
     return merged, None
+
+
+def search_mdctx(
+    queries: list[str],
+    project_root: Path,
+    max_results: int,
+    projects: list[Path] | None = None,
+    collections: list[dict] | None = None,
+) -> tuple[list[dict] | None, str | None]:
+    """Search the mdctx project + global indexes for each query.
+
+    mdctx search yields root-relative paths; each result is mapped to an
+    absolute path under its docs root so body fetching is a plain disk read
+    (no `mdctx get`). Results from both stores are merged and deduplicated by
+    absolute path, mirroring search_qmd's dual-collection contract.
+    """
+    read_projects = list(projects) if projects else [project_root]
+    pairs = _scoped_mdctx_pairs(read_projects, collections)
+    if not pairs:
+        return None, (
+            "mdctx index not found — run `devbot reinit` (or mdctx init.sh) so the "
+            ".mdctx/context-index.json files are built first"
+        )
+
+    def _search_pair(
+        query: str, index_file: Path, limit: int
+    ) -> tuple[list[dict] | None, str | None]:
+        cmd = ["search", query, "--json", "-n", str(limit), "-i", str(index_file)]
+        stdout, err = run_mdctx_cli(cmd)
+        if err:
+            return None, err
+        if stdout is None:
+            return None, None
+        try:
+            data = json.loads(stdout)
+        except json.JSONDecodeError:
+            return None, f"Failed to parse mdctx output: {stdout[:500]}"
+        if not isinstance(data, list):
+            return None, None
+        return data, None
+
+    return _search_scoped_indexes(queries, read_projects, pairs, max_results, _search_pair)
+
+
+def _scoped_md_search_pairs(
+    project_roots: list[Path],
+    collections: list[dict] | None = None,
+) -> list[tuple[Path, Path, str, int, str]]:
+    """(docs_root, index_file, kind, group, key) pairs for the md-search read set.
+
+    Each corpus owns one SQLite vector index: the project vault at
+    `<project>/.md-search/index.db`, the shared global store at
+    `${DEV_BOT_ROOT}/storage/.md-search/index.db`, and each custom collection
+    under `storage/.md-search/collections/`. Projects whose index has not been
+    built yet are skipped.
+    """
+    pairs: list[tuple[Path, Path, str, int, str]] = []
+    selected_indexes = (
+        None
+        if collections is None
+        else {
+            str(Path(entry["index"]).resolve())
+            for entry in collections
+            if entry["kind"] == "project"
+        }
+    )
+    if selected_indexes is None or selected_indexes:
+        seen: set[str] = set()
+        for group, root in enumerate(project_roots):
+            root = Path(root)
+            key = str(root)
+            if key in seen:
+                continue
+            seen.add(key)
+            index = root / ".md-search" / "index.db"
+            index_key = str(index.resolve())
+            if selected_indexes is not None and index_key not in selected_indexes:
+                continue
+            if not index.is_file():
+                continue
+            configured = next(
+                (
+                    entry
+                    for entry in (collections or [])
+                    if entry["kind"] == "project"
+                    and str(Path(entry["index"]).resolve()) == index_key
+                ),
+                None,
+            )
+            conventional = root / resolve_devbot_dir(root) / "memory" / "latent"
+            if (
+                configured is not None
+                and Path(configured["path"]).resolve() != conventional.resolve()
+            ):
+                corpus_root = Path(configured["path"])
+            else:
+                corpus_root = conventional
+            pairs.append((corpus_root, index, "project", group, "project"))
+
+    if collections is None:
+        global_index = DEVBOT_ROOT / "storage" / ".md-search" / "index.db"
+        if global_index.is_file():
+            pairs.append(
+                (
+                    DEVBOT_ROOT / "storage" / "global-memories",
+                    global_index,
+                    "global",
+                    -1,
+                    "global",
+                )
+            )
+        return pairs
+
+    for entry in collections:
+        kind = entry["kind"]
+        if kind not in ("global", "custom"):
+            continue
+        index = Path(entry["index"])
+        if not index.is_file():
+            if kind == "custom":
+                print(
+                    f"NOTICE: collection '{entry['key']}' has no md-search index at "
+                    f"{index} — run reindex-memories",
+                    file=sys.stderr,
+                )
+            continue
+        group = -1 if kind == "global" else -2
+        pairs.append((Path(entry["path"]), index, kind, group, entry["key"]))
+
+    unique: list[tuple[Path, Path, str, int, str]] = []
+    seen_indexes: set[str] = set()
+    for pair in pairs:
+        key = str(pair[1].resolve())
+        if key in seen_indexes:
+            continue
+        seen_indexes.add(key)
+        unique.append(pair)
+    return unique
+
+
+def search_md_search(
+    queries: list[str],
+    project_root: Path,
+    max_results: int,
+    projects: list[Path] | None = None,
+    collections: list[dict] | None = None,
+) -> tuple[list[dict] | None, str | None]:
+    """Search the md-search project + global SQLite indexes for each query.
+
+    md-search returns root-relative `file` paths; each hit is mapped to an
+    absolute path under its corpus root so body fetching is a plain disk read.
+    """
+    read_projects = list(projects) if projects else [project_root]
+    pairs = _scoped_md_search_pairs(read_projects, collections)
+    if not pairs:
+        return None, (
+            "md-search index not found — run `devbot reinit` (or md-search init.sh) "
+            "so the .md-search/index.db files are built first"
+        )
+
+    def _search_pair(
+        query: str, index_file: Path, limit: int
+    ) -> tuple[list[dict] | None, str | None]:
+        cmd = [
+            "search",
+            query,
+            "-o",
+            "json",
+            "-k",
+            str(limit),
+            "-l",
+            str(limit),
+            "--db-path",
+            str(index_file),
+        ]
+        stdout, err = run_md_search_cli(cmd, cwd=index_file.parent)
+        if err:
+            return None, err
+        if stdout is None:
+            return None, None
+        try:
+            data = json.loads(stdout)
+        except json.JSONDecodeError:
+            return None, f"Failed to parse md-search output: {stdout[:500]}"
+        if not isinstance(data, dict):
+            return None, None
+        if data.get("error"):
+            return None, str(data["error"])
+        rows = data.get("results") or []
+        return [
+            {
+                "path": r.get("file", ""),
+                "score": r.get("score", 0),
+                "title": "",
+            }
+            for r in rows
+            if isinstance(r, dict)
+        ], None
+
+    return _search_scoped_indexes(queries, read_projects, pairs, max_results, _search_pair)
 
 
 def _literal_fallback(
@@ -902,11 +1102,11 @@ def fetch_file_body(file_uri: str) -> tuple[str | None, str | None]:
 
 
 def fetch_mdctx_body(file_path: str) -> tuple[str | None, str | None]:
-    """Read a markdown file directly from disk (mdctx results are fs paths).
+    """Read a markdown file directly from disk (disk-path engine results).
 
-    mdctx ships no `get` subcommand — its search returns root-relative paths,
-    so the full body is a plain file read plus the same frontmatter strip the
-    qmd path applies to `qmd get` output.
+    mdctx and md-search ship no `get` subcommand — their search returns
+    root-relative paths, so the full body is a plain file read plus the same
+    frontmatter strip the qmd path applies to `qmd get` output.
     """
     try:
         content = Path(file_path).read_text(encoding="utf-8", errors="replace")
@@ -1071,6 +1271,12 @@ def _builtin_collections(project_root: Path) -> list[dict]:
     devbot_dir = resolve_devbot_dir(project_root)
     memory = project_root / devbot_dir / "memory" / "latent"
     global_dir = DEVBOT_ROOT / "storage" / "global-memories"
+    if resolve_provider() == "md-search":
+        project_index = project_root / ".md-search" / "index.db"
+        global_index = DEVBOT_ROOT / "storage" / ".md-search" / "index.db"
+    else:
+        project_index = project_root / ".mdctx" / "context-index.json"
+        global_index = DEVBOT_ROOT / "storage" / ".mdctx" / "context-index.json"
     return [
         {
             "key": "project",
@@ -1080,7 +1286,7 @@ def _builtin_collections(project_root: Path) -> list[dict]:
             "kind": "project",
             "source": "default",
             "exists": memory.is_dir(),
-            "index": str(project_root / ".mdctx" / "context-index.json"),
+            "index": str(project_index),
         },
         {
             "key": "global",
@@ -1090,7 +1296,7 @@ def _builtin_collections(project_root: Path) -> list[dict]:
             "kind": "global",
             "source": "default",
             "exists": global_dir.is_dir(),
-            "index": str(DEVBOT_ROOT / "storage" / ".mdctx" / "context-index.json"),
+            "index": str(global_index),
         },
     ]
 
@@ -1343,9 +1549,22 @@ def main() -> None:
                 file=sys.stderr,
             )
 
-    # Engine dispatch: qmd and mdctx are interchangeable behind this CLI,
-    # selected by memory_search_provider. Both consume the resolved collections.
-    if provider == "mdctx":
+    # Engine dispatch: md-search, mdctx and qmd are interchangeable behind this
+    # CLI, selected by memory_search_provider. All consume the resolved
+    # collections.
+    if provider == "md-search":
+        results, err = search_with_hyphen_fallback(
+            lambda qs: search_md_search(
+                qs,
+                project_root,
+                args.max_results,
+                projects=read_projects,
+                collections=collections,
+            ),
+            args.query,
+        )
+        body_fetch = fetch_mdctx_body
+    elif provider == "mdctx":
         results, err = search_with_hyphen_fallback(
             lambda qs: search_mdctx(
                 qs,
@@ -1401,10 +1620,18 @@ def main() -> None:
 
     if err:
         if args.format == "json":
-            engine_code = "MDCTX" if provider == "mdctx" else "QMD"
+            engine_codes = {
+                "md-search": "MD_SEARCH_FAILED",
+                "mdctx": "MDCTX_SEARCH_FAILED",
+                "qmd": "QMD_SEARCH_FAILED",
+            }
             print(
                 json.dumps(
-                    {"status": "error", "code": f"{engine_code}_SEARCH_FAILED", "message": err}
+                    {
+                        "status": "error",
+                        "code": engine_codes.get(provider, "MD_SEARCH_FAILED"),
+                        "message": err,
+                    }
                 )
             )
         else:

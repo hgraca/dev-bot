@@ -25,6 +25,9 @@ setup() {
   TEST_DIR="$(cd "$(dirname "$BATS_TEST_FILENAME")" && pwd)"
   MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
   PROJECT_ROOT="$(cd "$TEST_DIR/../../../.." && pwd)"
+  # Pin the engine this module owns: md-search is the default provider now, so
+  # without the pin the index path resolves for another engine.
+  export DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx
 }
 
 # ── Module structure ──────────────────────────────────────────────────────────
@@ -274,7 +277,7 @@ MOCK
   # `npm update -g` on a never-installed package is a silent no-op, and devbot
   # update never runs module install.sh — so update must fall back to install
   # when the binary is absent, or an adopting install (memory_search_provider
-  # absent => mdctx default) registers the MCP server with no binary.
+  # pinned to mdctx) registers the MCP server with no binary.
   _setup_sandbox
   _mock_npm
 

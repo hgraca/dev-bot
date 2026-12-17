@@ -571,13 +571,13 @@ JSONC_EOF
   }
 }
 JSONC_EOF
-  bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
+  DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx bash "${MODULE_DIR}/init.sh" "${PROJECT}" >/dev/null
   run v2 get "${CONFIG}" mcp.servers.mdctx
   assert_success
   assert_output --partial '"url": "http://127.0.0.1:18501/mcp"'
   assert_output --partial '"disabled": true'
 
-  run bash "${MODULE_DIR}/init.sh" "${PROJECT}"
+  run env DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx bash "${MODULE_DIR}/init.sh" "${PROJECT}"
   assert_success
   refute_output --partial 'refreshed stale MCP'
 }

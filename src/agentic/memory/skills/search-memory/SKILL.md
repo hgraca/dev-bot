@@ -22,9 +22,11 @@ When you need information, use right tool for question type:
 `search-memories` covers every recall question — it searches the project memory
 tree (`latent/`, `work/`, `thinking/` and `active/`), the shared global store,
 and any custom collection configured under `memory_collections`, using the
-configured engine (`memory_search_provider`, qmd or mdctx). Both engines are
-keyword-only (BM25); there is no semantic/vector route. The ACTIVE engine's skill (`devbot:qmd` / `devbot:mdctx`) is linked for
-engine-specific index maintenance, not for memory search.
+configured engine (`memory_search_provider`: md-search, mdctx or qmd; default
+md-search). md-search is semantic (local embeddings), while mdctx and qmd are
+keyword-only (BM25). The ACTIVE engine's skill (`devbot:md-search`,
+`devbot:mdctx` or `devbot:qmd`) is linked for engine-specific index
+maintenance, not for memory search.
 
 If `search-memories` returns no matches, read the note it appends: `index may be stale
 (<reason>)` means the index could not be refreshed, while a bare "no matches" means

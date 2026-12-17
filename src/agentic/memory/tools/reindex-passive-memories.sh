@@ -4,11 +4,13 @@
 # Canonical memory-index engine — the single source of truth for reindexing.
 #
 # Rebuilds the index for the engine selected by memory_search_provider:
-#   - qmd:   `qmd cleanup && qmd update`  (BM25-only — no embed; see ADR
-#            20260913072905-qmd-bm25-only-no-model-downloads)
-#   - mdctx: `mdctx build` of every configured collection — the project latent
-#            corpus, the global store, and custom collections (incremental +
-#            hash-cached)
+#   - qmd:       `qmd cleanup && qmd update` (BM25-only — no embed; see ADR
+#                20260913072905-qmd-bm25-only-no-model-downloads)
+#   - mdctx:     `mdctx build` of every configured collection — the project
+#                latent corpus, the global store, and custom collections
+#                (incremental + hash-cached)
+#   - md-search: `md-search index` of every configured collection into its own
+#                SQLite vector db (incremental, change-detected)
 #
 # Every caller funnels here, so adding a future engine means editing ONE place:
 #   - hooks.json (file.edited)                → default (background)
@@ -135,11 +137,11 @@ fi
 # a missing engine is a FATAL (the MCP tool relies on the loud failure; hooks
 # route it to memory-index.log, exactly as the previous .mcp.sh hook did).
 PROVIDER="$(_devbot_get_memory_search_provider "${WORKTREE}")"
-if [[ "${PROVIDER}" == "mdctx" ]]; then
-  ENGINE_BIN="mdctx"
-else
-  ENGINE_BIN="qmd"
-fi
+case "${PROVIDER}" in
+  md-search) ENGINE_BIN="md-search" ;;
+  mdctx) ENGINE_BIN="mdctx" ;;
+  *) ENGINE_BIN="qmd" ;;
+esac
 if ! command -v "${ENGINE_BIN}" >/dev/null 2>&1; then
   _fatal "${ENGINE_BIN} binary not found in PATH"
   exit 1
@@ -158,8 +160,13 @@ MEMORY_DIR="${DEVBOT_STATE_DIR}/memory"
 LATENT_DIR="${MEMORY_DIR}/latent"
 LOGS_DIR="${DEVBOT_STATE_DIR}/logs"
 GLOBAL_DIR="${DEV_BOT_ROOT}/storage/global-memories"
-PROJECT_INDEX="${WORKTREE}/.mdctx/context-index.json"
-GLOBAL_INDEX="${DEV_BOT_ROOT}/storage/.mdctx/context-index.json"
+if [[ "${PROVIDER}" == "md-search" ]]; then
+  PROJECT_INDEX="${WORKTREE}/.md-search/index.db"
+  GLOBAL_INDEX="${DEV_BOT_ROOT}/storage/.md-search/index.db"
+else
+  PROJECT_INDEX="${WORKTREE}/.mdctx/context-index.json"
+  GLOBAL_INDEX="${DEV_BOT_ROOT}/storage/.mdctx/context-index.json"
+fi
 LOG_FILE="${LOGS_DIR}/memory-index.log"
 BRANCH_RECORD="${LOGS_DIR}/memory-index-branch.json"
 
@@ -544,6 +551,13 @@ _indices_are_complete() {
     pairs="${pairs}${index}${tab}${path}"$'\n'
   done <<<"$(_collection_rows)"
   [[ -n "${pairs}" ]] || return 0
+  if [[ "${PROVIDER}" == "md-search" ]]; then
+    while IFS="${tab}" read -r key path kind _ index physical; do
+      [[ -d "${path}" ]] || continue
+      _devbot_md_search_index_valid "${index}" || return 1
+    done <<<"$(_collection_rows)"
+    return 0
+  fi
   python3 - "${pairs}" <<'PY'
 import json
 import os
@@ -574,9 +588,10 @@ PY
 # collection is rooted at the latent corpus.
 _index_record_matches() {
   [[ -f "${BRANCH_RECORD}" ]] || return 1
-  # mdctx publishes one JSON index per row; one that is missing, truncated or
-  # rooted elsewhere is covered by no record, so --ensure must rebuild it.
-  if [[ "${PROVIDER}" == "mdctx" ]]; then
+  # mdctx publishes one JSON index per row and md-search one SQLite db per row;
+  # an index that is missing or damaged is covered by no record, so --ensure
+  # must rebuild it.
+  if [[ "${PROVIDER}" == "mdctx" || "${PROVIDER}" == "md-search" ]]; then
     _indices_are_complete || return 1
   fi
   # What every row's corpus looks like now, so the record can be asked which of
@@ -786,7 +801,7 @@ _build_this_row() {
 }
 
 # Runs the selected engine's build. Sets PROJECT_BUILD_RC (project index build)
-# plus GLOBAL_BUILD_RC (mdctx global store) / CUSTOM_BUILD_RC (custom
+# plus GLOBAL_BUILD_RC (shared global store) / CUSTOM_BUILD_RC (custom
 # collections) / CLEANUP_BUILD_RC (qmd cleanup). Engine output goes to
 # stdout/stderr — callers redirect it to the log.
 _engine_build() {
@@ -796,7 +811,7 @@ _engine_build() {
   CLEANUP_BUILD_RC=0
   PROJECT_REGISTERED_PATH=""
   local key path kind physical index rc row_fp
-  if [[ "${PROVIDER}" == "mdctx" ]]; then
+  if [[ "${PROVIDER}" == "mdctx" || "${PROVIDER}" == "md-search" ]]; then
     while IFS="$(printf '\t')" read -r key path kind _ index physical; do
       [[ -d "${path}" ]] || continue
       _build_this_row "${path}" || continue
@@ -810,8 +825,12 @@ _engine_build() {
       # when the build succeeded: the record must describe the corpus the index
       # now covers, and a failed row is not covered by anything.
       row_fp="$(_current_corpus_fingerprint "${path}")"
-      # mdctx truncates -o in place: publish a sibling build instead.
-      _devbot_mdctx_build "${path}" "${index}"
+      if [[ "${PROVIDER}" == "mdctx" ]]; then
+        # mdctx truncates -o in place: publish a sibling build instead.
+        _devbot_mdctx_build "${path}" "${index}"
+      else
+        _devbot_md_search_build "${path}" "${index}"
+      fi
       rc=$?
       printf '[reindex-memories] %s: %s rc=%s\n' "${MODE}" "${key}" "${rc}"
       # The map is keyed by the row's identity — the (physical, index) pair the
@@ -878,7 +897,7 @@ _engine_build() {
 
 # Engine-neutral exit-code suffix for the log's "finished" marker.
 _engine_rc_suffix() {
-  if [[ "${PROVIDER}" == "mdctx" ]]; then
+  if [[ "${PROVIDER}" == "mdctx" || "${PROVIDER}" == "md-search" ]]; then
     printf 'project_rc=%s global_rc=%s' "${PROJECT_BUILD_RC}" "${GLOBAL_BUILD_RC}"
   else
     printf 'cleanup=%s update=%s' "${CLEANUP_BUILD_RC}" "${PROJECT_BUILD_RC}"
@@ -1081,6 +1100,9 @@ fi
 
 if [[ "${PROVIDER}" == "mdctx" ]]; then
   bg_message="mdctx build (configured collections) launched in background"
+  log_tag="MEMORY-INDEX"
+elif [[ "${PROVIDER}" == "md-search" ]]; then
+  bg_message="md-search index (configured collections) launched in background"
   log_tag="MEMORY-INDEX"
 else
   bg_message="qmd cleanup && qmd update launched in background"

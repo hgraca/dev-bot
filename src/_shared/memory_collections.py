@@ -54,6 +54,7 @@ PROJECT_KEY = "project"
 GLOBAL_KEY = "global"
 GLOBAL_COLLECTION = "dev-bot-global"
 CUSTOM_PREFIX = "dev-bot-custom-"
+MEMORY_PROVIDERS = ("qmd", "mdctx", "md-search")
 
 
 class CollectionConfigError(Exception):
@@ -198,9 +199,44 @@ def _physical(
     return f"{CUSTOM_PREFIX}{_corpus_digest(resolved)}"
 
 
+def _memory_search_provider(root: Path) -> str:
+    """The active memory-search engine (env override, then global config)."""
+    override = os.environ.get("DEVBOT_MEMORY_SEARCH_PROVIDER") or os.environ.get(
+        "SEARCH_MEMORIES_PROVIDER"
+    )
+    if override in MEMORY_PROVIDERS:
+        return override
+    try:
+        provider = _load_config(_global_config(root)).get("memory_search_provider")
+    except CollectionConfigError:
+        provider = None
+    return provider if provider in MEMORY_PROVIDERS else "md-search"
+
+
 def _index_for(
-    key: str, kind: str, project_root: Path, root: Path, source: str, resolved: str
+    key: str,
+    kind: str,
+    project_root: Path,
+    root: Path,
+    source: str,
+    resolved: str,
+    provider: str,
 ) -> str:
+    # md-search keeps one SQLite db per corpus; the keyword engines share the
+    # mdctx flat-index layout (qmd ignores this field and keeps its own store).
+    if provider == "md-search":
+        if kind == "project":
+            return str(project_root / ".md-search" / "index.db")
+        conventional = root / "storage" / "global-memories"
+        if kind == "global" and Path(resolved).resolve() == conventional.resolve():
+            return str(root / "storage" / ".md-search" / "index.db")
+        return str(
+            root
+            / "storage"
+            / ".md-search"
+            / "collections"
+            / f"{_corpus_digest(resolved)}.db"
+        )
     if kind == "project":
         return str(project_root / ".mdctx" / "context-index.json")
     if kind == "global":
@@ -290,8 +326,9 @@ def load_collections(
     }
 
     # A custom key that aliases a built-in root reuses the built-in identity:
-    # qmd rejects a second registration for the same path, and mdctx must not
-    # build a second index for it.
+    # qmd rejects a second registration for the same path, and the index
+    # engines must not build a second index for it.
+    provider = _memory_search_provider(root)
     builtin_identity: dict[str, tuple[str, str]] = {}
     for key in (PROJECT_KEY, GLOBAL_KEY):
         entry = merged[key]
@@ -299,7 +336,13 @@ def load_collections(
         builtin_identity[resolved_by_key[key]] = (
             _physical(key, project_root, entry["source"], resolved_by_key[key]),
             _index_for(
-                key, kind, project_root, root, entry["source"], resolved_by_key[key]
+                key,
+                kind,
+                project_root,
+                root,
+                entry["source"],
+                resolved_by_key[key],
+                provider,
             ),
         )
 
@@ -334,7 +377,7 @@ def load_collections(
         else:
             physical = _physical(key, project_root, entry["source"], resolved)
             index = _index_for(
-                key, kind, project_root, root, entry["source"], resolved
+                key, kind, project_root, root, entry["source"], resolved, provider
             )
         collections.append(
             {

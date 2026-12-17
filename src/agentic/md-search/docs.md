@@ -15,7 +15,7 @@ portable SQLite vector index and an in-process ONNX MiniLM model.
   user cache); no Ollama, LM Studio, Python, or embedding server required
 - **Portable SQLite vector index**: one `.db` per corpus, incremental and
   change-detected (added / modified / deleted files are reconciled)
-- **JSON output**: `md-search search --json` returns source, file, line range
+- **JSON output**: `md-search search -o json` returns source, file, line range
   and similarity score for agents
 
 ## How agents use it
@@ -61,6 +61,8 @@ the selected engine is wired.
 
 - **Bun runtime required**: the package runs on Bun, not Node.
 - **First use downloads the model**: about 24 MB for the default MiniLM profile.
+- **Model changes need a forced rebuild**: after changing the embedding model,
+  run `md-search index <corpus> --force --db-path <index>` for each index.
 - **No symlink following**: each real corpus needs its own index (the shared
   store and each project vault are indexed separately).
 - **Semantic scores are not keyword BM25 scores**: `search-memories` keeps its
