@@ -354,3 +354,134 @@ run_tool() {
     assert_output --partial "file.txt"
     assert_output --partial "**Upstream:**"
 }
+
+@test "polyrepo: root report summarises the registered child repositories" {
+  local poly="$BATS_TEST_TMPDIR/polyrepo"
+  mkdir -p "$poly"
+  git -C "$poly" init -q --initial-branch=main
+  git -C "$poly" config user.email "test@test.com"
+  git -C "$poly" config user.name "Test"
+  git -C "$poly" config commit.gpgsign false
+  printf '{"workspace": {"type": "polyrepo"}}\n' > "$poly/.devbot.project.jsonc"
+  git -C "$poly" add -A && git -C "$poly" commit -q -m root
+
+  local child="$BATS_TEST_TMPDIR/child-a"
+  git clone -q "$REPO" "$child"
+  git -C "$child" config user.email "test@test.com"
+  git -C "$child" config user.name "Test"
+  git -C "$child" config commit.gpgsign false
+  echo "dirty" >> "$child/file.txt"
+
+  local cfg="$BATS_TEST_TMPDIR/global.jsonc"
+  printf '{"projects": ["%s", "%s", "%s"]}\n' "$REPO" "$child" "$poly" > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --cwd "$poly"
+
+  assert_success
+  assert_output --partial "### Child Repositories"
+  assert_output --partial "**child-a**"
+  assert_output --partial '`main`, 1 changed'
+  assert_output --partial "child project(s)"
+}
+
+@test "repo: no child-repositories section outside a polyrepo" {
+  run_tool
+
+  assert_success
+  refute_output --partial "### Child Repositories"
+}
+
+@test "polyrepo: an inherited workspace.type does not make a checkout a root" {
+  local poly="$BATS_TEST_TMPDIR/poly-inherit"
+  mkdir -p "$poly"
+  git -C "$poly" init -q --initial-branch=main
+  git -C "$poly" config user.email "test@test.com"
+  git -C "$poly" config user.name "Test"
+  git -C "$poly" config commit.gpgsign false
+  printf '{"project_name": "poly"}\n' > "$poly/.devbot.project.jsonc"
+  git -C "$poly" add -A && git -C "$poly" commit -q -m root
+
+  local cfg="$BATS_TEST_TMPDIR/global-inherit.jsonc"
+  printf '{"workspace": {"type": "polyrepo"}, "projects": ["%s", "%s"]}\n' "$REPO" "$poly" > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --cwd "$poly"
+
+  assert_success
+  refute_output --partial "### Child Repositories"
+}
+
+@test "polyrepo: a root with no registered children still reports the workspace" {
+  local poly="$BATS_TEST_TMPDIR/poly-empty"
+  mkdir -p "$poly"
+  git -C "$poly" init -q --initial-branch=main
+  git -C "$poly" config user.email "test@test.com"
+  git -C "$poly" config user.name "Test"
+  git -C "$poly" config commit.gpgsign false
+  printf '{"workspace": {"type": "polyrepo"}}\n' > "$poly/.devbot.project.jsonc"
+  git -C "$poly" add -A && git -C "$poly" commit -q -m root
+
+  local cfg="$BATS_TEST_TMPDIR/global-empty.jsonc"
+  printf '{"projects": ["%s"]}\n' "$poly" > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --cwd "$poly"
+
+  assert_success
+  assert_output --partial "### Child Repositories"
+  assert_output --partial "_(no registered child projects)_"
+}
+
+@test "polyrepo: a child with no upstream renders no upstream" {
+  local poly="$BATS_TEST_TMPDIR/poly-noup"
+  mkdir -p "$poly"
+  git -C "$poly" init -q --initial-branch=main
+  git -C "$poly" config user.email "test@test.com"
+  git -C "$poly" config user.name "Test"
+  git -C "$poly" config commit.gpgsign false
+  printf '{"workspace": {"type": "polyrepo"}}\n' > "$poly/.devbot.project.jsonc"
+  git -C "$poly" add -A && git -C "$poly" commit -q -m root
+
+  local child="$BATS_TEST_TMPDIR/child-noup"
+  mkdir -p "$child"
+  git -C "$child" init -q --initial-branch=main
+  git -C "$child" config user.email "test@test.com"
+  git -C "$child" config user.name "Test"
+  git -C "$child" config commit.gpgsign false
+  echo "x" > "$child/x.txt"
+  git -C "$child" add -A && git -C "$child" commit -q -m child
+
+  local cfg="$BATS_TEST_TMPDIR/global-noup.jsonc"
+  printf '{"projects": ["%s", "%s"]}\n' "$child" "$poly" > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --cwd "$poly"
+
+  assert_success
+  assert_output --partial "no upstream"
+}
+
+@test "polyrepo: untracked files inside a new directory are counted individually" {
+  local poly="$BATS_TEST_TMPDIR/poly-untracked"
+  mkdir -p "$poly"
+  git -C "$poly" init -q --initial-branch=main
+  git -C "$poly" config user.email "test@test.com"
+  git -C "$poly" config user.name "Test"
+  git -C "$poly" config commit.gpgsign false
+  printf '{"workspace": {"type": "polyrepo"}}\n' > "$poly/.devbot.project.jsonc"
+  git -C "$poly" add -A && git -C "$poly" commit -q -m root
+
+  local child="$BATS_TEST_TMPDIR/child-untracked"
+  mkdir -p "$child/newdir"
+  git -C "$child" init -q --initial-branch=main
+  git -C "$child" config user.email "test@test.com"
+  git -C "$child" config user.name "Test"
+  git -C "$child" config commit.gpgsign false
+  echo "a" > "$child/newdir/a.txt"
+  echo "b" > "$child/newdir/b.txt"
+
+  local cfg="$BATS_TEST_TMPDIR/global-untracked.jsonc"
+  printf '{"projects": ["%s", "%s"]}\n' "$child" "$poly" > "$cfg"
+
+  run env DEV_BOT_GLOBAL_CONFIG="$cfg" bash "$TOOL" --cwd "$poly"
+
+  assert_success
+  assert_output --partial "2 changed"
+}

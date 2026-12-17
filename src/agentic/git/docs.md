@@ -36,6 +36,9 @@ Everything an agent needs to make safe, reviewable commits — and to inspect or
 - Staged diff (summary + full)
 - Commits ahead of `origin/HEAD`
 - Index integrity check (`git fsck`)
+- At a polyrepo root (`workspace.type: "polyrepo"` in the checkout's own
+  `.devbot.project.jsonc`), a **Child Repositories** summary: each registered child project's
+  branch, changed-file count and upstream state
 
 ## How agents use it
 

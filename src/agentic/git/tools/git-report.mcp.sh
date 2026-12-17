@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ---
-# description: Capture a snapshot of the current git state — branch, default branch, recent commits, status, staged diff, branch-unique commits, index integrity — or, with --commits RANGE, one stat block per commit in a revision range
+# description: Capture a snapshot of the current git state — branch, default branch, recent commits, status, staged diff, branch-unique commits, index integrity, and at a polyrepo root each registered child's branch, changes and upstream — or, with --commits RANGE, one stat block per commit in a revision range
 # ---
 # =============================================================================
 # src/agentic/git/tools/git-report.mcp.sh

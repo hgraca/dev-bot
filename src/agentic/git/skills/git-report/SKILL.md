@@ -36,7 +36,10 @@ No format parameters — output is always Markdown.
 
 In a polyrepo project, pass `<owner>` positionally (or `--cwd <owner>`) — from
 `devbot tool project-for-path <path>` — the default inspects the session
-project, which is the container repository.
+project, which is the container repository. At the polyrepo root itself the
+report adds a **Child Repositories** summary — each registered child's branch,
+changed-file count and upstream state — so the root's single commit is not the
+only signal.
 
 ## Output Sections
 
@@ -49,6 +52,7 @@ project, which is the container repository.
 | **Staged Changes (full diff)**       | `git diff --staged` output (in diff code block)                                     |
 | **Commits Unique to Current Branch** | Commits on the current branch not present on the default branch (`<default>..HEAD`) |
 | **Index Integrity**                  | Missing objects from `git fsck --full`                                              |
+| **Child Repositories**               | Polyrepo root only: each registered child's branch, changes, upstream               |
 
 ## Usage Guidelines
 

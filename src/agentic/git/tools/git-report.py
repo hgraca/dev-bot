@@ -44,6 +44,51 @@ def run(cmd: list[str], cwd: str | None = None) -> tuple[str, int]:
         return "(git not found)", 1
 
 
+def _workspace_type(root: str, inherit: bool = True) -> str:
+    """The `workspace.type` for a checkout; `inherit` falls back to global."""
+    if resolve_project is None:
+        return ""
+    config = resolve_project._default_config() if inherit else ""
+    return (
+        resolve_project.resolve_setting(
+            config, root, "type", "", section="workspace"
+        )
+        or ""
+    )
+
+
+def _child_summaries(root: str, workspace_type: str) -> list[dict]:
+    """One state row per registered child project of a polyrepo root."""
+    if resolve_project is None or workspace_type != "polyrepo":
+        return []
+    projects = resolve_project.load_projects(resolve_project._default_config())
+    here = os.path.realpath(root)
+    children = []
+    for path in projects:
+        if not isinstance(path, str) or not os.path.isdir(path):
+            continue
+        if os.path.realpath(path) == here or _workspace_type(path, inherit=False) == "polyrepo":
+            continue
+        branch, rc = run(["git", "branch", "--show-current"], cwd=path)
+        if rc != 0:
+            continue
+        status, _ = run(["git", "status", "--porcelain", "-uall"], cwd=path)
+        upstream, urc = run(
+            ["git", "rev-list", "--left-right", "--count", "@{upstream}...HEAD"],
+            cwd=path,
+        )
+        children.append(
+            {
+                "name": os.path.basename(path.rstrip("/")),
+                "path": path,
+                "branch": branch or "(detached)",
+                "changes": len([l for l in status.splitlines() if l.strip()]),
+                "upstream": upstream if urc == 0 else "",
+            }
+        )
+    return sorted(children, key=lambda child: child["name"])
+
+
 def collect(log_count: int, cwd: str | None = None) -> dict:
     """Collect all git state into a structured dict."""
     # Ensure origin/HEAD is resolved (best-effort, ignore failure)
@@ -113,8 +158,11 @@ def collect(log_count: int, cwd: str | None = None) -> dict:
         line for line in fsck_out.splitlines() if "missing" in line
     )
 
+    # inherited polyrepo types every child too, so only a local one is a root
+    declared_type = _workspace_type(repo_root, inherit=False)
     return {
         "repository": repo_root,
+        "workspace_type": declared_type,
         "current_branch": current_branch,
         "default_branch": default_branch,
         "default_branch_local": default_branch_local,
@@ -126,6 +174,7 @@ def collect(log_count: int, cwd: str | None = None) -> dict:
         "staged_diff": staged_diff,
         "unique_commits": unique_commits,
         "fsck_missing": fsck_missing,
+        "children": _child_summaries(repo_root, declared_type),
     }
 
 
@@ -205,6 +254,29 @@ def render_markdown(data: dict) -> str:
     else:
         lines.append("**Upstream:** _(none set)_")
     lines.append("")
+
+    if data.get("workspace_type") == "polyrepo":
+        children = data.get("children") or []
+        lines.append(
+            f"**Workspace:** polyrepo — {len(children)} child project(s)"
+        )
+        lines.append("")
+        lines.append("### Child Repositories")
+        lines.append("")
+        if children:
+            for child in children:
+                state = f"{child['changes']} changed"
+                if child["upstream"]:
+                    behind, ahead = child["upstream"].split()
+                    state += f", {ahead} ahead / {behind} behind"
+                else:
+                    state += ", no upstream"
+                lines.append(
+                    f"- **{child['name']}** — `{child['branch']}`, {state}"
+                )
+        else:
+            lines.append("_(no registered child projects)_")
+        lines.append("")
 
     lines.append("### Recent Commits")
     lines.append("")
