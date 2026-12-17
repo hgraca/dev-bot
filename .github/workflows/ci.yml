@@ -34,20 +34,20 @@ jobs:
       - run: make lint
 
   # The BATS suite is ~99% of the test runtime, and one job spends most of its
-  # wall clock with a worker idle. Running it as nine parallel jobs — one matrix
-  # slice each — brings the suite down to about a ninth of the time. The split is
+  # wall clock with a worker idle. Running it as ten parallel jobs — one matrix
+  # slice each — brings the suite down to about a tenth of the time. The split is
   # computed by `make test-bats-slice` from the files in git, so a new test file
   # is picked up without editing this workflow.
   test-slice:
-    name: test-slice (${{ matrix.slice }}/9)
+    name: test-slice (${{ matrix.slice }}/10)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       # A failing slice must not cancel the others: the run should report all
-      # nine results, not just the first one to go red.
+      # ten results, not just the first one to go red.
       fail-fast: false
       matrix:
-        slice: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        slice: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     env:
       DEV_BOT_ROOT: ${{ github.workspace }}
     steps:
@@ -73,7 +73,7 @@ jobs:
           git config --global user.name "devbot CI"
           git config --global user.email "ci@devbot.local"
           bash src/tools/devbot-cli/init.sh "$GITHUB_WORKSPACE"
-      - name: Run BATS slice ${{ matrix.slice }}/9
+      - name: Run BATS slice ${{ matrix.slice }}/10
         run: |
           start=$(date +%s%3N)
           status=0
@@ -114,7 +114,7 @@ jobs:
       - name: Every slice stayed within the budget
         env:
           BUDGET_SECONDS: 180
-          EXPECTED_SLICES: 9
+          EXPECTED_SLICES: 10
         run: |
           found=0
           failed=0

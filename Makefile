@@ -141,14 +141,14 @@ audit: ## Audit cc and oc in parallel (both reports required to fix)
 test: test-bats test-ts test-py ## Run the full test suite
 
 # CI runs the BATS suite as N parallel jobs (a build matrix in ci.yml) to bring
-# the wall clock down to about a ninth of a full run. bin/test-slices.sh
+# the wall clock down to about a tenth of a full run. bin/test-slices.sh
 # computes the slices from the files git knows about, never from a list, so a
 # new test file cannot be silently skipped; bin/tests/ci_slices_tests.bats
 # guards both that partition and the handoff to bats below.
 # SLICES is how many jobs the workflow starts — keep it in step with the matrix.
-SLICES ?= 9
+SLICES ?= 10
 
-test-bats-slice: ## Run one CI slice of the BATS suite (set SLICE to 1..9)
+test-bats-slice: ## Run one CI slice of the BATS suite (set SLICE to 1..10)
 	@tmp="$$(mktemp)"; \
 	trap 'rm -f "$$tmp"' EXIT; \
 	bin/test-slices.sh "$${SLICE:-}" "$(SLICES)" > "$$tmp" || exit 2; \
