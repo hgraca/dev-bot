@@ -113,7 +113,7 @@ jobs:
           path: slice-times
       - name: Every slice stayed within the budget
         env:
-          BUDGET_SECONDS: 240
+          BUDGET_SECONDS: 180
           EXPECTED_SLICES: 9
         run: |
           found=0
