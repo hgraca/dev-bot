@@ -10,7 +10,7 @@
 #
 # Usage: bin/test-slices.sh <slice> [slices]
 #   slice   1-based slice number to print
-#   slices  number of slices to split into (default 3)
+#   slices  number of slices to split into (default 9)
 #
 # Paths are printed one per line, spaces and all, so a filename containing a
 # newline is not supported — as with the rest of the line-oriented tooling here.
@@ -21,13 +21,13 @@
 
 set -euo pipefail
 
-readonly SLICES_DEFAULT=3
+readonly SLICES_DEFAULT=9
 
 # A file's runtime is not proportional to its case count: a case that inits a
 # harness, runs docker or shells out to the devbot CLI costs an order of
 # magnitude more than a pure assertion. Weight a file by its cases plus one per
 # 4 KB of test code — the size stands in for the shell-outs a large file
-# accumulates — and the constant was tuned against CI timings so the three jobs
+# accumulates — and the constant was tuned against CI timings so the jobs
 # finish together.
 readonly BYTES_PER_WEIGHT_UNIT=4096
 
