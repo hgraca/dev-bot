@@ -21,6 +21,27 @@ setup() {
 
   SANDBOX="$(mktemp -d)"
   printf '{}\n' > "${SANDBOX}/.devbot.global.jsonc"
+
+  # A free consecutive port pair on the host: the tests assert allocation order
+  # from the gateway base, and a live session's gateways may hold the default.
+  PORT_BASE="$(python3 - <<'PY'
+import socket
+for _ in range(50):
+    first = socket.socket()
+    first.bind(("127.0.0.1", 0))
+    base = first.getsockname()[1]
+    second = socket.socket()
+    try:
+        second.bind(("127.0.0.1", base + 1))
+        print(base)
+        break
+    except OSError:
+        pass
+    finally:
+        first.close()
+        second.close()
+PY
+)"
 }
 
 teardown() {
@@ -159,7 +180,7 @@ _launch() {
   local mockbin="$1" project="$2"
   shift 2
   run env PATH="${mockbin}:${PATH}" DEV_BOT_ROOT="${SANDBOX}" \
-    SONARQUBE_TOKEN=tok_secret "$@" \
+    SONARQUBE_TOKEN=tok_secret SONARQUBE_PORT_BASE="${PORT_BASE}" "$@" \
     bash -c "cd '${project}' && bash '${MODULE_DIR}/serve.mcp.sh'"
 }
 
@@ -197,7 +218,7 @@ _compose_files() {
   grep -Fxq 'name: devbot' "${compose}" || fail "compose project devbot missing"
   grep -q '    image: sonarsource/sonarqube-mcp:' "${compose}" || fail "image missing"
   grep -Fxq '    pull_policy: missing' "${compose}" || fail "lazy pull missing"
-  grep -Fq '      - "127.0.0.1:18600:8080"' "${compose}" || fail "published port missing"
+  grep -Fq "      - \"127.0.0.1:${PORT_BASE}:8080\"" "${compose}" || fail "published port missing"
   grep -Fq "        source: \"${project}\"" "${compose}" || fail "workspace mount missing"
   grep -Fq '        target: /app/mcp-workspace' "${compose}" || fail "workspace target missing"
   grep -Fq '        read_only: true' "${compose}" || fail "workspace mount not read-only"
@@ -220,7 +241,7 @@ _compose_files() {
     || fail "compose up not invoked for the rendered file"
   grep -Fq "PWD=$(dirname "${compose}")" "${SANDBOX}/docker.log" || fail "compose not run in runtime dir"
   grep -q 'bridge.ts' "${SANDBOX}/bun.log" || fail "bridge not exec'd"
-  grep -Fq 'http://127.0.0.1:18600/mcp' "${SANDBOX}/bun.log" || fail "bridge URL wrong"
+  grep -Fq "http://127.0.0.1:${PORT_BASE}/mcp" "${SANDBOX}/bun.log" || fail "bridge URL wrong"
 }
 
 @test "serve.mcp.sh persists each project's port and allocates the next one" {
@@ -241,13 +262,13 @@ _compose_files() {
   local first_port second_port
   first_port="$(cat "${SANDBOX}/storage/sonarqube"/alpha-*/port)"
   second_port="$(cat "${SANDBOX}/storage/sonarqube"/beta-*/port)"
-  [ "${first_port}" = "18600" ] || fail "first project port wrong: ${first_port}"
-  [ "${second_port}" = "18601" ] || fail "second project port wrong: ${second_port}"
+  [ "${first_port}" = "${PORT_BASE}" ] || fail "first project port wrong: ${first_port}"
+  [ "${second_port}" = "$((PORT_BASE + 1))" ] || fail "second project port wrong: ${second_port}"
 
   local first_compose second_compose
   first_compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/alpha-*/docker-compose.yml')"
   second_compose="$(find "${SANDBOX}/storage/sonarqube" -path '*/beta-*/docker-compose.yml')"
-  grep -Fq "127.0.0.1:18600:8080" "${first_compose}" || fail "first project did not keep its port"
+  grep -Fq "127.0.0.1:${PORT_BASE}:8080" "${first_compose}" || fail "first project did not keep its port"
   grep -qE '^  sonarqube-mcp-alpha-[0-9a-f]{16}-[0-9a-f]{16}:$' "${first_compose}" \
     || fail "alpha service key missing"
   grep -qE '^  sonarqube-mcp-beta-[0-9a-f]{16}-[0-9a-f]{16}:$' "${second_compose}" \
@@ -382,8 +403,8 @@ _compose_files() {
 
   _launch "${mockbin}" "${project}"
   assert_success
-  [ "$(cat "${SANDBOX}/storage/sonarqube"/retaken-*/port)" = "18600" ] \
-    || fail "initial allocation not 18600"
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/retaken-*/port)" = "${PORT_BASE}" ] \
+    || fail "initial allocation not ${PORT_BASE}"
   # Container stopped but persisted port still recorded.
   echo false > "${SANDBOX}/container.state"
 
@@ -391,11 +412,11 @@ _compose_files() {
   python3 -c '
 import socket, sys, time
 s = socket.socket()
-s.bind(("127.0.0.1", 18600))
+s.bind(("127.0.0.1", int(sys.argv[2])))
 s.listen(1)
 open(sys.argv[1], "w").close()
 time.sleep(30)
-' "${ready}" &
+' "${ready}" "${PORT_BASE}" &
   pid=$!
   local i
   for i in $(seq 1 50); do
@@ -406,7 +427,7 @@ time.sleep(30)
   kill "${pid}" 2>/dev/null || true
   wait "${pid}" 2>/dev/null || true
   assert_success
-  [ "$(cat "${SANDBOX}/storage/sonarqube"/retaken-*/port)" = "18601" ] \
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/retaken-*/port)" = "$((PORT_BASE + 1))" ] \
     || fail "retaken persisted port was not reallocated"
 }
 
@@ -415,14 +436,14 @@ time.sleep(30)
   mockbin="$(_mockbin)"
   stale="${SANDBOX}/storage/sonarqube/old-12345678"
   mkdir -p "${stale}"
-  printf '18600' > "${stale}/port"
+  printf '%s' "${PORT_BASE}" > "${stale}/port"
   printf '%s/does-not-exist' "${SANDBOX}" > "${stale}/project"
   project="${SANDBOX}/work/reclaim"
   _make_project "${project}" "reclaim"
 
   _launch "${mockbin}" "${project}"
   assert_success
-  [ "$(cat "${SANDBOX}/storage/sonarqube"/reclaim-*/port)" = "18600" ] \
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/reclaim-*/port)" = "${PORT_BASE}" ] \
     || fail "stale allocation was not reclaimed"
 }
 
@@ -435,11 +456,11 @@ time.sleep(30)
   python3 -c '
 import socket, sys, time
 s = socket.socket()
-s.bind(("127.0.0.1", 18600))
+s.bind(("127.0.0.1", int(sys.argv[2])))
 s.listen(1)
 open(sys.argv[1], "w").close()
 time.sleep(30)
-' "${ready}" &
+' "${ready}" "${PORT_BASE}" &
   pid=$!
   local i
   for i in $(seq 1 50); do
@@ -451,7 +472,7 @@ time.sleep(30)
   kill "${pid}" 2>/dev/null || true
   wait "${pid}" 2>/dev/null || true
   assert_success
-  [ "$(cat "${SANDBOX}/storage/sonarqube"/bound-*/port)" = "18601" ] \
+  [ "$(cat "${SANDBOX}/storage/sonarqube"/bound-*/port)" = "$((PORT_BASE + 1))" ] \
     || fail "bound port was not skipped"
 }
 
