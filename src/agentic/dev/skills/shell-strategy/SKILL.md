@@ -14,6 +14,15 @@ the command, not after it times out. Which channels exist depends on the harness
 | opencode v2 | one `shell` tool — no PTY; carries `timeout` and `background` options                        |
 | claudecode  | its shell tool, with background execution for long runs                                      |
 
+> **opencode v2 — read these three first; the PTY sections below do not apply to you:**
+>
+> 1. A known-long command (suite, build, install) gets an explicit `timeout` in ms — the default 120 s
+>    is too short. Must outlive the turn? `background: true`, end the turn, read the notification.
+> 2. Never end a long run with `| tail`, `| head` or `> file` — the output is lost and the run has to
+>    be repeated. Let the tool truncate it.
+> 3. `devbot tool wait` on the background channel replaces `sleep`; `gh-deploy-watch` / `gh-pr-watch`
+>    replace any hand-rolled `gh run watch` loop.
+
 ## When to Apply
 
 - Any time you run a shell command — including from inside a skill or workflow.
