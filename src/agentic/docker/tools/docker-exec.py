@@ -7,7 +7,8 @@ it from the compose project instead — by service name, or the only running
 container — and execs there.
 
 Exit codes: 0 the command ran and succeeded, its own exit code otherwise,
-2 usage, 3 no or ambiguous target.
+1 docker/compose failure or an ambiguous compose file, 2 usage, 3 no or
+ambiguous target.
 
 Usage:
     docker-exec.py php artisan migrate
@@ -47,10 +48,78 @@ def docker(args: list[str], cwd: str | None = None) -> tuple[str, int, str]:
         return "", 1, "docker timed out"
 
 
+STANDARD_COMPOSE_NAMES = (
+    "compose.yaml",
+    "compose.yml",
+    "docker-compose.yaml",
+    "docker-compose.yml",
+    "compose.override.yaml",
+    "compose.override.yml",
+    "docker-compose.override.yaml",
+    "docker-compose.override.yml",
+)
+COMPOSE_SUBDIRS = (".docker", "docker")
+
+
+def _env_declares(root: str, key: str) -> bool:
+    """True when the project's root .env assigns `key`."""
+    try:
+        with open(os.path.join(root, ".env"), encoding="utf-8") as handle:
+            return any(line.strip().startswith(key + "=") for line in handle)
+    except OSError:
+        return False
+
+
+def compose_file_args(cwd: str | None) -> list[str]:
+    """`-f` args when the project keeps its compose file off the root.
+
+    Compose takes the project directory from the first compose file, so
+    `--project-directory` pins it to the root (.env, project name).
+    """
+    if os.environ.get("COMPOSE_FILE"):
+        return []
+    root = os.path.abspath(cwd or os.getcwd())
+    if any(os.path.isfile(os.path.join(root, name)) for name in STANDARD_COMPOSE_NAMES):
+        return []
+    if _env_declares(root, "COMPOSE_FILE"):
+        return []
+    found: list[tuple[str, list[str]]] = []
+    for sub in COMPOSE_SUBDIRS:
+        directory = os.path.join(root, sub)
+        if not os.path.isdir(directory):
+            continue
+        candidates = sorted(
+            os.path.join(directory, name)
+            for name in os.listdir(directory)
+            if name.endswith((".yml", ".yaml")) and "compose" in name
+        )
+        if candidates:
+            found.append((sub, candidates))
+    if not found:
+        return []
+    if len(found) > 1:
+        listing = ", ".join(sub for sub, _ in found)
+        raise SystemExit(
+            f"ERROR: compose files in several directories ({listing}) — set COMPOSE_FILE"
+        )
+    sub, candidates = found[0]
+    base = [f for f in candidates if "override" not in os.path.basename(f)]
+    overrides = [f for f in candidates if "override" in os.path.basename(f)]
+    if len(base) != 1:
+        listing = ", ".join(os.path.relpath(f, root) for f in candidates)
+        raise SystemExit(
+            f"ERROR: no single base compose file under {sub}/ ({listing}) — set COMPOSE_FILE"
+        )
+    args = ["--project-directory", root]
+    for path in base + overrides:
+        args += ["-f", path]
+    return args
+
+
 def running_containers(cwd: str | None) -> list[dict]:
     """Compose containers for the project, running ones first."""
     out, rc, err = docker(
-        ["compose", "ps", "--format", "json", "--all"], cwd=cwd
+        ["compose", *compose_file_args(cwd), "ps", "--format", "json", "--all"], cwd=cwd
     )
     if rc != 0:
         raise SystemExit(f"FATAL: cannot list compose containers: {err or out}")

@@ -22,7 +22,7 @@ setup() {
 printf '%s\\n' "\$@" >>"$RECORD"
 printf 'PWD=%s\\n' "\$PWD" >>"$RECORD"
 case "\$*" in
-  "compose ps"*) printf '%s\\n' "\${DOCKER_PS_ROWS:-}" ;;
+  "compose "*) printf '%s\\n' "\${DOCKER_PS_ROWS:-}" ;;
   "exec "*) exit 0 ;;
   *) exit 0 ;;
 esac
@@ -111,4 +111,94 @@ STUB
     run bash "$TOOL" php -v
     assert_equal "$status" 3
     assert_output --partial "no running container"
+}
+
+@test "compose file under .docker/ is found and passed with -f" {
+    local proj="$BATS_TEST_TMPDIR/proj"
+    mkdir -p "$proj/.docker"
+    : > "$proj/.docker/compose.dev.yml"
+    proj="$(cd "$proj" && pwd -P)"
+    export DOCKER_PS_ROWS='{"Name":"proj-app-1","Service":"app","State":"running"}'
+
+    run bash "$TOOL" --path "$proj" --list
+
+    assert_success
+    assert_output --partial "proj-app-1"
+    run cat "$RECORD"
+    assert_output --partial "compose"
+    grep -Fxq -- "-f" "$RECORD"
+    assert_output --partial ".docker/compose.dev.yml"
+    assert_output --partial "--project-directory"
+    # Compose takes the project dir from the -f file; pinned back to the root
+    assert_output --partial "$proj"
+}
+
+@test "a root compose file needs no -f override" {
+    local proj="$BATS_TEST_TMPDIR/proj"
+    mkdir -p "$proj"
+    : > "$proj/compose.yml"
+    proj="$(cd "$proj" && pwd -P)"
+    export DOCKER_PS_ROWS='{"Name":"proj-app-1","Service":"app","State":"running"}'
+
+    run bash "$TOOL" --path "$proj" --list
+
+    assert_success
+    run cat "$RECORD"
+    run grep -Fxq -- "-f" "$RECORD"
+    assert_failure
+    run grep -Fxq -- "--project-directory" "$RECORD"
+    assert_failure
+}
+
+@test "a root .env COMPOSE_FILE is honoured instead of an injected -f" {
+    local proj="$BATS_TEST_TMPDIR/proj"
+    mkdir -p "$proj/.docker"
+    : > "$proj/.docker/compose.dev.yml"
+    printf 'COMPOSE_FILE=.docker/compose.dev.yml\n' > "$proj/.env"
+    proj="$(cd "$proj" && pwd -P)"
+    export DOCKER_PS_ROWS='{"Name":"proj-app-1","Service":"app","State":"running"}'
+
+    run bash "$TOOL" --path "$proj" --list
+
+    assert_success
+    run grep -Fxq -- "-f" "$RECORD"
+    assert_failure
+}
+
+@test "compose files in .docker/ and docker/ refuse instead of guessing" {
+    local proj="$BATS_TEST_TMPDIR/proj"
+    mkdir -p "$proj/.docker" "$proj/docker"
+    : > "$proj/.docker/compose.yml"
+    : > "$proj/docker/compose.yml"
+    proj="$(cd "$proj" && pwd -P)"
+
+    run bash "$TOOL" --path "$proj" --list
+
+    assert_equal "$status" 1
+    assert_output --partial "several directories"
+}
+
+@test "a lone compose.override.yml is named as having no base file" {
+    local proj="$BATS_TEST_TMPDIR/proj"
+    mkdir -p "$proj/.docker"
+    : > "$proj/.docker/compose.override.yml"
+    proj="$(cd "$proj" && pwd -P)"
+
+    run bash "$TOOL" --path "$proj" --list
+
+    assert_equal "$status" 1
+    assert_output --partial "no single base compose file"
+}
+
+@test "several compose files under .docker/ refuse instead of guessing" {
+    local proj="$BATS_TEST_TMPDIR/proj"
+    mkdir -p "$proj/.docker"
+    : > "$proj/.docker/compose.yml"
+    : > "$proj/.docker/compose.dev.yml"
+    proj="$(cd "$proj" && pwd -P)"
+
+    run bash "$TOOL" --path "$proj" --list
+
+    assert_equal "$status" 1
+    assert_output --partial "no single base compose file"
 }
