@@ -84,6 +84,7 @@ earlier reading, or the size of the remaining task list are not. Treat it as a c
 
 - If a tool call fails or a needed tool is unavailable (error, missing permission, timeout, unexpected empty result), flag the issue to the user immediately and ask for instructions — never silently work around it or proceed on a guess.
 - If the project uses a container for development, execute all shell commands inside the container (via `make` targets or `docker exec`), never on the host — avoids file-permission issues and keeps the agent constrained to the project environment.
+- **Remove a throwaway container when its purpose is served.** A `docker run` started for debugging or verification carries `--label com.devbot.throwaway=true --label com.devbot.root_session=${DEV_BOT_ROOT_SESSION_ID:-$DEV_BOT_SESSION_ID}`, and is removed with `docker rm -f` once its evidence is gathered (`--rm` covers one-shot runs) — wrap-up (`devbot:reconcile-work`) is the last resort for what a session left behind.
 - Execute all work inline — no subagent delegation.
 - Return context report even when results are sparse — include Summary noting what is missing.
 

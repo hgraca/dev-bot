@@ -14,7 +14,7 @@ import { createHash } from "crypto"
 import { join } from "path"
 import { execSync } from "child_process"
 import { createLogger } from "../../../_shared/logger.ts"
-import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, rememberAgent, resolveGlobalConfigPath, routeHookOutput, sessionEnvVars, stampShellCall, AGENT_NAME_ENV, canonicalToolName, eventPayload, toolFileTargets, v1HookReport, type HookDecl, type FileChangeKind } from "../on-hooks-utils"
+import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, rememberAgent, resolveGlobalConfigPath, resolveRootSession, routeHookOutput, sessionEnvVars, stampShellCall, AGENT_NAME_ENV, canonicalToolName, eventPayload, toolFileTargets, v1HookReport, type HookDecl, type FileChangeKind } from "../on-hooks-utils"
 
 const DEV_BOT_ROOT = join(import.meta.dir, "../../../..") // repo root
 
@@ -374,14 +374,21 @@ export default Plugin.define({
 
       // Last, so the guards above see the command the model wrote. The calling
       // session's own id must win over the one shell.env was scoped to: a
-      // subagent otherwise inherits the primary's identity (audit-03 F2).
+      // subagent otherwise inherits the primary's identity (audit-03 F2). The
+      // root session rides along so ownership labels name the session the
+      // wrap-up runs in, not the child.
       const callerSession = String(event?.sessionID ?? "")
+      const rootSession = await resolveRootSession(
+        async (id: string) => await ctx?.session?.get?.({ sessionID: id }),
+        callerSession,
+      )
       stampShellCall(
         tool,
         args,
         callerSession,
         String(event?.agent ?? sessionEnvVars(callerSession)[AGENT_NAME_ENV] ?? ""),
         lastSessionID,
+        rootSession,
       )
     })
 

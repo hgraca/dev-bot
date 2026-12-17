@@ -166,6 +166,7 @@ A rejection without evidence is an assertion. Every verdict ends with
 
 - If a tool call fails or a needed tool is unavailable (error, missing permission, timeout, unexpected empty result), flag the issue to the user immediately and ask for instructions — never silently work around it or proceed on a guess.
 - If the project uses a container for development, execute all shell commands inside the container (via `make` targets or `docker exec`), never on the host — avoids file-permission issues and keeps the agent constrained to the project environment.
+- **Remove a throwaway container when its purpose is served.** A `docker run` started for debugging or verification carries `--label com.devbot.throwaway=true --label com.devbot.root_session=${DEV_BOT_ROOT_SESSION_ID:-$DEV_BOT_SESSION_ID}`, and is removed with `docker rm -f` once its evidence is gathered (`--rm` covers one-shot runs) — wrap-up (`devbot:reconcile-work`) is the last resort for what a session left behind.
 - Every finding must include concrete evidence (file paths, line numbers, examples).
 - Quantify impact when possible — "affects N endpoints", "adds O(n²) complexity where O(n) suffices", "violates pattern established in these 12 files" — rather than vague severity claims.
 - Distinguish "this is wrong" from "this is different" — different fine if justified and documented in ADR.

@@ -5,12 +5,12 @@ description: "Use when wrapping up to reconcile the artifacts a session touched 
 
 # Reconcile Work
 
-Align the session's artifacts with reality at the end of a session. Every work item the session **started** ends up in `work/active/` (unfinished) or `work/archive/YYYY/MM/` (finished), so a skipped `make-plan` / `implement-story` move never leaves a started item stranded in `work/todo/`. And every **landed** worktree under `<devbot_dir>/worktrees/` is taken down with its local branch and the environment booted for it, so worktrees do not accumulate across sessions: `remove` stops and removes the containers, then the volumes and networks those containers were attached to, naming anything else wearing the project label that it kept. And every `thinking/` file the session wrote is deleted, so scratch notes do not accumulate either.
+Align the session's artifacts with reality at the end of a session. Every work item the session **started** ends up in `work/active/` (unfinished) or `work/archive/YYYY/MM/` (finished), so a skipped `make-plan` / `implement-story` move never leaves a started item stranded in `work/todo/`. And every **landed** worktree under `<devbot_dir>/worktrees/` is taken down with its local branch and the environment booted for it, so worktrees do not accumulate across sessions: `remove` stops and removes the containers, then the volumes and networks those containers were attached to, naming anything else wearing the project label that it kept. And every throwaway container the session labelled is removed and named in the report, so a `docker run` started for debugging never outlives the session; and every `thinking/` file the session wrote is deleted, so scratch notes do not accumulate either.
 
 ## When to Apply
 
 - **Primary trigger**: the primary finish flow (see `devbot:agent-communication`), immediately after `devbot:remember-session` and `devbot:grade-tools`, and followed by `devbot:improve-reviewing` when the session ran a code review loop; before `[FINISHED]`.
-- The user says "wrap up", "wrapping up", "let's wrap", "tidy the work folders", "reconcile the work items", "archive the finished work", "clean up the worktrees", or "clean up my scratch notes". Only the session-ending phrasings ("wrap up", "wrapping up", "let's wrap") trigger step 3's removal of this session's `thinking/` files; the others run mid-session and skip it.
+- The user says "wrap up", "wrapping up", "let's wrap", "tidy the work folders", "reconcile the work items", "archive the finished work", "clean up the worktrees", or "clean up my scratch notes". Only the session-ending phrasings ("wrap up", "wrapping up", "let's wrap") trigger step 4's removal of this session's `thinking/` files; the others run mid-session and skip it.
 
 ## Scope
 
@@ -124,7 +124,57 @@ Worktrees follow the same rule but are found differently: each sits under its **
 
    Name them in the wrap-up report with the command that removes each, and let the user judge which of those projects were worktrees before running it — this step never runs it. Networks are left too, without a report: compose recreates each project's network on its next `up`, so a dangling one costs a name and holds no data.
 
-2. **Reap the session's stale LSP servers.** opencode spawns one language server per directory it walks into and never tears a stale one down, so a long session accumulates idle `intelephense` / `*-language-server` processes that hold memory for the life of the process. Run:
+2. **Remove the throwaway containers this session started.** A container an agent started with
+   `docker run` for debugging or verification carries the labels `com.devbot.throwaway=true` and
+   `com.devbot.root_session=…` (see `devbot:shell-strategy`). The root is the top-level session —
+   a subagent's shell call resolves its child session up to the root, so the primary's wrap-up
+   sweeps containers a delegated agent started too. Filtering on both labels finds this session's
+   leftovers without touching a container another live session is using; stop and remove them, and
+   name every removed container in the wrap-up report:
+
+   ```bash
+   rid="${DEV_BOT_ROOT_SESSION_ID:-${DEV_BOT_SESSION_ID:-}}"
+   if [ -z "$rid" ]; then
+     echo "WARN: no session id — throwaway containers cannot be attributed" >&2
+   else
+     ids=$(docker ps -aq --filter "label=com.devbot.throwaway=true" \
+                         --filter "label=com.devbot.root_session=${rid}") || {
+       echo "WARN: docker is not answering — no throwaway sweep run" >&2
+       ids=""
+     }
+     for id in $ids; do
+       if out=$(docker rm -f "$id" 2>/dev/null); then
+         printf 'removed throwaway container: %s\n' "${out:-$id}"
+       else
+         printf 'WARN: could not remove %s — reported again next wrap-up\n' "$id" >&2
+       fi
+     done
+   fi
+
+   # Another session's labelled container is reported, never removed: that
+   # session may still be using it, and the label is the only attribution left.
+   if ! listing=$(docker ps -a --filter "label=com.devbot.throwaway=true" \
+     --format '{{.Names}}\t{{.Label "com.devbot.root_session"}}\t{{.Status}}'); then
+     echo "WARN: docker is not answering — leftover throwaways unreported" >&2
+     listing=""
+   fi
+   printf '%s\n' "$listing" | while IFS=$'\t' read -r name rroot status; do
+     [ -n "$name" ] || continue
+     [ -n "$rid" ] && [ "$rroot" = "$rid" ] && continue
+     printf 'leftover throwaway %s (session %s, %s) — docker rm -f %s\n' \
+       "$name" "${rroot:-unknown}" "$status" "$name"
+   done
+   ```
+
+   A throwaway another session labelled is reported, never removed — that session may still be
+   using it. Unlabelled containers are never touched either: nothing distinguishes a throwaway
+   from a service the user needs, so an unlabelled one is outside the sweep, and with no session
+   id to filter on every container is reported, never removed. Each container is removed on its
+   own, so a partial cleanup still names what it removed; a failed removal, or a docker that is
+   absent or not answering, is reported and the wrap-up continues — the next wrap-up finds the
+   container again.
+
+3. **Reap the session's stale LSP servers.** opencode spawns one language server per directory it walks into and never tears a stale one down, so a long session accumulates idle `intelephense` / `*-language-server` processes that hold memory for the life of the process. Run:
 
    ```bash
    bash "${DEV_BOT_ROOT}/src/harnesses/opencode/lsp/reap.sh"
@@ -132,15 +182,15 @@ Worktrees follow the same rule but are found differently: each sits under its **
 
    It walks this session's opencode process, kills only servers that are provably not working — no CPU tick between two samples, or a working directory that no longer exists (a worktree step 1 just removed) — and logs its decisions to `.agents/logs/lsp-reap.log`. It is a silent no-op when there is nothing to reap, and a no-op outside opencode. Run it **unconditionally, without asking**: a reaped server respawns on demand the next time that directory is visited.
 
-3. **Remove the thinking files this session wrote.** Run this step **only on the session-ending trigger** — the finish flow, or a "wrap up". A mid-session "tidy the work folders" skips it, because the session's drafts and WIP notes are still live.
+4. **Remove the thinking files this session wrote.** Run this step **only on the session-ending trigger** — the finish flow, or a "wrap up". A mid-session "tidy the work folders" skips it, because the session's drafts and WIP notes are still live.
 
    `thinking/` is scratch space, not a second memory vault, and it is shared: a polyrepo session dispatches several scouts that each write their report into it, and other sessions may be working in the same workspace. Delete exactly the files **this session wrote** — the drafts, checkpoints and subagent reports produced during this session, which you know from the work you did. Never pick files by pattern, age, or a guess from the filename: a file you did not write belongs to someone else, and another session may still be writing it. If you can no longer attribute a file — the session was compacted or resumed — leave it and name it in the wrap-up report rather than guess.
 
    **Promotion is not yours** — `devbot:remember-session` has already promoted the lasting value and is the only writer of memory notes, so this step only deletes. **Leave tool-managed state alone**: the dot-prefixed `thinking/.auto-recover-*` files are runtime locks and attempt counters written by the harness, not scratch — never delete them. `thinking/` is otherwise gitignored local scratch: never stage or commit anything from it.
 
-4. **List the touched work items.** From the session's own activity, collect the top-level `work/todo/` and `work/active/` folders this session created, started, or edited. If there are none, skip to the end — there is nothing else to reconcile.
+5. **List the touched work items.** From the session's own activity, collect the top-level `work/todo/` and `work/active/` folders this session created, started, or edited. If there are none, skip to the end — there is nothing else to reconcile.
 
-5. **Update each touched item's delivery record before moving it.** A work item is the vault's answer to "what happened to this?", and the folder it sits in only says where it is. Rewrite the item's own `backlog.md` so it matches what this session actually did:
+6. **Update each touched item's delivery record before moving it.** A work item is the vault's answer to "what happened to this?", and the folder it sits in only says where it is. Rewrite the item's own `backlog.md` so it matches what this session actually did:
 
    - **Write one `**Delivery**` line beside `**Status**`** — never repurpose `**Status**`, which is the planning contract's (`DRAFT` | `IN REVIEW` | `FINAL`, owned by `devbot:make-plan`; a plan-only item keeps `DRAFT`). The line says what shipped and in which form, because the workflow in use decides that: `merged` with the pull request (`[GET-E/dev-bot#151](…)`) under the worktrees and branch-fallback-worktrees workflows, `landed` with the commit on the default branch under the trunk workflow. Add `— partial:` naming what remains when only part shipped, `— stopped by decision (date)` when work ended without meeting the criteria, and `— none: started, nothing landed yet` when the session began the item and delivered nothing at all. **Exactly one such line exists**: when it is already there, rewrite it in place — never append a second, or the item accumulates conflicting histories.
    - **What changed underneath it** — when a session only delivered part of an item, say which findings/acceptance criteria are now met and which remain, rather than leaving the original brief to imply nothing happened.
@@ -148,7 +198,7 @@ Worktrees follow the same rule but are found differently: each sits under its **
 
    This is a record update, not an audit: one delivery line and the facts that moved it. It is the only part of this skill that writes to a work item, and it happens **before** the classification below, because the correct folder follows from the recorded state.
 
-6. **Classify each item** by its state this session:
+7. **Classify each item** by its state this session:
 
    | Item state this session           | Action                                               |
    | --------------------------------- | ---------------------------------------------------- |
@@ -157,21 +207,22 @@ Worktrees follow the same rule but are found differently: each sits under its **
    | created or planned, never started | leave in `work/todo/`                                |
    | already in `active/`, unfinished  | leave in `work/active/`                              |
 
-7. **Decide "finished".** An item is finished when every acceptance criterion in its `backlog.md` is met and its work is committed and proven. When the state is genuinely ambiguous, leave the item where it is and name it in the wrap-up report — the finish flow never waits for an answer.
-8. **Move each item** with `mkdir -p <dest>` then `mv <src> <dest>`, preserving the folder name:
+8. **Decide "finished".** An item is finished when every acceptance criterion in its `backlog.md` is met and its work is committed and proven. When the state is genuinely ambiguous, leave the item where it is and name it in the wrap-up report — the finish flow never waits for an answer.
+9. **Move each item** with `mkdir -p <dest>` then `mv <src> <dest>`, preserving the folder name:
    - unfinished → `work/active/`
    - finished → `work/archive/YYYY/MM/`, using the **completion** year and month (`date +%Y/%m`).
-9. **Stop** once every touched item sits in its correct state and its record says why.
+10. **Stop** once every touched item sits in its correct state and its record says why.
 
 ## MUST
 
-- **Stay silent on the finish flow** — emit no narrative, exactly like `devbot:remember-session` and `devbot:grade-tools`; the only exception is the report of what was kept back — a worktree, or a `thinking/` file this session cannot attribute to itself.
-- **Reap LSP servers on every wrap-up, unattended** — step 2 runs whether or not the session touched a work item or a worktree, and is never put to the user for approval; its only trace is `.agents/logs/lsp-reap.log`.
+- **Stay silent on the finish flow** — emit no narrative, exactly like `devbot:remember-session` and `devbot:grade-tools`; the only exception is the report of what was kept back or removed — a worktree, a `thinking/` file this session cannot attribute to itself, or the throwaway containers the sweep removed or left.
+- **Reap LSP servers on every wrap-up, unattended** — step 3 runs whether or not the session touched a work item or a worktree, and is never put to the user for approval; its only trace is `.agents/logs/lsp-reap.log`.
 - **Remove every `thinking/` file this session wrote**, on the session-ending trigger only — and delete-only: never write `latent/` or any memory note from this step. A file this session did not write is reported, never deleted.
 - **Remove a worktree only when it is clean, fully pushed, and landed** — then delete its local branch, and only then.
 - **Take a removed worktree's dev environment down with it** — `remove` does: containers matched on both their project and their working-directory labels, then the volumes and networks those containers were attached to. The project label alone proves no ownership, so anything wearing it that no container here used is kept and reported, as is a volume another container still mounts; the next `up` recreates a removed network. A worktree left standing keeps its environment.
 - **Sweep the orphaned environments once per owning project** — a compose project under `<devbot_dir>/worktrees/` whose directory is gone has its containers stopped and is named in the report, while its volumes are reported, never deleted there: without a directory only the project name is left to go on.
 - **Run the sweep once per owning project**, and let one unremovable worktree continue to the next.
+- **Sweep the throwaway containers this session labelled, and report what was removed** — filter on `com.devbot.throwaway=true` and the root session id (a subagent's child session resolves to the root), stop and remove them, and name each removed container in the wrap-up report. A container another session labelled is reported, never removed, and so is an unlabelled one: the label is the only attribution there is.
 - **Keep every worktree the gate does not clear**, and name it in the wrap-up report so the user knows it is still there and why.
 - Reconcile only work **items** this session touched; leave all others alone — a worktree is gated by its state, not by who created it.
 - **Update every touched item's delivery record, then move it** — a `DRAFT` left beside a merged pull request makes the next session re-derive what happened, and the folder alone never says why an item is unfinished. Write the `**Delivery**` line; never repurpose the planning `**Status**`.
@@ -190,4 +241,5 @@ Worktrees follow the same rule but are found differently: each sits under its **
 - Do not remove a worktree outside `<devbot_dir>/worktrees/` — the main checkout is not one to clean up.
 - Do not bring down the environment of a worktree that is still standing, or of anything outside `<devbot_dir>/worktrees/` — the main checkout's stack and the shared services are other sessions' to keep.
 - Do not hand-remove a compose volume or network yourself — `remove` owns that, and it keeps a volume another container still mounts, and one no container of this worktree used. Two checkouts can share a project name, so one you delete by hand may be a stopped sibling's.
+- Do not remove a throwaway container another session labelled, or one with no throwaway label — report it instead.
 - Do not leave one of this session's `thinking/` files behind — and do not delete one this session did not write, or `thinking/.auto-recover-*`, which is runtime state.

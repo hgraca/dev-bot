@@ -114,13 +114,14 @@ Canonical for **all** agents — primary and subagent. Only `devbot.md` uses it 
 
 Hardened rule groups, ready to adapt. Each carries its rationale — keep it.
 
-**Universal safety rules** — the mandatory baseline. These six bullets appear **verbatim in every agent file** today, so they are the one group that must **not** be adapted or paraphrased: copy them unchanged into a new agent's `**MUST**` (first two) and `**MUST NOT**` (last four), and keep the wording identical so a single grep finds them across the whole fleet.
+**Universal safety rules** — the mandatory baseline. These seven bullets appear **verbatim in every agent file** today, so they are the one group that must **not** be adapted or paraphrased: copy them unchanged into a new agent's `**MUST**` (first three) and `**MUST NOT**` (last four), and keep the wording identical so a single grep finds them across the whole fleet.
 
 ```markdown
 **MUST**
 
 - If a tool call fails or a needed tool is unavailable (error, missing permission, timeout, unexpected empty result), flag the issue to the user immediately and ask for instructions — never silently work around it or proceed on a guess.
 - If the project uses a container for development, execute all shell commands inside the container (via `make` targets or `docker exec`), never on the host — avoids file-permission issues and keeps the agent constrained to the project environment.
+- **Remove a throwaway container when its purpose is served.** A `docker run` started for debugging or verification carries `--label com.devbot.throwaway=true --label com.devbot.root_session=${DEV_BOT_ROOT_SESSION_ID:-$DEV_BOT_SESSION_ID}`, and is removed with `docker rm -f` once its evidence is gathered (`--rm` covers one-shot runs) — wrap-up (`devbot:reconcile-work`) is the last resort for what a session left behind.
 
 **MUST NOT**
 

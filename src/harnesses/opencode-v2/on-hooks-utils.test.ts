@@ -14,7 +14,7 @@
 // =============================================================================
 
 import { describe, expect, test } from "bun:test"
-import { appendToToolResult, commandString, eventPayload, partitionV1PluginHooks, toolFileTargets, stampShellCall, stampShellIdentity, v1HookReport } from "./on-hooks-utils"
+import { appendToToolResult, commandString, eventPayload, partitionV1PluginHooks, resolveRootSession, toolFileTargets, stampShellCall, stampShellIdentity, v1HookReport } from "./on-hooks-utils"
 
 describe("stampShellIdentity", () => {
   const CHILD = "ses_child01"
@@ -46,6 +46,16 @@ describe("stampShellIdentity", () => {
     const stamped = stampShellIdentity("shell", "echo hi", "ses_ok", "it's", PARENT)
     expect(stamped).toContain(`DEV_BOT_AGENT_NAME='it'\\''s'`)
   })
+
+  test("stamps the root session when it differs from the caller", () => {
+    expect(stampShellIdentity("shell", "echo hi", CHILD, "scout", CHILD, PARENT)).toBe(
+      `export DEV_BOT_SESSION_ID='${CHILD}' DEV_BOT_AGENT_NAME='scout' DEV_BOT_ROOT_SESSION_ID='${PARENT}'; echo hi`,
+    )
+  })
+
+  test("leaves a primary call alone when the root names the same session", () => {
+    expect(stampShellIdentity("shell", "echo hi", CHILD, "devbot", CHILD, CHILD)).toBe("echo hi")
+  })
 })
 
 describe("stampShellCall", () => {
@@ -72,6 +82,82 @@ describe("stampShellCall", () => {
   test("is inert for a tool with no command, and for a missing input", () => {
     expect(stampShellCall("read", { path: "x" }, CHILD, "scout", PARENT)).toBe(false)
     expect(stampShellCall("shell", undefined, CHILD, "scout", PARENT)).toBe(false)
+  })
+
+  test("rewrites a child call whose env already names the child when the root differs", () => {
+    const input: { command?: string } = { command: "echo hi" }
+    expect(stampShellCall("shell", input, CHILD, "scout", CHILD, PARENT)).toBe(true)
+    expect(input.command).toContain(`DEV_BOT_ROOT_SESSION_ID='${PARENT}'`)
+  })
+})
+
+// ── resolveRootSession (a subagent's shell belongs to the top-level session) ─
+// Ownership labels (throwaway containers) name the session wrap-up runs in, so
+// a child session's shell call must resolve up its parentID chain. A failed
+// lookup never widens ownership past the caller.
+
+describe("resolveRootSession", () => {
+  const sessions: Record<string, { parentID?: string | null } | undefined> = {
+    ses_root: { parentID: null },
+    ses_child: { parentID: "ses_mid" },
+    ses_mid: { parentID: "ses_root" },
+  }
+  const getSession = async (id: string) => sessions[id]
+
+  test("resolves a child session to the top-level session", async () => {
+    expect(await resolveRootSession(getSession, "ses_child", new Map())).toBe("ses_root")
+  })
+
+  test("returns the caller's own id for a top-level session", async () => {
+    expect(await resolveRootSession(getSession, "ses_root", new Map())).toBe("ses_root")
+  })
+
+  test("falls back to the caller when the lookup fails, never widening ownership", async () => {
+    const failing = async () => {
+      throw new Error("session store unavailable")
+    }
+    expect(await resolveRootSession(failing, "ses_child", new Map())).toBe("ses_child")
+  })
+
+  test("falls back to the caller when the chain fails part-way", async () => {
+    const partial = async (id: string) => {
+      if (id === "ses_child") return sessions[id]
+      throw new Error("session store went away")
+    }
+    // The parent it saw is not proven to be a root, so it must not be returned.
+    expect(await resolveRootSession(partial, "ses_child", new Map())).toBe("ses_child")
+  })
+
+  test("falls back to the caller on a cycle or the depth bound", async () => {
+    const cyclic = async (id: string) => ({ parentID: id === "ses_a" ? "ses_b" : "ses_a" })
+    expect(await resolveRootSession(cyclic, "ses_a", new Map())).toBe("ses_a")
+    const deep = async (id: string) => ({ parentID: `${id}_parent` })
+    expect(await resolveRootSession(deep, "ses_child", new Map(), 3)).toBe("ses_child")
+  })
+
+  test("does not cache a failed lookup, so a later call finds the root", async () => {
+    const cache = new Map<string, string>()
+    let fail = true
+    const flaky = async (id: string) => {
+      if (fail) throw new Error("session store unavailable")
+      return sessions[id]
+    }
+    expect(await resolveRootSession(flaky, "ses_child", cache)).toBe("ses_child")
+    fail = false
+    expect(await resolveRootSession(flaky, "ses_child", cache)).toBe("ses_root")
+  })
+
+  test("caches the answer per session id so a shell call looks up once", async () => {
+    const cache = new Map<string, string>()
+    let calls = 0
+    const counted = async (id: string) => {
+      calls += 1
+      return sessions[id]
+    }
+    await resolveRootSession(counted, "ses_child", cache)
+    const first = calls
+    expect(await resolveRootSession(counted, "ses_child", cache)).toBe("ses_root")
+    expect(calls).toBe(first)
   })
 })
 

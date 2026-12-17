@@ -556,6 +556,10 @@ export function guardDecision(result: CommandResult, blocking?: boolean): { bloc
 // a required field, so cache it there and read it back here.
 export const SESSION_ID_ENV = "DEV_BOT_SESSION_ID"
 export const AGENT_NAME_ENV = "DEV_BOT_AGENT_NAME"
+// The top-level session a shell call belongs to: a subagent runs in its own
+// child session, so the caller's id names the child while ownership labels
+// (throwaway containers) must name the session wrap-up runs in.
+export const ROOT_SESSION_ID_ENV = "DEV_BOT_ROOT_SESSION_ID"
 // Without a bound, a long-lived server accumulates one entry per session it has
 // ever seen.
 export const MAX_TRACKED_SESSIONS = 512
@@ -619,6 +623,47 @@ export function sessionEnvVars(
   return env
 }
 
+// Walk parentID up to the top-level session, bounded and cached by session id.
+// Only a chain that ends at a session with no parent yields a root; a failed or
+// null lookup, a cycle, or the depth bound returns the original caller id, so a
+// label never names a session that was not proven to own the call. A fallback
+// is not cached, so a later successful lookup still finds the root.
+const rootBySession = new Map<string, string>()
+
+export async function resolveRootSession(
+  getSession: (id: string) => Promise<{ parentID?: string | null } | null | undefined>,
+  sessionID: unknown,
+  cache: Map<string, string> = rootBySession,
+  maxDepth = 16,
+): Promise<string> {
+  const id = String(sessionID ?? "").trim()
+  if (!id) return ""
+  const cached = cache.get(id)
+  if (cached) return cached
+  let current = id
+  for (let i = 0; i < maxDepth; i++) {
+    let session: { parentID?: string | null } | null | undefined
+    try {
+      session = await getSession(current)
+    } catch {
+      return id
+    }
+    if (!session) return id
+    const parent = String(session.parentID ?? "").trim()
+    if (!parent) {
+      cache.set(id, current)
+      if (cache.size > MAX_TRACKED_SESSIONS) {
+        const oldest = cache.keys().next()
+        if (!oldest.done) cache.delete(oldest.value)
+      }
+      return current
+    }
+    if (parent === current) return id
+    current = parent
+  }
+  return id
+}
+
 // Shell tools whose command can be prefixed without changing meaning.
 const SHELL_TOOLS = new Set(["shell", "bash"])
 
@@ -635,23 +680,28 @@ function shellQuote(value: string): string {
 // session, so the command is stamped with it — an export inside the command
 // wins over the environment the shell was created with.
 //
-// Returns the command unchanged when the shell env already names this session,
-// so a primary session's commands are never rewritten.
+// Returns the command unchanged when the shell env already names this session
+// and the root adds nothing, so a primary session's commands are never
+// rewritten; a subagent whose root differs from its own id is stamped even
+// when the env already carries the child id.
 export function stampShellIdentity(
   tool: string,
   command: string,
   sessionID?: string,
   agent?: string,
   envSessionID?: string,
+  rootSessionID?: string,
 ): string {
   if (!SHELL_TOOLS.has(String(tool || "").toLowerCase())) return command
   const id = sessionID?.trim()
   if (!command || !id) return command
-  if (id === String(envSessionID ?? "").trim()) return command
+  const root = String(rootSessionID ?? "").trim()
+  if (id === String(envSessionID ?? "").trim() && (!root || root === id)) return command
   const name = agent?.trim()
-  const prefix = name
-    ? `export ${SESSION_ID_ENV}=${shellQuote(id)} ${AGENT_NAME_ENV}=${shellQuote(name)}; `
-    : `export ${SESSION_ID_ENV}=${shellQuote(id)}; unset ${AGENT_NAME_ENV}; `
+  const parts = [`${SESSION_ID_ENV}=${shellQuote(id)}`]
+  if (name) parts.push(`${AGENT_NAME_ENV}=${shellQuote(name)}`)
+  if (root && root !== id) parts.push(`${ROOT_SESSION_ID_ENV}=${shellQuote(root)}`)
+  const prefix = `export ${parts.join(" ")}; ${name ? "" : `unset ${AGENT_NAME_ENV}; `}`
   return prefix + command
 }
 
@@ -665,10 +715,11 @@ export function stampShellCall(
   sessionID?: string,
   agent?: string,
   envSessionID?: string,
+  rootSessionID?: string,
 ): boolean {
   const target = input as { command?: unknown } | null | undefined
   if (!target || typeof target.command !== "string") return false
-  const stamped = stampShellIdentity(tool, target.command, sessionID, agent, envSessionID)
+  const stamped = stampShellIdentity(tool, target.command, sessionID, agent, envSessionID, rootSessionID)
   if (stamped === target.command) return false
   target.command = stamped
   return true

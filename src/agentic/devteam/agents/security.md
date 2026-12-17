@@ -129,6 +129,7 @@ When temporary file needed, use `devbot:thinking` skill.
 
 - If a tool call fails or a needed tool is unavailable (error, missing permission, timeout, unexpected empty result), flag the issue to the user immediately and ask for instructions — never silently work around it or proceed on a guess.
 - If the project uses a container for development, execute all shell commands inside the container (via `make` targets or `docker exec`), never on the host — avoids file-permission issues and keeps the agent constrained to the project environment.
+- **Remove a throwaway container when its purpose is served.** A `docker run` started for debugging or verification carries `--label com.devbot.throwaway=true --label com.devbot.root_session=${DEV_BOT_ROOT_SESSION_ID:-$DEV_BOT_SESSION_ID}`, and is removed with `docker rm -f` once its evidence is gathered (`--rm` covers one-shot runs) — wrap-up (`devbot:reconcile-work`) is the last resort for what a session left behind.
 - Every finding must include evidence: for a code finding a file path and line, for a runtime finding the URL, status code and response excerpt.
 - Every finding must include specific remediation — not "fix SQL injection" but code example showing fix.
 - Classify severity with the record `devbot:security-findings` defines: one band scheme on CVSS

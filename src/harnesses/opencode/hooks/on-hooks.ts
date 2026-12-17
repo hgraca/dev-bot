@@ -16,7 +16,7 @@ import { createHash } from "crypto"
 import { join } from "path"
 import { execSync } from "child_process"
 import { createLogger } from "../../../_shared/logger.ts"
-import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, ptySubagentGuard, rememberAgent, resolveGlobalConfigPath, routeHookOutput, sessionEnvVars, type HookDecl } from "../on-hooks-utils"
+import { appendToToolResult, commandString, createFileEditGate, createKindResolver, createRewriteEchoTracker, defaultHookLog, guardDecision, hasCommand, disabledModules, injectSessionId, ptySubagentGuard, rememberAgent, resolveGlobalConfigPath, resolveRootSession, routeHookOutput, sessionEnvVars, ROOT_SESSION_ID_ENV, type HookDecl } from "../on-hooks-utils"
 
 const DEV_BOT_ROOT = join(import.meta.dir, "../../../..") // repo root
 
@@ -399,6 +399,11 @@ export const OnHooks: Plugin = async ({ directory, worktree, project, client }) 
 
     "shell.env": async (input: any, output: any) => {
       Object.assign(output.env, sessionEnvVars(input?.sessionID))
+      const root = await resolveRootSession(
+        async (id: string) => (await client?.session?.get?.({ path: { id } }))?.data,
+        input?.sessionID,
+      )
+      if (root) output.env[ROOT_SESSION_ID_ENV] = root
     },
   }
 }

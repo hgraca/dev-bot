@@ -71,6 +71,24 @@ returns a digest or an exit code, needs no `jq`, and keeps the work visible; a h
 | Check a completion marker                          | reading the marker table by eye                   | `agent-communication`                                                                                                              |
 | Diagnose the server's own memory                   | `kill -USR2`, `--inspect`                         | `heap-snapshot`                                                                                                                    |
 
+## Throwaway containers
+
+A container started for debugging or verification — a manual `docker run` of an image to probe
+something — is a throwaway. It is removed as soon as its purpose is served; wrap-up
+(`devbot:reconcile-work`) is the last resort for what a session left behind, not the cleanup plan.
+A container left running holds host ports and is mistaken for deployed work.
+
+- **`--rm` for a one-shot run.** A `docker run --rm …` that runs to completion and exits is
+  already gone.
+- **Label a detached one when you start it** — `--label com.devbot.throwaway=true
+--label com.devbot.root_session=${DEV_BOT_ROOT_SESSION_ID:-$DEV_BOT_SESSION_ID}` — so wrap-up can
+  tell it apart from a real service and knows the session that owns it: a subagent's own session
+  id is a child, and the root names the primary's session. Issue the labelled `docker run` on the
+  bash channel — a PTY inherits neither variable, so the label would be empty.
+- **Remove it once its evidence is gathered** — `docker rm -f <name>` — and say what you removed.
+- **Never remove a container you did not start** — a compose service, a pod's sidecar, or another
+  session's labelled container. Report it instead.
+
 ## Targeting another project
 
 Do not prefix a command with `cd <checkout> &&` to reach a sibling project or worktree:
