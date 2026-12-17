@@ -8,6 +8,11 @@
 # The partition is computed here, never listed, so a new test file is picked up
 # without registering it anywhere.
 #
+# Each file is weighted by its measured wall-clock duration from
+# bin/test-slice-weights.tsv (refresh with bin/measure-slice-weights.sh). A file
+# the table does not know — a test file added since the last measurement — falls
+# back to a formula, scaled by the measured average so it slots into the load.
+#
 # Usage: bin/test-slices.sh <slice> [slices]
 #   slice   1-based slice number to print
 #   slices  number of slices to split into (default 9)
@@ -16,20 +21,23 @@
 # newline is not supported — as with the rest of the line-oriented tooling here.
 #
 # bin/tests/ci_slices_tests.bats guards the result: every BATS file in exactly
-# one slice, and no slice much bigger than the others.
+# one slice, and no slice much slower than the others.
 # =============================================================================
 
 set -euo pipefail
 
 readonly SLICES_DEFAULT=9
 
-# A file's runtime is not proportional to its case count: a case that inits a
-# harness, runs docker or shells out to the devbot CLI costs an order of
-# magnitude more than a pure assertion. Weight a file by its cases plus one per
-# 4 KB of test code — the size stands in for the shell-outs a large file
-# accumulates — and the constant was tuned against CI timings so the jobs
-# finish together.
+# Fallback weight for a file the duration table does not list: cases plus one
+# per 4 KB of test code, scaled to milliseconds by the measured average cost of
+# one such unit (measured 2026-12-17, 308 files: 722 ms).
 readonly BYTES_PER_WEIGHT_UNIT=4096
+readonly FALLBACK_MS_PER_WEIGHT_UNIT=722
+
+# The CI runner executes each slice with two BATS workers (`bats --jobs` reads
+# the runner's two CPUs), so a slice finishes when its files finish on two
+# workers — the makespan of its assignment, never the sum of its durations.
+readonly WORKERS_PER_SLICE=2
 
 usage_error() {
   echo "ERROR: $*" >&2
@@ -64,26 +72,69 @@ if [ "${#files[@]}" -eq 0 ]; then
   usage_error "git ls-files found no .bats files — not a repo checkout?"
 fi
 
+# Measured durations in milliseconds, keyed by path. A header line or malformed
+# row is ignored, so the comment header never becomes a weight.
+declare -A measured=()
+weights_file="${root}/bin/test-slice-weights.tsv"
+if [ -r "${weights_file}" ]; then
+  while IFS=$'\t' read -r duration path; do
+    case "${duration}" in '' | *[!0-9]*) continue ;; esac
+    [[ -n "${path:-}" ]] || continue
+    measured["${path}"]="${duration}"
+  done < "${weights_file}"
+fi
+
 # Weight and path, tab-separated. LC_ALL=C pins the tie-break so every slice is
 # computed identically whatever the runner's locale.
 weighted=()
 for file in "${files[@]}"; do
-  cases="$(grep -c -e '^[[:blank:]]*@test' -- "${file}" || true)"
-  weighted+=("$((cases + $(wc -c < "${file}") / BYTES_PER_WEIGHT_UNIT))"$'\t'"${file}")
+  if [ -n "${measured[${file}]:-}" ]; then
+    weight="${measured[${file}]}"
+  else
+    cases="$(grep -c -e '^[[:blank:]]*@test' -- "${file}" || true)"
+    weight=$(((cases + $(wc -c < "${file}") / BYTES_PER_WEIGHT_UNIT) * FALLBACK_MS_PER_WEIGHT_UNIT))
+  fi
+  weighted+=("${weight}"$'\t'"${file}")
 done
 mapfile -t ranked < <(printf '%s\n' "${weighted[@]}" | LC_ALL=C sort -t $'\t' -k1,1nr -k2,2)
 
-# Heaviest first into the least-loaded slice — the longest-processing-time
-# heuristic, which is why the jobs finish within seconds of each other.
+# Heaviest first into the least-loaded worker bin — the longest-processing-time
+# heuristic, which is why the jobs finish within seconds of each other. The
+# suite is packed onto slices * WORKERS_PER_SLICE bins, then the bins are paired
+# into slices (least-loaded pairs first): the slice carrying the heaviest file
+# ends last, and every other slice takes about the same wall clock.
+bins=$((slices * WORKERS_PER_SLICE))
 load=()
-for ((i = 0; i < slices; i++)); do load[i]=0; done
+bin_of=()
+for ((i = 0; i < bins; i++)); do load[i]=0; done
+idx=0
 for record in "${ranked[@]}"; do
   weight="${record%%$'\t'*}"
-  path="${record#*$'\t'}"
   target=0
-  for ((i = 1; i < slices; i++)); do
+  for ((i = 1; i < bins; i++)); do
     if ((load[i] < load[target])); then target=$i; fi
   done
   load[target]=$((load[target] + weight))
-  if ((target == slice - 1)); then printf '%s\n' "${path}"; fi
+  bin_of[idx]="${target}"
+  idx=$((idx + 1))
+done
+
+# Pair the bins into slices, least-loaded bin first; each pair is one slice.
+bin_order=()
+mapfile -t bin_order < <(
+  for ((i = 0; i < bins; i++)); do printf '%s\t%s\n' "${load[i]}" "${i}"; done |
+    LC_ALL=C sort -t $'\t' -k1,1n -k2,2n | cut -f2
+)
+slice_of_bin=()
+for ((i = 0; i < bins; i++)); do
+  slice_of_bin[bin_order[i]]=$((i / WORKERS_PER_SLICE + 1))
+done
+
+# Print this slice's files in ranked order — heaviest first — so bats starts the
+# longest ones on its workers straight away.
+idx=0
+for record in "${ranked[@]}"; do
+  path="${record#*$'\t'}"
+  if [ "${slice_of_bin[bin_of[idx]]}" -eq "${slice}" ]; then printf '%s\n' "${path}"; fi
+  idx=$((idx + 1))
 done

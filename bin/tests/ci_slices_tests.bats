@@ -47,17 +47,6 @@ _make_clean() {
   env -u SLICE -u BATS_FILES_FILE -u MAKEFLAGS -u MFLAGS -u MAKELEVEL "$@"
 }
 
-# Number of @test cases in the given files. The partition weighs cases and file
-# size together, so this only approximates it — enough to catch a slice that
-# stopped taking its share.
-_test_count() {
-  local file total=0
-  for file in "$@"; do
-    total=$((total + $(grep -c -e '^[[:blank:]]*@test' -- "${PROJECT_ROOT}/${file}" || true)))
-  done
-  echo "${total}"
-}
-
 @test "the slices cover every BATS file exactly once" {
   local covered expected
   covered="$(for slice in $(seq 1 "${SLICES}"); do _slice_files "${slice}"; done | LC_ALL=C sort)"
@@ -76,23 +65,93 @@ _test_count() {
   fi
 }
 
-@test "the slices carry about an equal share of the suite each" {
-  # A slice may sit under its share — the partition cannot split a file, and it
-  # weighs runtime rather than cases — but a slice well above or below the
-  # average means the partition stopped partitioning, and the job's wall clock
-  # goes back to where it was before the split.
-  local slice count total ceiling floor
-  total="$(_test_count $(_all_files))"
-  ceiling=$(((total + SLICES - 1) / SLICES * 6 / 5))
-  floor=$((total * 3 / (5 * SLICES)))
+# Weight a file lists in bin/test-slice-weights.tsv, or the script's fallback
+# formula when the table does not list it.
+_weight_of() {
+  local file="$1" w
+  w="$(awk -F'\t' -v f="${file}" '$1 ~ /^[0-9]+$/ && $2 == f { print $1; exit }' \
+    "${PROJECT_ROOT}/bin/test-slice-weights.tsv")"
+  if [ -n "${w}" ]; then printf '%s' "${w}"; else _fallback_weight "${file}"; fi
+}
+
+_fallback_weight() {
+  local file="$1"
+  echo $((( $(grep -c -e '^[[:blank:]]*@test' -- "${PROJECT_ROOT}/${file}" || true) +
+    $(wc -c <"${PROJECT_ROOT}/${file}") / 4096 ) * 722))
+}
+
+@test "the slices finish about together under a two-worker runner" {
+  # A slice's wall clock is the makespan of its files on two BATS workers (the
+  # CI runner's CPU count), not the sum of its durations: the files arrive
+  # heaviest first, so walking them into the lighter worker is the schedule the
+  # runner runs. Bound it by the larger of the heaviest file (which no schedule
+  # can split) and an even share of the suite over all workers; a slice outside
+  # means the partition stopped partitioning and the job's wall clock regressed.
+  local slice file weight total files_total largest ceiling floor
+  local workers=2 bins
+  local -A weights=()
+  while IFS=$'\t' read -r weight file; do
+    case "${weight}" in '#'*) continue ;; esac
+    [ -n "${file:-}" ] || continue
+    weights["${file}"]="${weight}"
+  done <"${PROJECT_ROOT}/bin/test-slice-weights.tsv"
+  files_total=0
+  largest=0
+  while IFS= read -r file; do
+    weight="${weights[${file}]:-}"
+    if [ -z "${weight}" ]; then weight="$(_fallback_weight "${file}")"; fi
+    weights["${file}"]="${weight}"
+    files_total=$((files_total + weight))
+    [ "${weight}" -gt "${largest}" ] && largest="${weight}"
+  done < <(_all_files)
+  bins=$((SLICES * workers))
+  ceiling=$((files_total / bins + 1))
+  [ "${largest}" -gt "${ceiling}" ] && ceiling="${largest}"
+  ceiling=$((ceiling * 6 / 5))
+  floor=$((files_total * 3 / (5 * bins)))
   for slice in $(seq 1 "${SLICES}"); do
-    # shellcheck disable=SC2046 # word splitting over the slice's paths is intended
-    count="$(_test_count $(_slice_files "${slice}"))"
-    if [ "${count}" -gt "${ceiling}" ] || [ "${count}" -lt "${floor}" ]; then
-      echo "slice ${slice} carries ${count} of ${total} tests, outside ${floor}..${ceiling}"
+    local first=0 second=0
+    while IFS= read -r file; do
+      [ -n "${file}" ] || continue
+      weight="${weights[${file}]}"
+      if [ "${first}" -le "${second}" ]; then first=$((first + weight)); else second=$((second + weight)); fi
+    done < <(_slice_files "${slice}")
+    total=$((first > second ? first : second))
+    if [ "${total}" -gt "${ceiling}" ] || [ "${total}" -lt "${floor}" ]; then
+      echo "slice ${slice} makespan ${total} ms of ${files_total}, outside ${floor}..${ceiling}"
       return 1
     fi
   done
+}
+
+@test "the duration table lists only numeric rows for tracked BATS files" {
+  local rows=0 line=0 weight file
+  while IFS=$'\t' read -r weight file || [ -n "${weight}" ]; do
+    line=$((line + 1))
+    case "${weight}" in '#'*) continue ;; esac
+    [ -n "${weight:-}" ] || {
+      echo "line ${line}: empty row"
+      return 1
+    }
+    case "${weight}" in *[!0-9]*)
+      echo "line ${line}: non-numeric duration ${weight}"
+      return 1
+      ;;
+    esac
+    [ -n "${file:-}" ] || {
+      echo "line ${line}: no path"
+      return 1
+    }
+    git -C "${PROJECT_ROOT}" ls-files --error-unmatch -- "${file}" >/dev/null 2>&1 || {
+      echo "line ${line}: ${file} is not a tracked file"
+      return 1
+    }
+    rows=$((rows + 1))
+  done <"${PROJECT_ROOT}/bin/test-slice-weights.tsv"
+  [ "${rows}" -gt 0 ] || {
+    echo "the duration table is empty"
+    return 1
+  }
 }
 
 @test "an out-of-range or missing SLICE fails instead of running nothing" {
@@ -165,13 +224,12 @@ SHIM
   ranked="$(sort <<<"$(cd "${PROJECT_ROOT}" && git ls-files 'bin/*.bats' 'src/*.bats')")"
   assert_equal "${listed}" "${ranked}"
 
-  # Heaviest first: the weight is cases + size, so the head of the list cannot
-  # be the file with the fewest cases while a much bigger one sits behind it.
-  local first last
+  # Heaviest first: the weight is the measured duration (or the fallback
+  # formula), so the head of the list cannot weigh less than the tail.
+  local first last first_weight last_weight
   first="$(head -1 <<<"${output}")"
   last="$(tail -1 <<<"${output}")"
-  local first_weight last_weight
-  first_weight=$(( $(grep -c '^[[:blank:]]*@test' "${PROJECT_ROOT}/${first}") + $(wc -c <"${PROJECT_ROOT}/${first}") / 4096 ))
-  last_weight=$(( $(grep -c '^[[:blank:]]*@test' "${PROJECT_ROOT}/${last}") + $(wc -c <"${PROJECT_ROOT}/${last}") / 4096 ))
+  first_weight="$(_weight_of "${first}")"
+  last_weight="$(_weight_of "${last}")"
   [ "${first_weight}" -ge "${last_weight}" ]
 }
