@@ -248,3 +248,14 @@ setup() {
     assert_failure
     assert_output --partial "git add failed"
 }
+
+@test "repeated -m keeps the subject and joins the paragraphs" {
+    echo "changed" >>"$REPO/one.txt"
+    run bash "$TOOL" --cwd "$REPO" -m "feat: subject line" -m "body paragraph" one.txt
+    assert_success
+    run git -C "$REPO" log -1 --format=%s
+    assert_output "feat: subject line"
+    run git -C "$REPO" log -1 --format=%b
+    assert_output --partial "body paragraph"
+}
+

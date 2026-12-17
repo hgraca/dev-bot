@@ -100,7 +100,13 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Stage named paths and commit")
     parser.add_argument("paths", nargs="+", help="paths to stage (never -A)")
     parser.add_argument("--message-file", default=None, help="file holding the message")
-    parser.add_argument("-m", "--message", default=None, help="commit message inline")
+    parser.add_argument(
+        "-m",
+        "--message",
+        action="append",
+        default=None,
+        help="commit message inline — repeatable; each -m is one paragraph, as git joins them",
+    )
     parser.add_argument("--fixup", default=None, help="record a fixup for this commit")
     parser.add_argument(
         "--whole-rename",
@@ -120,6 +126,9 @@ def main(argv: list[str]) -> int:
         return EXIT_USAGE
     if not args.fixup and bool(args.message_file) == bool(args.message):
         print("ERROR: give exactly one of --message-file or -m", file=sys.stderr)
+        return EXIT_USAGE
+    if args.message is not None and not "".join(args.message).strip():
+        print("ERROR: the commit message is empty", file=sys.stderr)
         return EXIT_USAGE
     if args.message_file:
         try:
@@ -170,7 +179,11 @@ def main(argv: list[str]) -> int:
     elif args.message_file:
         commit_args = ["commit", "-F", args.message_file]
     else:
-        commit_args = ["commit", "-m", args.message]
+        # argparse keeps one -m; git joins each as a paragraph.
+        # Pass each through instead of dropping the subject.
+        commit_args = ["commit"]
+        for message in args.message or []:
+            commit_args += ["-m", message]
     # The old path is the other half of the caller's own move; without it the
     # pathspec commits the new name and strands the deletion.
     out, rc, err = git([*commit_args, "--", *args.paths, *extra], cwd=args.cwd)
