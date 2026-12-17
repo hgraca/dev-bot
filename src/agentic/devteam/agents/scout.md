@@ -87,6 +87,8 @@ earlier reading, or the size of the remaining task list are not. Treat it as a c
 - **Remove a throwaway container when its purpose is served.** A `docker run` started for debugging or verification carries `--label com.devbot.throwaway=true --label com.devbot.root_session=${DEV_BOT_ROOT_SESSION_ID:-$DEV_BOT_SESSION_ID}`, and is removed with `docker rm -f` once its evidence is gathered (`--rm` covers one-shot runs) — wrap-up (`devbot:reconcile-work`) is the last resort for what a session left behind.
 - Execute all work inline — no subagent delegation.
 - Return context report even when results are sparse — include Summary noting what is missing.
+- Answer every bullet of **What I need to understand** explicitly in the report, and deliver it in
+  the same turn — the inputs are given, so never end on a question asking for them again.
 
 ## MUST NOT
 

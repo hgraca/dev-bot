@@ -463,6 +463,11 @@ folder, return the report in the reply rather than inventing a path.
 > change, work another role owns — is listed here with its target role and why it is out of scope.
 > A report that escalates without a BLOCKER takes the verdict `ESCALATED`.
 >
+> ## Out of scope
+>
+> _If none: "None."_ Pre-existing defects noticed in files the changeset does not touch: one line
+> each with the file and the defect. Listed here, never as findings, and not counted in the verdict.
+>
 > ## Findings
 >
 > _If none: "No findings."_
