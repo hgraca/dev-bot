@@ -259,3 +259,24 @@ setup() {
     assert_output --partial "body paragraph"
 }
 
+@test "a tracked path matched by .gitignore is still staged" {
+    printf 'ignored/\n' >"$REPO/.gitignore"
+    git -C "$REPO" add .gitignore && git -C "$REPO" commit -q -m ignore
+    mkdir -p "$REPO/ignored"
+    echo "note" >"$REPO/ignored/note.md"
+    git -C "$REPO" add -f ignored/note.md && git -C "$REPO" commit -q -m add
+    echo "changed" >>"$REPO/ignored/note.md"
+
+    run bash "$TOOL" --cwd "$REPO" -m "docs: update tracked note" ignored/note.md
+
+    assert_success
+    run git -C "$REPO" log -1 --format=%s
+    assert_output "docs: update tracked note"
+}
+
+@test "an empty -m is a usage error" {
+    echo "changed" >>"$REPO/one.txt"
+    run bash "$TOOL" --cwd "$REPO" -m "" one.txt
+    assert_equal "$status" 2
+    assert_output --partial "commit message is empty"
+}

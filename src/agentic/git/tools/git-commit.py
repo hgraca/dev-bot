@@ -163,13 +163,20 @@ def main(argv: list[str]) -> int:
     # A path already removed (git rm, or a move whose old side is staged) is not
     # on disk, so git add refuses it — but the commit pathspec below still carries
     # the staged deletion. Only a path git never carried falls through to add.
-    stageable: list[str] = []
+    # add -u: git add refuses a tracked, ignored path
+    # (e.g. the vault under an ignoring repo).
+    tracked: list[str] = []
+    new: list[str] = []
     for path in args.paths:
         here = path if not args.cwd else os.path.join(args.cwd, path)
-        if os.path.lexists(here) or not _committed(args.cwd, path):
-            stageable.append(path)
-    if stageable:
-        _, rc, err = git(["add", "--", *stageable], cwd=args.cwd)
+        if os.path.lexists(here):
+            (tracked if _committed(args.cwd, path) else new).append(path)
+        elif not _committed(args.cwd, path):
+            new.append(path)
+    for flags, paths in ((["-u"], tracked), ([], new)):
+        if not paths:
+            continue
+        _, rc, err = git(["add", *flags, "--", *paths], cwd=args.cwd)
         if rc != 0:
             print(f"ERROR: git add failed: {err}", file=sys.stderr)
             return EXIT_GIT
