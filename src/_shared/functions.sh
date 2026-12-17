@@ -1778,6 +1778,18 @@ _devbot_mdctx_build() {
   return "${rc}"
 }
 
+# _devbot_md_search_build <corpus> <index>
+#   Build or refresh the md-search SQLite index for <corpus> at <index>.
+#   Runs from the index directory so a stray project .md-search.yaml cannot
+#   alter the embedding config; md-search reconciles deleted files itself.
+_devbot_md_search_build() {
+  local corpus="${1:?Usage: _devbot_md_search_build <corpus> <index>}" index="${2:?}"
+  local dir
+  dir="$(dirname "${index}")"
+  mkdir -p "${dir}" 2>/dev/null || true
+  ( cd "${dir}" && md-search index "${corpus}" --db-path "${index}" )
+}
+
 # _devbot_memory_collection_field <project_dir> <key> <field>
 #   Prints one field of a resolved memory collection (empty when the resolver
 #   or the key is absent). The shared resolver is the single source of truth
