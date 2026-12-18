@@ -15,6 +15,8 @@ portable SQLite vector index and an in-process ONNX MiniLM model.
   user cache); no Ollama, LM Studio, Python, or embedding server required
 - **Portable SQLite vector index**: one `.db` per corpus, incremental and
   change-detected (added / modified / deleted files are reconciled)
+- **Reranking**: `--rerank` reorders results with the local ms-marco MiniLM
+  cross-encoder (predownloaded at install)
 - **JSON output**: `md-search search -o json` returns source, file, line range
   and similarity score for agents
 
@@ -28,11 +30,11 @@ operators and the memory lifecycle scripts.
 ## Engine
 
 Powered by the `md-search` npm package (requires the Bun runtime). Installed
-by the md-search module (`devbot install`) and used by the memory module's
-lifecycle; `devbot init`/`reinit` installs the CLI when missing and warms the
-embedding model through md-search, so a fresh checkout builds its indexes
-without a separate install step. md-search has no MCP server — the memory
-tooling runs its CLI.
+by the md-search module (`devbot install`), which predownloads the embedding
+model and the reranker model, and used by the memory module's lifecycle;
+`devbot init`/`reinit` installs the CLI when missing and warms both models
+through md-search, so a fresh checkout builds its indexes without a separate
+install step. md-search has no MCP server — the memory tooling runs its CLI.
 
 Indexes are written to gitignored locations:
 
@@ -63,7 +65,8 @@ the selected engine is wired.
 ## Known limits
 
 - **Bun runtime required**: the package runs on Bun, not Node.
-- **First use downloads the model**: about 24 MB for the default MiniLM profile.
+- **First use downloads the models**: ~24 MB embedding MiniLM and ~23 MiB
+  reranker cross-encoder; both are predownloaded at install/init.
 - **Model changes need a forced rebuild**: after changing the embedding model,
   run `md-search index <corpus> --force --db-path <index>` for each index.
 - **No symlink following**: each real corpus needs its own index (the shared

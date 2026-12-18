@@ -1844,12 +1844,31 @@ _devbot_find_memory_engine_binary() {
   return 1
 }
 
+# _devbot_md_search_version_ok [binary-path]
+#   True when the md-search binary supports --rerank (>= 0.4.0).
+_devbot_md_search_version_ok() {
+  local binary="${1:-md-search}" raw version major minor rest
+  raw="$("${binary}" --version 2>/dev/null | head -1)" || return 1
+  version="$(printf '%s' "${raw}" | sed 's/^[^0-9]*//')"
+  IFS=. read -r major minor rest <<<"${version}"
+  [[ "${major}" =~ ^[0-9]+$ && "${minor}" =~ ^[0-9]+$ ]] || return 1
+  (( major > 0 || (major == 0 && minor >= 4) ))
+}
+
+# _devbot_engine_binary_ready <provider> <binary>
+#   True when the engine binary on PATH is usable (md-search >= 0.4.0).
+_devbot_engine_binary_ready() {
+  local provider="$1" binary="$2" path
+  path="$(command -v "${binary}" 2>/dev/null)" || return 1
+  if [[ "${provider}" == "md-search" ]]; then
+    _devbot_md_search_version_ok "${path}"
+  fi
+}
+
 # _devbot_ensure_memory_engine_binary <provider>
 #   Make the given memory-search engine CLI available, running that module's
-#   install.sh (under a cross-process lock) when the binary is missing. Logs
-#   install progress; returns 1 when the provider is unknown or the install did
-#   not produce the binary. The install script path is resolved beside this
-#   file, not under DEV_BOT_ROOT (tests override that to a sandbox root).
+#   install.sh (under a cross-process lock) when the binary is missing or, for
+#   md-search, too old for --rerank. Logs progress; returns 1 on failure.
 _devbot_ensure_memory_engine_binary() {
   local provider="${1:-}"
   local binary=""
@@ -1859,6 +1878,10 @@ _devbot_ensure_memory_engine_binary() {
     qmd) binary="qmd" ;;
     *) return 1 ;;
   esac
+  # Fast path: a usable binary on PATH needs no package-manager probing.
+  if _devbot_engine_binary_ready "${provider}" "${binary}"; then
+    return 0
+  fi
 
   # A previous install may have linked the binary into a dir init's PATH does
   # not carry (~/.local/bin, Bun's global bin, npm's configured global prefix).
@@ -1881,10 +1904,10 @@ _devbot_ensure_memory_engine_binary() {
       candidates+=("${npm_prefix}/bin")
     fi
   fi
-  if ! command -v "${binary}" >/dev/null 2>&1; then
+  if ! _devbot_engine_binary_ready "${provider}" "${binary}"; then
     _devbot_find_memory_engine_binary "${binary}" "${candidates[@]}" || true
   fi
-  if command -v "${binary}" >/dev/null 2>&1; then
+  if _devbot_engine_binary_ready "${provider}" "${binary}"; then
     return 0
   fi
 
@@ -1900,19 +1923,23 @@ _devbot_ensure_memory_engine_binary() {
   # so serialise the check-and-install and re-scan once the lock is held.
   local lock_file="${XDG_CACHE_HOME:-${HOME}/.cache}/devbot/memory-engine-install.lock"
   if ! _devbot_lock_wait "${lock_file}" 300 "another dev-bot init is installing ${binary} — skipping install"; then
-    if ! command -v "${binary}" >/dev/null 2>&1; then
+    if ! _devbot_engine_binary_ready "${provider}" "${binary}"; then
       _devbot_find_memory_engine_binary "${binary}" "${candidates[@]}" || true
     fi
-    command -v "${binary}" >/dev/null 2>&1 && return 0
+    _devbot_engine_binary_ready "${provider}" "${binary}" && return 0
     _warn "${binary} install skipped — could not take the install lock"
     return 1
   fi
   # Another init may have installed it while we waited for the lock.
-  if ! command -v "${binary}" >/dev/null 2>&1; then
+  if ! _devbot_engine_binary_ready "${provider}" "${binary}"; then
     _devbot_find_memory_engine_binary "${binary}" "${candidates[@]}" || true
   fi
-  if ! command -v "${binary}" >/dev/null 2>&1; then
-    _info "${binary} not installed — installing it now"
+  if ! _devbot_engine_binary_ready "${provider}" "${binary}"; then
+    if [[ "${provider}" == "md-search" ]] && command -v md-search >/dev/null 2>&1; then
+      _info "md-search $(md-search --version 2>/dev/null || echo unknown) is older than 0.4.0 — updating it now"
+    else
+      _info "${binary} not installed — installing it now"
+    fi
     if ! bash "${installer}"; then
       { exec 200>&-; } 2>/dev/null || true
       _warn "${binary} installation failed — run devbot install first"
@@ -1922,46 +1949,65 @@ _devbot_ensure_memory_engine_binary() {
   { exec 200>&-; } 2>/dev/null || true
 
   # install.sh runs in a child shell, so its PATH update does not reach us.
-  # Link the binary into ~/.local/bin for later processes, then PATH it here.
-  if ! command -v "${binary}" >/dev/null 2>&1; then
+  # Prefer a supported binary from the known dirs over an older one on PATH.
+  if ! _devbot_engine_binary_ready "${provider}" "${binary}"; then
+    local cand_bin
     for candidate in "${candidates[@]}"; do
-      if [[ -f "${candidate}/${binary}" && -x "${candidate}/${binary}" ]]; then
-        if [[ "${candidate}" != "${HOME}/.local/bin" ]]; then
-          mkdir -p "${HOME}/.local/bin" 2>/dev/null || true
-          ln -sf "${candidate}/${binary}" "${HOME}/.local/bin/${binary}" 2>/dev/null || true
-        fi
-        if [[ -f "${HOME}/.local/bin/${binary}" && -x "${HOME}/.local/bin/${binary}" ]]; then
-          PATH="${HOME}/.local/bin:${PATH}"
-        else
-          PATH="${candidate}:${PATH}"
-        fi
-        export PATH
-        break
+      cand_bin="${candidate}/${binary}"
+      [[ -f "${cand_bin}" && -x "${cand_bin}" ]] || continue
+      if [[ "${provider}" == "md-search" ]] && ! _devbot_md_search_version_ok "${cand_bin}"; then
+        continue
       fi
+      if [[ "${candidate}" != "${HOME}/.local/bin" ]]; then
+        mkdir -p "${HOME}/.local/bin" 2>/dev/null || true
+        ln -sf "${cand_bin}" "${HOME}/.local/bin/${binary}" 2>/dev/null || true
+      fi
+      if [[ -f "${HOME}/.local/bin/${binary}" && -x "${HOME}/.local/bin/${binary}" ]]; then
+        PATH="${HOME}/.local/bin:${PATH}"
+      else
+        PATH="${candidate}:${PATH}"
+      fi
+      export PATH
+      break
     done
   fi
-  command -v "${binary}" >/dev/null 2>&1
+  _devbot_engine_binary_ready "${provider}" "${binary}"
 }
 
 # _devbot_ensure_md_search_model
-#   Ensure md-search's embedding model is available by indexing a tiny temporary
-#   note through md-search itself: a cached model short-circuits (md-search
-#   hash-verifies it under its own cache lock) and a missing one is downloaded
-#   and verified, honouring whatever model/provider the user configured.
+#   Ensure md-search's embedding and reranker models are available by indexing
+#   and reranking two tiny temporary notes through md-search itself.
 _devbot_ensure_md_search_model() {
   command -v md-search >/dev/null 2>&1 || return 1
-  local tmp output
+  local tmp output count
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/devbot-md-search-warmup.XXXXXX")" || return 1
   mkdir -p "${tmp}/corpus"
-  printf '# Model warm-up\n\nThis note verifies and fetches the embedding model.\n' \
-    > "${tmp}/corpus/warmup.md"
-  if output="$(_devbot_md_search_build "${tmp}/corpus" "${tmp}/warmup.db" 2>&1)"; then
+  printf '# Model warm-up A\n\nThis note verifies and fetches the embedding model.\n' \
+    > "${tmp}/corpus/warmup-a.md"
+  printf '# Model warm-up B\n\nA second note gives the reranker two passages to rank.\n' \
+    > "${tmp}/corpus/warmup-b.md"
+  if ! output="$(_devbot_md_search_build "${tmp}/corpus" "${tmp}/warmup.db" 2>&1)"; then
     rm -rf "${tmp}" 2>/dev/null || true
-    return 0
+    _warn "md-search embedding model could not be prepared: ${output:-unknown error}"
+    return 1
   fi
+  if ! output="$(
+    cd "${tmp}" &&
+      md-search search "model warm-up" --rerank -q -o json \
+        --db-path "${tmp}/warmup.db" 2>&1
+  )"; then
+    rm -rf "${tmp}" 2>/dev/null || true
+    _warn "md-search reranker model could not be prepared: ${output:-unknown error}"
+    return 1
+  fi
+  count="$(printf '%s' "${output}" | sed -n 's/.*"count"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)"
+  count="${count:-0}"
   rm -rf "${tmp}" 2>/dev/null || true
-  _warn "md-search embedding model could not be prepared: ${output:-unknown error}"
-  return 1
+  if [[ "${count}" -lt 2 ]]; then
+    _warn "md-search reranker warm-up returned ${count} results (expected at least 2)"
+    return 1
+  fi
+  return 0
 }
 
 # _devbot_memory_collection_field <project_dir> <key> <field>

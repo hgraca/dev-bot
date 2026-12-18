@@ -28,7 +28,8 @@ if [[ "${1:-}" == "--version" ]]; then
   exit 0
 fi
 echo "$*" >> "${MD_SEARCH_CALL_LOG:?}"
-if [[ "${1:-}" == "index" && "${2:-}" == */corpus && "${MD_SEARCH_FAIL_WARMUP:-0}" == "1" ]]; then
+command_name="${1:-}"
+if [[ "${command_name}" == "index" && "${2:-}" == */corpus && "${MD_SEARCH_FAIL_WARMUP:-0}" == "1" ]]; then
   echo "embedding model download failed" >&2
   exit 1
 fi
@@ -39,6 +40,10 @@ while [[ $# -gt 0 ]]; do
     *) shift ;;
   esac
 done
+if [[ "${command_name}" == "search" ]]; then
+  echo '{"count": 2}'
+  exit 0
+fi
 if [[ -n "$db" ]]; then
   mkdir -p "$(dirname "$db")"
   python3 - "$db" <<'PY'
@@ -82,20 +87,22 @@ teardown() {
   rm -rf "$WORK" 2>/dev/null || true
 }
 
-# Every init warms the model through md-search (line 0) before the index call.
+# Every init warms the embedding model (index) and reranker (search --rerank)
+# before the project/global index call — lines 0 and 1.
 _project_build_line() {
   printf 'index %s --db-path %s' "$PROJECT/.agents/memory/latent" "$PROJECT/.md-search/index.db"
 }
 
-@test "md-search init.sh warms the model and builds the project index" {
+@test "md-search init.sh warms the models and builds the project index" {
   git -C "$PROJECT" init -q
   run bash "${MODULE_DIR}/init.sh" "$PROJECT"
   assert_success
   assert_output --partial "md-search project index written"
   [[ -f "$PROJECT/.md-search/index.db" ]] || fail "project index not written"
   run cat "$CALL_LOG"
-  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + project build calls"
-  assert_line --index 1 "$(_project_build_line)"
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 3 ]] || fail "expected embedding + reranker warm-up + project build calls"
+  assert_line --index 1 --partial "search model warm-up --rerank"
+  assert_line --index 2 "$(_project_build_line)"
   run grep -q '^\.md-search$' "$PROJECT/.git/info/exclude"
   assert_success
 }
@@ -132,6 +139,8 @@ BUN
   local filtered="" dir
   while IFS= read -r -d: dir; do
     [[ -n "$dir" && "$dir" != "$STUB_BIN" && "$dir" != "$install_bin" ]] || continue
+    # Drop any host dir holding a real md-search, so the test controls absence.
+    [[ -x "${dir}/md-search" ]] && continue
     filtered="${filtered:+$filtered:}$dir"
   done <<< "${PATH}:"
   MISSING_PATH="${install_bin}:${filtered}"
@@ -146,8 +155,9 @@ BUN
   assert_output --partial "installing it now"
   assert_output --partial "md-search project index written"
   run cat "$CALL_LOG"
-  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + project build calls"
-  assert_line --index 1 "$(_project_build_line)"
+  # install.sh warms both models, then init warms them again before the build.
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 5 ]] || fail "expected install + init warm-ups + project build calls"
+  assert_line --index 4 "$(_project_build_line)"
 }
 
 @test "md-search init.sh fails loudly when the CLI cannot be installed" {
@@ -158,15 +168,15 @@ BUN
   assert_output --partial "md-search CLI could not be installed"
 }
 
-@test "memory/init.sh warms the model and builds the md-search global index" {
+@test "memory/init.sh warms the models and builds the md-search global index" {
   local memory_init="${PROJECT_ROOT}/src/agentic/memory/init.sh"
   run bash "$memory_init" --global-only "$PROJECT"
   assert_success
   assert_output --partial "md-search global index written"
   [[ -f "$DEV_ROOT/storage/.md-search/index.db" ]] || fail "global index not written"
   run cat "$CALL_LOG"
-  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + global build calls"
-  assert_line --index 1 "$(printf 'index %s --db-path %s' "$DEV_ROOT/storage/global-memories" "$DEV_ROOT/storage/.md-search/index.db")"
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 3 ]] || fail "expected embedding + reranker warm-up + global build calls"
+  assert_line --index 2 "$(printf 'index %s --db-path %s' "$DEV_ROOT/storage/global-memories" "$DEV_ROOT/storage/.md-search/index.db")"
   run test -d "$PROJECT/.agents/memory"
   assert_failure
 }
@@ -181,6 +191,7 @@ BUN
   assert_output --partial "md-search global index written"
   [[ -f "$DEV_ROOT/storage/.md-search/index.db" ]] || fail "global index not written"
   run cat "$CALL_LOG"
-  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + global build calls"
-  assert_line --index 1 "$(printf 'index %s --db-path %s' "$DEV_ROOT/storage/global-memories" "$DEV_ROOT/storage/.md-search/index.db")"
+  # install.sh warms both models, then memory init warms them again before the build.
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 5 ]] || fail "expected install + init warm-ups + global build calls"
+  assert_line --index 4 "$(printf 'index %s --db-path %s' "$DEV_ROOT/storage/global-memories" "$DEV_ROOT/storage/.md-search/index.db")"
 }

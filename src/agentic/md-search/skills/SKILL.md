@@ -19,19 +19,22 @@ integrated local ONNX MiniLM model (no Ollama, no GPU, no embedding server).
 
 ## What the memory module runs
 
-| Step                  | Command                                                          | When                         |
-| --------------------- | ---------------------------------------------------------------- | ---------------------------- |
-| Build / refresh index | `md-search index <corpus> --db-path <index>`                     | init, update, memory reindex |
-| Search                | `md-search search "<query>" -o json -k <n> -l <n> --db-path <i>` | `search-memories`            |
+| Step                  | Command                                                                   | When                         |
+| --------------------- | ------------------------------------------------------------------------- | ---------------------------- |
+| Build / refresh index | `md-search index <corpus> --db-path <index>`                              | init, update, memory reindex |
+| Search                | `md-search search "<query>" -o json -k <n> -l <n> --rerank --db-path <i>` | `search-memories`            |
 
-`-k` and `-l` are both passed the requested window: md-search rejects `-l`
-greater than the default `-k` (10).
+`search-memories` passes a widened `-k` candidate pool (4× the requested limit,
+minimum 20, capped at 200 but never below the requested limit) and sets `-l` to
+the requested limit, so `--rerank` can promote candidates; md-search rejects
+`-l` greater than `-k`. `--rerank` reorders the hits with the local MiniLM
+cross-encoder.
 
 There is **no `md-search init`** in dev-bot's lifecycle — it writes a project
 config file into the checkout, and dev-bot owns registration itself. `devbot
-init`/`reinit` installs the CLI when it is missing and warms the embedding
-model through md-search before building any index — a cached model short-circuits
-its verification, a missing one is downloaded (first run, ~24 MB).
+init`/`reinit` installs/upgrades the CLI when needed and warms the embedding and
+reranker models through md-search before building any index — cached models
+short-circuit their verification, missing ones are downloaded (~47 MiB total).
 
 ## Index homes
 
@@ -49,8 +52,10 @@ An overridden `memory_collections.global.path` gets its own index under
 ## Model and runtime
 
 - **Runtime**: Bun. The package runs its native ONNX runtime in-process.
-- **Model**: first index/search downloads the pinned ~24 MB MiniLM q8 model to
-  `$XDG_CACHE_HOME/md-search/models` (or `~/.cache/md-search/models`).
+- **Models**: the pinned ~24 MB MiniLM q8 embedding model and the ~23 MiB
+  ms-marco MiniLM reranker are cached under `$XDG_CACHE_HOME/md-search/models`
+  (or `~/.cache/md-search/models`). `install.sh` predownloads both; init warms
+  them too so searches work offline.
 - **No configuration required**: the integrated local model is the default.
   `~/.config/md-search/config.yaml` may override it for a user. After a model
   change, md-search refuses the old vector space; rebuild each index with

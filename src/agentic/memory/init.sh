@@ -78,7 +78,7 @@ _register_global_memories() {
   fi
   if [[ "${provider}" == "md-search" ]]; then
     if ! _devbot_ensure_md_search_model; then
-      _warn "md-search embedding model unavailable — skipping global index build"
+      _warn "md-search models unavailable — skipping global index build"
       return 0
     fi
   fi

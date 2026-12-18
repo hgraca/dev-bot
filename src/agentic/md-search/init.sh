@@ -45,11 +45,11 @@ fi
 _ok "md-search CLI: $(md-search --version 2>/dev/null || echo 'installed')"
 
 if ! _devbot_ensure_md_search_model; then
-  _warn "md-search embedding model could not be prepared — check network access and model configuration"
+  _warn "md-search models could not be prepared — check network access and model configuration"
   exit 1
 fi
 
-_ok "md-search embedding model: ready"
+_ok "md-search models: ready"
 
 # ── Check vault exists ────────────────────────────────────────────────────────
 

@@ -441,8 +441,8 @@ via `modules` is ignored. The memory-engine set is independent of the
 **Two keyword engines and one semantic engine:** `mdctx` and `qmd` are
 keyword-only (BM25; `qmd` runs BM25-only with no model download, ADR
 `20260913072905-qmd-bm25-only-no-model-downloads`), while `md-search` embeds
-with a local model (~24 MB, downloaded once to the user cache) and ranks by
-semantic similarity.
+with a local model (~24 MB) and reranks with a local cross-encoder (~23 MiB),
+both downloaded once to the user cache, and ranks by semantic similarity.
 
 **Upgrade note:** `devbot update` reconciles the global config by adding only
 keys absent from it — an existing `memory_search_provider` value is never

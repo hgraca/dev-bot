@@ -677,6 +677,7 @@ def _search_scoped_indexes(
     pairs: list[tuple[Path, Path, str, int, str]],
     max_results: int,
     search_pair,
+    preserve_order: bool = False,
 ) -> tuple[list[dict] | None, str | None]:
     """Run `search_pair` over every (query, index) pair and rank the hits.
 
@@ -684,7 +685,9 @@ def _search_scoped_indexes(
     (audit-53 FAIL-1): a small project vault must never be buried by the larger
     global store or a custom corpus. `search_pair(query, index_file, limit)`
     returns `(rows, error)` where each row carries `path`, `score` and
-    `title`, and `(None, None)` skips an unreadable store.
+    `title`, and `(None, None)` skips an unreadable store. `preserve_order`
+    keeps the engine's own result order (md-search reranks without updating
+    `score`, so re-sorting by score would discard the rerank order).
     """
     project_buckets: dict[int, list[dict]] = {}
     global_results: list[dict] = []
@@ -731,20 +734,23 @@ def _search_scoped_indexes(
                 _append(store_results, root, rel, r.get("score", 0), r.get("title", ""))
 
     # Rank project-by-project in read-set order (focus projects, then the
-    # polyrepo), each internally by score, then the global store.
+    # polyrepo), each internally by engine order/score, then the global store.
     ordered: list[dict] = []
     for group in range(len(read_projects)):
         bucket = project_buckets.get(group, [])
-        bucket.sort(key=lambda r: r.get("score", 0), reverse=True)
+        if not preserve_order:
+            bucket.sort(key=lambda r: r.get("score", 0), reverse=True)
         ordered.extend(bucket)
-    global_results.sort(key=lambda r: r.get("score", 0), reverse=True)
+    if not preserve_order:
+        global_results.sort(key=lambda r: r.get("score", 0), reverse=True)
 
     # Custom collections are their own corpora too: they rank last, in key
     # order.
     custom_results: list[dict] = []
     for key in sorted(custom_buckets):
         bucket = custom_buckets[key]
-        bucket.sort(key=lambda r: r.get("score", 0), reverse=True)
+        if not preserve_order:
+            bucket.sort(key=lambda r: r.get("score", 0), reverse=True)
         custom_results.extend(bucket)
 
     # audit-52/55/56 NOTE: keyword engines can miss exact literals, and a
@@ -928,15 +934,25 @@ def search_md_search(
     def _search_pair(
         query: str, index_file: Path, limit: int
     ) -> tuple[list[dict] | None, str | None]:
+        # Reranking can only promote candidates inside the requested pool, so
+        # fetch a wider top-k than the final limit (md-search rejects limit>k).
+        candidates = limit * 4
+        if candidates < 20:
+            candidates = 20
+        if candidates > 200:
+            candidates = 200
+        if candidates < limit:
+            candidates = limit
         cmd = [
             "search",
             query,
             "-o",
             "json",
             "-k",
-            str(limit),
+            str(candidates),
             "-l",
             str(limit),
+            "--rerank",
             "--db-path",
             str(index_file),
         ]
@@ -964,7 +980,9 @@ def search_md_search(
             if isinstance(r, dict)
         ], None
 
-    return _search_scoped_indexes(queries, read_projects, pairs, max_results, _search_pair)
+    return _search_scoped_indexes(
+        queries, read_projects, pairs, max_results, _search_pair, preserve_order=True
+    )
 
 
 def _literal_fallback(

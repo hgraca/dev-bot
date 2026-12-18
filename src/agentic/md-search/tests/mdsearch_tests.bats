@@ -44,6 +44,8 @@ setup() {
   assert_success
   run grep -q '_devbot_ensure_bun' "${MODULE_DIR}/install.sh"
   assert_success
+  run grep -q '_devbot_ensure_md_search_model' "${MODULE_DIR}/install.sh"
+  assert_success
 }
 
 @test "install.sh links the Bun global bin onto the devbot PATH and fails when missing" {

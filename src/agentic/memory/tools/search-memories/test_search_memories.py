@@ -765,12 +765,17 @@ class TestSearchMdSearch(unittest.TestCase):
         files = [r["file"] for r in results]
         self.assertEqual(files[0], str((self.latent / "note.md").resolve()))
         self.assertIn(str((self.global_dir / "global.md").resolve()), files)
-        # indexed by --db-path and limited, JSON output via -o json
+        # indexed by --db-path, reranked, limited, JSON output via -o json
         cmd = mock_run.call_args_list[0][0][0]
         self.assertIn("-o", cmd)
         self.assertEqual(cmd[cmd.index("-o") + 1], "json")
         self.assertIn("-k", cmd)
         self.assertIn("-l", cmd)
+        self.assertGreaterEqual(
+            int(cmd[cmd.index("-k") + 1]), int(cmd[cmd.index("-l") + 1])
+        )
+        self.assertGreater(int(cmd[cmd.index("-k") + 1]), 5)
+        self.assertIn("--rerank", cmd)
         self.assertIn("--db-path", cmd)
         self.assertIn(str(self.root / ".md-search" / "index.db"), cmd)
 
@@ -816,6 +821,24 @@ class TestSearchMdSearch(unittest.TestCase):
             results, err = _search_memories.search_md_search(["q"], self.root, 5)
         self.assertIsNone(err)
         self.assertTrue(results[0]["file"].endswith("note.md"))
+
+    def test_reranked_order_is_preserved_over_stale_scores(self):
+        # md-search reranking reorders rows but leaves the embedding score
+        # untouched; the engine's order is authoritative.
+        (self.latent / "other.md").write_text("# Other\nbody\n")
+        (self.root / "storage" / ".md-search" / "index.db").unlink()
+        reranked = self._response(
+            [
+                {"file": "note.md", "score": 0.2},
+                {"file": "other.md", "score": 0.9},
+            ]
+        )
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.root), \
+             patch.object(_search_memories, "run_md_search_cli", return_value=(reranked, None)):
+            results, err = _search_memories.search_md_search(["q"], self.root, 2)
+        self.assertIsNone(err)
+        self.assertTrue(results[0]["file"].endswith("note.md"))
+        self.assertTrue(results[1]["file"].endswith("other.md"))
 
 
 # ---------------------------------------------------------------------------
