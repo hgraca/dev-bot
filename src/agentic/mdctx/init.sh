@@ -37,8 +37,8 @@ PROJECT_DIR="$(cd "${1:-$(pwd)}" && pwd)"
 
 _header_3 "mdctx init — $(basename "${PROJECT_DIR}")"
 
-if ! command -v mdctx >/dev/null 2>&1; then
-  _warn "mdctx CLI not found — run install.sh first"
+if ! _devbot_ensure_memory_engine_binary mdctx; then
+  _warn "mdctx CLI could not be installed — check npm and network access"
   exit 1
 fi
 

@@ -32,8 +32,10 @@ main() {
   _info "md-search — update"
 
   if ! command -v bun >/dev/null 2>&1; then
-    _error "bun not found — cannot update md-search. Install Bun first: https://bun.sh"
-    return 1
+    if ! _devbot_ensure_bun; then
+      _error "bun not found — cannot update md-search. Install Bun first: https://bun.sh"
+      return 1
+    fi
   fi
 
   local before=""

@@ -29,7 +29,10 @@ operators and the memory lifecycle scripts.
 
 Powered by the `md-search` npm package (requires the Bun runtime). Installed
 by the md-search module (`devbot install`) and used by the memory module's
-lifecycle. md-search has no MCP server — the memory tooling runs its CLI.
+lifecycle; `devbot init`/`reinit` installs the CLI when missing and warms the
+embedding model through md-search, so a fresh checkout builds its indexes
+without a separate install step. md-search has no MCP server — the memory
+tooling runs its CLI.
 
 Indexes are written to gitignored locations:
 

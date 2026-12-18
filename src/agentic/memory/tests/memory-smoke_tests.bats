@@ -23,6 +23,55 @@ setup() {
   export QMD_CONFIG_DIR="$BATS_TEST_TMPDIR/qmd-config"
   export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/qmd-cache"
   mkdir -p "$QMD_CONFIG_DIR" "$XDG_CACHE_HOME"
+  # init self-heals a missing engine CLI by running its installer; when the host
+  # has no qmd, provide a stateful stub so the suite stays hermetic (no npm) and
+  # collection-registration assertions still observe the registration.
+  if ! command -v qmd >/dev/null 2>&1; then
+    mkdir -p "$BATS_TEST_TMPDIR/stubbin"
+    export QMD_STUB_STATE="$BATS_TEST_TMPDIR/qmd-stub-state"
+    : > "$QMD_STUB_STATE"
+    cat > "$BATS_TEST_TMPDIR/stubbin/qmd" <<'SCRIPT'
+#!/usr/bin/env bash
+state="${QMD_STUB_STATE:?}"
+case "${1:-} ${2:-}" in
+  "--version ") echo "qmd stub" ;;
+  "collection show")
+    name="${3:-}"
+    if [[ -n "$name" ]] && grep -qxF "$name" "$state" 2>/dev/null; then
+      echo "Collection: $name"
+      echo "  Path: $(cat "${state}.root" 2>/dev/null || echo /nonexistent)"
+    else
+      exit 1
+    fi
+    ;;
+  "collection add")
+    shift 2
+    path=""
+    name=""
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --name) name="${2:-}"; shift 2 ;;
+        *) [[ -z "$path" ]] && path="$1"; shift ;;
+      esac
+    done
+    [[ -n "$name" ]] || exit 1
+    echo "$name" >> "$state"
+    printf '%s' "$path" > "${state}.root"
+    ;;
+  "collection remove")
+    name="${3:-}"
+    if [[ -n "$name" ]]; then
+      grep -vxF "$name" "$state" > "${state}.tmp" 2>/dev/null || true
+      mv "${state}.tmp" "$state"
+    fi
+    ;;
+  *) ;;
+esac
+exit 0
+SCRIPT
+    chmod +x "$BATS_TEST_TMPDIR/stubbin/qmd"
+    export PATH="$BATS_TEST_TMPDIR/stubbin:$PATH"
+  fi
 }
 
 # ── Scenarios: one init run per distinct input ────────────────────────────────
@@ -288,7 +337,7 @@ SCRIPT
   rm -rf "$tmpdir" "$devroot"
 }
 
-@test "init.sh: warns when provider is mdctx but mdctx is not installed" {
+@test "init.sh: warns when provider is mdctx and the install fails" {
   command -v python3 &>/dev/null || skip "python3 not installed"
 
   local devroot
@@ -298,22 +347,29 @@ SCRIPT
   local tmpdir
   tmpdir="$(mktemp -d "$FIXTURES/tmp.XXXXXX")"
 
-  # Strip the real mdctx dir from PATH so the "not installed" branch is
-  # deterministic regardless of the host's mdctx install.
-  local mdctx_dir filtered_path dir
+  # Strip the real mdctx dir from PATH so the install path is exercised
+  # regardless of the host's mdctx install; a failing npm stub keeps it
+  # hermetic.
+  local mdctx_dir filtered_path dir stubdir
   mdctx_dir="$(dirname "$(command -v mdctx 2>/dev/null)")"
+  stubdir="$(mktemp -d "$FIXTURES/tmp.XXXXXX")"
+  cat > "$stubdir/npm" <<'SCRIPT'
+#!/usr/bin/env bash
+exit 1
+SCRIPT
+  chmod +x "$stubdir/npm"
   filtered_path=""
   while IFS= read -r -d: dir; do
-    [[ -n "$dir" && "$dir" != "$mdctx_dir" ]] || continue
+    [[ -n "$dir" && "$dir" != "$mdctx_dir" && "$dir" != "$stubdir" ]] || continue
     filtered_path="${filtered_path:+$filtered_path:}$dir"
   done <<< "${PATH}:"
 
-  run env PATH="$filtered_path" DEV_BOT_ROOT="$devroot" \
+  run env PATH="$stubdir:$filtered_path" HOME="$tmpdir" DEV_BOT_ROOT="$devroot" \
     DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx bash "$MODULE_DIR/init.sh" "$tmpdir"
   assert_success
-  assert_output --partial "mdctx not installed"
+  assert_output --partial "mdctx not installed — skipping global index build"
 
-  rm -rf "$tmpdir" "$devroot"
+  rm -rf "$tmpdir" "$devroot" "$stubdir"
 }
 
 @test "init.sh: removes retired preemptive skill loading manifests" {

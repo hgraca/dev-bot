@@ -179,6 +179,7 @@ print('SKILL:OK')
 _setup_sandbox() {
   SANDBOX="$(mktemp -d)"
   MOCKBIN="${SANDBOX}/mockbin"
+  export MOCKBIN HOME="${SANDBOX}"
   mkdir -p "${MOCKBIN}"
   export NPM_ARGS_FILE="${SANDBOX}/npm.args"
   : > "${NPM_ARGS_FILE}"
@@ -217,7 +218,23 @@ _setup_sandbox() {
 _mock_npm() {
   cat > "${MOCKBIN}/npm" <<'MOCK'
 #!/usr/bin/env bash
+if [[ "$*" == "config get prefix" ]]; then
+  exit 0
+fi
 echo "$@" >> "${NPM_ARGS_FILE}"
+if [[ "$*" == "install -g mdctx" && -n "${MDCTX_STUB_SOURCE:-}" ]]; then
+  cp "${MDCTX_STUB_SOURCE}" "${MOCKBIN}/mdctx"
+  chmod +x "${MOCKBIN}/mdctx"
+fi
+MOCK
+  chmod +x "${MOCKBIN}/npm"
+}
+
+_mock_npm_failing() {
+  cat > "${MOCKBIN}/npm" <<'MOCK'
+#!/usr/bin/env bash
+echo "$@" >> "${NPM_ARGS_FILE}"
+exit 1
 MOCK
   chmod +x "${MOCKBIN}/npm"
 }
@@ -403,12 +420,49 @@ HOLD
   [ -d "${PROJECT_DIR}/.mdctx" ]
 }
 
-@test "init.sh: fails when mdctx CLI is missing" {
+@test "init.sh: installs mdctx when the CLI is missing" {
   _setup_sandbox
   _setup_project
+  # Stage the mock CLI so the stubbed npm install produces it, then build.
+  cat > "${SANDBOX}/mdctx-stub" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then echo "0.1.0"; exit 0; fi
+if [[ "${1:-}" == "build" ]]; then
+  echo "$@" >> "${MDCTX_ARGS_FILE}"
+  python3 - "$2" "$4" <<'PY'
+import json
+import os
+import sys
+
+corpus, out = sys.argv[1], sys.argv[2]
+json.dump({"version": 1,
+           "root": os.path.relpath(corpus, os.path.dirname(out)),
+           "entries": {}}, open(out, "w"))
+PY
+  exit 0
+fi
+exit 1
+MOCK
+  chmod +x "${SANDBOX}/mdctx-stub"
+  export MDCTX_STUB_SOURCE="${SANDBOX}/mdctx-stub"
+  _mock_npm
+
+  run bash "$MODULE_DIR/init.sh" "${PROJECT_DIR}"
+
+  assert_success
+  run cat "${NPM_ARGS_FILE}"
+  assert_output --regexp '^install -g mdctx$'
+  run cat "${MDCTX_ARGS_FILE}"
+  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json\.tmp$'
+}
+
+@test "init.sh: fails loudly when mdctx cannot be installed" {
+  _setup_sandbox
+  _setup_project
+  _mock_npm_failing
 
   run bash "$MODULE_DIR/init.sh" "${PROJECT_DIR}"
 
   assert_failure
-  assert_output --partial "mdctx CLI not found"
+  assert_output --partial "mdctx CLI could not be installed"
 }

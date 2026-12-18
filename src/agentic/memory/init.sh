@@ -72,6 +72,17 @@ _register_global_memories() {
 
   provider="$(_devbot_get_memory_search_provider "${target_path}")"
 
+  if ! _devbot_ensure_memory_engine_binary "${provider}"; then
+    _warn "${provider} not installed — skipping global index build (run 'devbot install' first)"
+    return 0
+  fi
+  if [[ "${provider}" == "md-search" ]]; then
+    if ! _devbot_ensure_md_search_model; then
+      _warn "md-search embedding model unavailable — skipping global index build"
+      return 0
+    fi
+  fi
+
   # The index and the collection store are machine-wide: a reindex, a bare
   # `devbot` start and an `init --all` worker can all write them at once. The
   # lock is held until this process exits, which is what every caller relies on.
@@ -81,32 +92,24 @@ _register_global_memories() {
   fi
 
   if [[ "${provider}" == "mdctx" ]]; then
-    if ! command -v mdctx >/dev/null 2>&1; then
-      _warn "mdctx not installed — skipping global index build (run 'devbot install' first)"
+    mkdir -p "$(dirname "${global_index}")"
+    if _devbot_mdctx_build "${global_memories_dir}" "${global_index}" >/dev/null 2>&1; then
+      _ok "mdctx global index written (${global_index})"
     else
-      mkdir -p "$(dirname "${global_index}")"
-      if _devbot_mdctx_build "${global_memories_dir}" "${global_index}" >/dev/null 2>&1; then
-        _ok "mdctx global index written (${global_index})"
-      else
-        _warn "Could not build mdctx global index for ${global_memories_dir}"
-        _warn "The global memory store will be unreachable via search-memories — check that mdctx is installed."
-      fi
+      _warn "Could not build mdctx global index for ${global_memories_dir}"
+      _warn "The global memory store will be unreachable via search-memories — check that mdctx is installed."
     fi
     return 0
   fi
 
   if [[ "${provider}" == "md-search" ]]; then
-    if ! command -v md-search >/dev/null 2>&1; then
-      _warn "md-search not installed — skipping global index build (run 'devbot install' first)"
+    mkdir -p "$(dirname "${global_index}")"
+    if _devbot_md_search_build "${global_memories_dir}" "${global_index}" >/dev/null 2>&1; then
+      _ok "md-search global index written (${global_index})"
     else
-      mkdir -p "$(dirname "${global_index}")"
-      if _devbot_md_search_build "${global_memories_dir}" "${global_index}" >/dev/null 2>&1; then
-        _ok "md-search global index written (${global_index})"
-      else
-        _warn "Could not build md-search global index for ${global_memories_dir}"
-        _warn "The global memory store will be unreachable via search-memories — check that md-search is installed."
-        _warn "If the embedding model changed, rebuild with: md-search index ${global_memories_dir} --force --db-path ${global_index}"
-      fi
+      _warn "Could not build md-search global index for ${global_memories_dir}"
+      _warn "The global memory store will be unreachable via search-memories — check that md-search is installed."
+      _warn "If the embedding model changed, rebuild with: md-search index ${global_memories_dir} --force --db-path ${global_index}"
     fi
     return 0
   fi

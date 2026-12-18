@@ -52,3 +52,68 @@ teardown() {
   MD_SEARCH_FAIL=1 run _devbot_md_search_build "${CORPUS}" "${INDEX}"
   assert_failure 7
 }
+
+@test "_devbot_ensure_memory_engine_binary returns when the engine binary is present" {
+  run _devbot_ensure_memory_engine_binary md-search
+  assert_success
+}
+
+@test "_devbot_ensure_memory_engine_binary rejects an unknown provider" {
+  run _devbot_ensure_memory_engine_binary bogus
+  assert_failure
+}
+
+@test "_devbot_ensure_md_search_model warms up through md-search" {
+  export XDG_CACHE_HOME="${SANDBOX_DIR}/warm-cache"
+  : > "${CALL_LOG}"
+
+  run _devbot_ensure_md_search_model
+  assert_success
+  run cat "${CALL_LOG}"
+  assert_output --partial "args=index "
+  assert_output --partial "warmup.db"
+}
+
+@test "_devbot_ensure_md_search_model reports a warm-up failure" {
+  export MD_SEARCH_FAIL=1
+  run _devbot_ensure_md_search_model
+  assert_failure
+  assert_output --partial "embedding model could not be prepared"
+}
+
+@test "_devbot_ensure_memory_engine_binary finds a binary in a known bin dir" {
+  local home="${SANDBOX_DIR}/home"
+  mkdir -p "${home}/.local/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${home}/.local/bin/mdctx"
+  chmod +x "${home}/.local/bin/mdctx"
+
+  run env HOME="${home}" PATH="${STUB_BIN}:/usr/bin:/bin" \
+    bash -c 'source "$1"; _devbot_ensure_memory_engine_binary mdctx' _ "${PROJECT_ROOT}/src/_shared/functions.sh"
+  assert_success
+}
+
+@test "_devbot_ensure_memory_engine_binary finds a binary under npm's configured prefix" {
+  local home="${SANDBOX_DIR}/home"
+  mkdir -p "${home}/npmpfx/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${home}/npmpfx/bin/mdctx"
+  chmod +x "${home}/npmpfx/bin/mdctx"
+  printf '#!/usr/bin/env bash\nif [[ "$*" == "config get prefix" ]]; then echo "%s"; fi\nexit 0\n' "${home}/npmpfx" \
+    > "${STUB_BIN}/npm"
+  chmod +x "${STUB_BIN}/npm"
+
+  run env HOME="${home}" PATH="${STUB_BIN}:/usr/bin:/bin" \
+    bash -c 'source "$1"; _devbot_ensure_memory_engine_binary mdctx' _ "${PROJECT_ROOT}/src/_shared/functions.sh"
+  assert_success
+}
+
+@test "_devbot_ensure_bun discovers an existing Bun outside PATH" {
+  local home="${SANDBOX_DIR}/bun-home"
+  mkdir -p "${home}/.bun/bin"
+  printf '#!/usr/bin/env bash\necho "1.3.13"\n' > "${home}/.bun/bin/bun"
+  chmod +x "${home}/.bun/bin/bun"
+
+  run env HOME="${home}" BUN_INSTALL="${home}/.bun" PATH="/usr/bin:/bin" \
+    bash -c 'source "$1"; _devbot_ensure_bun && command -v bun' _ "${PROJECT_ROOT}/src/_shared/functions.sh"
+  assert_success
+  assert_output --partial "${home}/.bun/bin/bun"
+}

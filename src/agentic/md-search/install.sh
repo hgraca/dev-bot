@@ -42,8 +42,10 @@ main() {
   fi
 
   if ! command -v bun >/dev/null 2>&1; then
-    _error "bun not found — cannot install md-search. Install Bun first: https://bun.sh"
-    return 1
+    if ! _devbot_ensure_bun; then
+      _error "bun not found — cannot install md-search. Install Bun first: https://bun.sh"
+      return 1
+    fi
   fi
 
   _info "Installing md-search via bun (global)..."

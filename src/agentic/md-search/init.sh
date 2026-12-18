@@ -37,12 +37,19 @@ PROJECT_DIR="$(cd "${1:-$(pwd)}" && pwd)"
 
 _header_3 "md-search init — $(basename "${PROJECT_DIR}")"
 
-if ! command -v md-search >/dev/null 2>&1; then
-  _warn "md-search CLI not found — run install.sh first"
+if ! _devbot_ensure_memory_engine_binary md-search; then
+  _warn "md-search CLI could not be installed — check Bun and network access"
   exit 1
 fi
 
 _ok "md-search CLI: $(md-search --version 2>/dev/null || echo 'installed')"
+
+if ! _devbot_ensure_md_search_model; then
+  _warn "md-search embedding model could not be prepared — check network access and model configuration"
+  exit 1
+fi
+
+_ok "md-search embedding model: ready"
 
 # ── Check vault exists ────────────────────────────────────────────────────────
 

@@ -28,6 +28,10 @@ if [[ "${1:-}" == "--version" ]]; then
   exit 0
 fi
 echo "$*" >> "${MD_SEARCH_CALL_LOG:?}"
+if [[ "${1:-}" == "index" && "${2:-}" == */corpus && "${MD_SEARCH_FAIL_WARMUP:-0}" == "1" ]]; then
+  echo "embedding model download failed" >&2
+  exit 1
+fi
 db=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -70,46 +74,113 @@ STUB
   export DEVBOT_MEMORY_SEARCH_PROVIDER=md-search
   export MD_SEARCH_CALL_LOG="$CALL_LOG"
   export PATH="$STUB_BIN:$PATH"
+  export HOME="$WORK"
+  unset MD_SEARCH_LOCAL_CACHE_DIR BUN_INSTALL
 }
 
 teardown() {
   rm -rf "$WORK" 2>/dev/null || true
 }
 
-@test "md-search init.sh builds the project index and excludes .md-search" {
+# Every init warms the model through md-search (line 0) before the index call.
+_project_build_line() {
+  printf 'index %s --db-path %s' "$PROJECT/.agents/memory/latent" "$PROJECT/.md-search/index.db"
+}
+
+@test "md-search init.sh warms the model and builds the project index" {
   git -C "$PROJECT" init -q
   run bash "${MODULE_DIR}/init.sh" "$PROJECT"
   assert_success
   assert_output --partial "md-search project index written"
   [[ -f "$PROJECT/.md-search/index.db" ]] || fail "project index not written"
   run cat "$CALL_LOG"
-  assert_output "$(printf 'index %s --db-path %s' "$PROJECT/.agents/memory/latent" "$PROJECT/.md-search/index.db")"
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + project build calls"
+  assert_line --index 1 "$(_project_build_line)"
   run grep -q '^\.md-search$' "$PROJECT/.git/info/exclude"
   assert_success
 }
 
-@test "md-search init.sh fails loudly when the CLI is missing" {
-  local empty_bin="$WORK/empty-bin"
-  mkdir -p "$empty_bin"
-  # Keep coreutils on PATH but hide the stub md-search.
-  local filtered="" dir
-  while IFS= read -r -d: dir; do
-    [[ -n "$dir" && "$dir" != "$STUB_BIN" ]] || continue
-    filtered="${filtered:+$filtered:}$dir"
-  done <<< "${PATH}:"
-  run env PATH="$filtered" bash "${MODULE_DIR}/init.sh" "$PROJECT"
+@test "md-search init.sh fails loudly when the model cannot be prepared" {
+  run env MD_SEARCH_FAIL_WARMUP=1 bash "${MODULE_DIR}/init.sh" "$PROJECT"
   assert_failure
-  assert_output --partial "md-search CLI not found"
+  assert_output --partial "embedding model could not be prepared"
 }
 
-@test "memory/init.sh builds the md-search global index when provider is md-search" {
+# Build a PATH without the stub md-search, plus a fake bun whose install
+# writes the stub binary under $BUN_INSTALL/bin (the installer's contract).
+_prepare_missing_cli_env() {
+  local install_bin="$WORK/installbin"
+  export BUN_INSTALL="$WORK/healbun"
+  mkdir -p "$install_bin" "$BUN_INSTALL/bin"
+  local stub_source="$WORK/md-search-stub"
+  cp "$STUB_BIN/md-search" "$stub_source"
+  chmod +x "$stub_source"
+  cat > "$install_bin/bun" <<'BUN'
+#!/usr/bin/env bash
+if [[ "${FAIL_INSTALL:-0}" == "1" ]]; then
+  exit 1
+fi
+if [[ "${1:-}" == "add" && "${2:-}" == "-g" && "${3:-}" == "md-search" && -n "${MD_SEARCH_STUB_SOURCE:-}" ]]; then
+  mkdir -p "${BUN_INSTALL}/bin"
+  cp "${MD_SEARCH_STUB_SOURCE}" "${BUN_INSTALL}/bin/md-search"
+  chmod +x "${BUN_INSTALL}/bin/md-search"
+  exit 0
+fi
+exit 1
+BUN
+  chmod +x "$install_bin/bun"
+  local filtered="" dir
+  while IFS= read -r -d: dir; do
+    [[ -n "$dir" && "$dir" != "$STUB_BIN" && "$dir" != "$install_bin" ]] || continue
+    filtered="${filtered:+$filtered:}$dir"
+  done <<< "${PATH}:"
+  MISSING_PATH="${install_bin}:${filtered}"
+  export FAIL_INSTALL MD_SEARCH_STUB_SOURCE="$stub_source"
+}
+
+@test "md-search init.sh installs the CLI when it is missing" {
+  _prepare_missing_cli_env
+
+  run env PATH="$MISSING_PATH" bash "${MODULE_DIR}/init.sh" "$PROJECT"
+  assert_success
+  assert_output --partial "installing it now"
+  assert_output --partial "md-search project index written"
+  run cat "$CALL_LOG"
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + project build calls"
+  assert_line --index 1 "$(_project_build_line)"
+}
+
+@test "md-search init.sh fails loudly when the CLI cannot be installed" {
+  _prepare_missing_cli_env
+
+  run env PATH="$MISSING_PATH" FAIL_INSTALL=1 bash "${MODULE_DIR}/init.sh" "$PROJECT"
+  assert_failure
+  assert_output --partial "md-search CLI could not be installed"
+}
+
+@test "memory/init.sh warms the model and builds the md-search global index" {
   local memory_init="${PROJECT_ROOT}/src/agentic/memory/init.sh"
   run bash "$memory_init" --global-only "$PROJECT"
   assert_success
   assert_output --partial "md-search global index written"
   [[ -f "$DEV_ROOT/storage/.md-search/index.db" ]] || fail "global index not written"
   run cat "$CALL_LOG"
-  assert_output "$(printf 'index %s --db-path %s' "$DEV_ROOT/storage/global-memories" "$DEV_ROOT/storage/.md-search/index.db")"
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + global build calls"
+  assert_line --index 1 "$(printf 'index %s --db-path %s' "$DEV_ROOT/storage/global-memories" "$DEV_ROOT/storage/.md-search/index.db")"
   run test -d "$PROJECT/.agents/memory"
   assert_failure
+}
+
+@test "memory/init.sh installs a missing md-search CLI before the global build" {
+  local memory_init="${PROJECT_ROOT}/src/agentic/memory/init.sh"
+  _prepare_missing_cli_env
+
+  run env PATH="$MISSING_PATH" bash "$memory_init" --global-only "$PROJECT"
+  assert_success
+  assert_output --partial "installing it now"
+  assert_output --partial "md-search global index written"
+  [[ -f "$DEV_ROOT/storage/.md-search/index.db" ]] || fail "global index not written"
+  run cat "$CALL_LOG"
+  [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 2 ]] || fail "expected warm-up + global build calls"
+  assert_line --index 1 "$(printf 'index %s --db-path %s' "$DEV_ROOT/storage/global-memories" "$DEV_ROOT/storage/.md-search/index.db")"
 }

@@ -28,7 +28,10 @@ integrated local ONNX MiniLM model (no Ollama, no GPU, no embedding server).
 greater than the default `-k` (10).
 
 There is **no `md-search init`** in dev-bot's lifecycle — it writes a project
-config file into the checkout, and dev-bot owns registration itself.
+config file into the checkout, and dev-bot owns registration itself. `devbot
+init`/`reinit` installs the CLI when it is missing and warms the embedding
+model through md-search before building any index — a cached model short-circuits
+its verification, a missing one is downloaded (first run, ~24 MB).
 
 ## Index homes
 

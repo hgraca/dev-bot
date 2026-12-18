@@ -1827,6 +1827,143 @@ _devbot_md_search_build() {
   ( cd "${dir}" && md-search index "${corpus}" --db-path "${index}" )
 }
 
+# _devbot_find_memory_engine_binary <binary> <dir>...
+#   Prepends the first directory holding an executable <binary> to PATH and
+#   returns 0; returns 1 when none holds it.
+_devbot_find_memory_engine_binary() {
+  local binary="${1:?Usage: _devbot_find_memory_engine_binary <binary> <dir>...}"
+  shift
+  local candidate
+  for candidate in "$@"; do
+    if [[ -f "${candidate}/${binary}" && -x "${candidate}/${binary}" ]]; then
+      PATH="${candidate}:${PATH}"
+      export PATH
+      return 0
+    fi
+  done
+  return 1
+}
+
+# _devbot_ensure_memory_engine_binary <provider>
+#   Make the given memory-search engine CLI available, running that module's
+#   install.sh (under a cross-process lock) when the binary is missing. Logs
+#   install progress; returns 1 when the provider is unknown or the install did
+#   not produce the binary. The install script path is resolved beside this
+#   file, not under DEV_BOT_ROOT (tests override that to a sandbox root).
+_devbot_ensure_memory_engine_binary() {
+  local provider="${1:-}"
+  local binary=""
+  case "${provider}" in
+    md-search) binary="md-search" ;;
+    mdctx) binary="mdctx" ;;
+    qmd) binary="qmd" ;;
+    *) return 1 ;;
+  esac
+
+  # A previous install may have linked the binary into a dir init's PATH does
+  # not carry (~/.local/bin, Bun's global bin, npm's configured global prefix).
+  local candidate npm_prefix="" bun_bin=""
+  local -a candidates=(
+    "${HOME}/.local/bin"
+    "${BUN_INSTALL:-${HOME}/.bun}/bin"
+    "${HOME}/.npm-global/bin"
+    "/usr/local/bin"
+  )
+  if command -v bun >/dev/null 2>&1; then
+    bun_bin="$(bun pm bin -g 2>/dev/null || true)"
+    if [[ -n "${bun_bin}" && "${bun_bin}" != "undefined" ]]; then
+      candidates+=("${bun_bin}")
+    fi
+  fi
+  if command -v npm >/dev/null 2>&1; then
+    npm_prefix="$(npm config get prefix 2>/dev/null || true)"
+    if [[ -n "${npm_prefix}" && "${npm_prefix}" != "undefined" ]]; then
+      candidates+=("${npm_prefix}/bin")
+    fi
+  fi
+  if ! command -v "${binary}" >/dev/null 2>&1; then
+    _devbot_find_memory_engine_binary "${binary}" "${candidates[@]}" || true
+  fi
+  if command -v "${binary}" >/dev/null 2>&1; then
+    return 0
+  fi
+
+  local shared_dir installer
+  shared_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  installer="${shared_dir}/../agentic/${provider}/install.sh"
+  if [[ ! -f "${installer}" ]]; then
+    _warn "${binary} not installed and installer not found at ${installer}"
+    return 1
+  fi
+
+  # `devbot init --all` runs one worker per project; concurrent npm reify hangs,
+  # so serialise the check-and-install and re-scan once the lock is held.
+  local lock_file="${XDG_CACHE_HOME:-${HOME}/.cache}/devbot/memory-engine-install.lock"
+  if ! _devbot_lock_wait "${lock_file}" 300 "another dev-bot init is installing ${binary} — skipping install"; then
+    if ! command -v "${binary}" >/dev/null 2>&1; then
+      _devbot_find_memory_engine_binary "${binary}" "${candidates[@]}" || true
+    fi
+    command -v "${binary}" >/dev/null 2>&1 && return 0
+    _warn "${binary} install skipped — could not take the install lock"
+    return 1
+  fi
+  # Another init may have installed it while we waited for the lock.
+  if ! command -v "${binary}" >/dev/null 2>&1; then
+    _devbot_find_memory_engine_binary "${binary}" "${candidates[@]}" || true
+  fi
+  if ! command -v "${binary}" >/dev/null 2>&1; then
+    _info "${binary} not installed — installing it now"
+    if ! bash "${installer}"; then
+      { exec 200>&-; } 2>/dev/null || true
+      _warn "${binary} installation failed — run devbot install first"
+      return 1
+    fi
+  fi
+  { exec 200>&-; } 2>/dev/null || true
+
+  # install.sh runs in a child shell, so its PATH update does not reach us.
+  # Link the binary into ~/.local/bin for later processes, then PATH it here.
+  if ! command -v "${binary}" >/dev/null 2>&1; then
+    for candidate in "${candidates[@]}"; do
+      if [[ -f "${candidate}/${binary}" && -x "${candidate}/${binary}" ]]; then
+        if [[ "${candidate}" != "${HOME}/.local/bin" ]]; then
+          mkdir -p "${HOME}/.local/bin" 2>/dev/null || true
+          ln -sf "${candidate}/${binary}" "${HOME}/.local/bin/${binary}" 2>/dev/null || true
+        fi
+        if [[ -f "${HOME}/.local/bin/${binary}" && -x "${HOME}/.local/bin/${binary}" ]]; then
+          PATH="${HOME}/.local/bin:${PATH}"
+        else
+          PATH="${candidate}:${PATH}"
+        fi
+        export PATH
+        break
+      fi
+    done
+  fi
+  command -v "${binary}" >/dev/null 2>&1
+}
+
+# _devbot_ensure_md_search_model
+#   Ensure md-search's embedding model is available by indexing a tiny temporary
+#   note through md-search itself: a cached model short-circuits (md-search
+#   hash-verifies it under its own cache lock) and a missing one is downloaded
+#   and verified, honouring whatever model/provider the user configured.
+_devbot_ensure_md_search_model() {
+  command -v md-search >/dev/null 2>&1 || return 1
+  local tmp output
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/devbot-md-search-warmup.XXXXXX")" || return 1
+  mkdir -p "${tmp}/corpus"
+  printf '# Model warm-up\n\nThis note verifies and fetches the embedding model.\n' \
+    > "${tmp}/corpus/warmup.md"
+  if output="$(_devbot_md_search_build "${tmp}/corpus" "${tmp}/warmup.db" 2>&1)"; then
+    rm -rf "${tmp}" 2>/dev/null || true
+    return 0
+  fi
+  rm -rf "${tmp}" 2>/dev/null || true
+  _warn "md-search embedding model could not be prepared: ${output:-unknown error}"
+  return 1
+}
+
 # _devbot_memory_collection_field <project_dir> <key> <field>
 #   Prints one field of a resolved memory collection (empty when the resolver
 #   or the key is absent). The shared resolver is the single source of truth
@@ -3617,6 +3754,20 @@ _devbot_ensure_bun() {
   if command -v bun >/dev/null 2>&1; then
     return 0
   fi
+
+  # An existing Bun install may live outside PATH (~/.bun/bin, ~/.local/bin).
+  local candidate
+  for candidate in \
+    "${BUN_INSTALL:-${HOME}/.bun}/bin" \
+    "${HOME}/.local/bin" \
+    "${HOME}/.npm-global/bin" \
+    "/usr/local/bin"; do
+    if [[ -f "${candidate}/bun" && -x "${candidate}/bun" ]]; then
+      PATH="${candidate}:${PATH}"
+      export PATH
+      return 0
+    fi
+  done
 
   _info "Installing bun (tool server runtime)..."
 

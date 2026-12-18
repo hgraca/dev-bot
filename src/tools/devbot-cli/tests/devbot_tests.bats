@@ -22,10 +22,25 @@ setup() {
   _pin_harness "${GLOBAL_CONFIG}"
 
   export DEV_BOT_GLOBAL_CONFIG="${GLOBAL_CONFIG}"
+
+  # init self-heals missing memory-engine CLIs/models; keep this suite
+  # hermetic by putting a no-op md-search on PATH so init never installs one
+  # from the network or downloads the embedding model.
+  STUB_BIN="$(mktemp -d)"
+  cat > "${STUB_BIN}/md-search" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--version" ]]; then
+  echo "0.6.2"
+fi
+exit 0
+STUB
+  chmod +x "${STUB_BIN}/md-search"
+  export PATH="${STUB_BIN}:${PATH}"
 }
 
 teardown() {
   rm -f "${GLOBAL_CONFIG:-}"
+  rm -rf "${STUB_BIN:-}"
   unset DEV_BOT_GLOBAL_CONFIG
 }
 

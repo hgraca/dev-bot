@@ -45,8 +45,8 @@ PROJECT_NAME="${PROJECT_NAME:-$(basename "${PROJECT_DIR}")}"
 
 _header_3 "QMD Init — ${PROJECT_NAME}"
 
-if ! command -v qmd >/dev/null 2>&1; then
-  _warn "qmd CLI not found — run install.sh first"
+if ! _devbot_ensure_memory_engine_binary qmd; then
+  _warn "qmd CLI could not be installed — check npm and network access"
   exit 1
 fi
 
