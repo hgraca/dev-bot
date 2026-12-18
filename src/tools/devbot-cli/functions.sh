@@ -126,7 +126,7 @@ _link_agents() {
           fi
         fi
       elif [[ -e "${link}" ]]; then
-        _warn "agents/${name}.md exists but is not a symlink — leaving it"
+        _warn "agents/${name}.md exists but is not a symlink — leaving it; if it is a stale copy, remove it and re-run devbot reinit to link it"
       else
         ln -sf "${f}" "${link}"
         _ok "agents/${name} linked"

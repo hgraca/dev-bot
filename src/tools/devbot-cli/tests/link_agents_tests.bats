@@ -109,6 +109,7 @@ teardown() {
   run _link_agents "${DEV_BOT_ROOT}/src/agentic/devbot/"
 
   assert_output --partial "exists but is not a symlink"
+  assert_output --partial "if it is a stale copy, remove it and re-run devbot reinit"
   [ ! -L "${AGENTS_DIR}/agents/devbot.md" ]
   [ "$(cat "${AGENTS_DIR}/agents/devbot.md")" = "mine" ]
   [ -L "${AGENTS_DIR}/agents/scout.md" ]
