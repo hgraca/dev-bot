@@ -112,6 +112,57 @@ setup() {
     assert_output --partial "--fixup writes its own message"
 }
 
+@test "help states that --fixup takes no -m" {
+    run bash "$TOOL" --help
+    assert_success
+    # argparse wraps its help across lines; flatten before matching.
+    run bash -c 'printf "%s" "$1" | tr "\n" " " | tr -s " " | grep -qF "takes no -m/--message-file"' _ "$output"
+    assert_success
+}
+
+@test "mcp-meta states that --fixup takes no -m" {
+    run bash "$TOOL" mcp-meta
+    assert_success
+    assert_output --partial "--fixup <sha> (no -m"
+    assert_output --partial "reword:<sha> refused"
+}
+
+@test "--fixup amend:<sha> commits without an editor" {
+    echo "changed" >>"$REPO/one.txt"
+    echo "sibling" >>"$REPO/two.txt"
+    target="$(git -C "$REPO" rev-parse --short HEAD)"
+    # GIT_EDITOR=false turns a missing --no-edit into a failure, not a hang.
+    run env GIT_EDITOR=false bash "$TOOL" --fixup "amend:$target" --cwd "$REPO" one.txt
+    assert_success
+    git -C "$REPO" log -1 --format=%s | grep -q "^amend!"
+    run git -C "$REPO" show --stat --format= HEAD
+    assert_output --partial "one.txt"
+    refute_output --partial "two.txt"
+}
+
+@test "--fixup reword:<sha> is refused naming the git command" {
+    echo "changed" >>"$REPO/one.txt"
+    target="$(git -C "$REPO" rev-parse --short HEAD)"
+    run bash "$TOOL" --fixup "reword:$target" --cwd "$REPO" one.txt
+    assert_equal "$status" 2
+    assert_output --partial "git commit --fixup=reword:<sha>"
+    run git -C "$REPO" log -1 --format=%s
+    assert_output "initial"
+}
+
+@test "--fixup reword:<sha> without paths still names the git command" {
+    target="$(git -C "$REPO" rev-parse --short HEAD)"
+    run bash "$TOOL" --fixup "reword:$target" --cwd "$REPO"
+    assert_equal "$status" 2
+    assert_output --partial "git commit --fixup=reword:<sha>"
+}
+
+@test "no paths is a usage error" {
+    run bash "$TOOL" -m "test: a message" --cwd "$REPO"
+    assert_equal "$status" 2
+    assert_output --partial "name at least one path"
+}
+
 @test "a directory pathspec is refused instead of staging the tree" {
     mkdir -p "$REPO/sub"
     echo "inside" >"$REPO/sub/inner.txt"

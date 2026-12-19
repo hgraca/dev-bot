@@ -166,8 +166,10 @@ The pathspec leaves every other index entry untouched. If `git show --stat` list
 change, stop and surface it — never "fix" or discard another agent's staged work.
 
 The `git-commit` tool is that rule as one call: it stages exactly the paths it is given and commits them
-(`devbot tool git-commit -m … -- <paths…>`, or `--fixup <sha>`), so nothing else can ride along. When
-you moved a file, name its new path and pass `--whole-rename`: the tool then commits the staged
+(`devbot tool git-commit -m … -- <paths…>`, or `--fixup <sha>`), so nothing else can ride along.
+`--fixup <sha>` takes no `-m`/`--message-file` — git writes the fixup message itself, and the tool
+adds `--no-edit` so `amend:<sha>` works without an editor (`reword:<sha>` needs one: run git directly).
+When you moved a file, name its new path and pass `--whole-rename`: the tool then commits the staged
 rename's old side too. The index cannot tell your move from another agent's, so that completion is the
 caller's to ask for, never the default. Run `git mv` and let the tool do the adding — staging a
 **rewritten** new file yourself drops the pair below git's rename threshold, and the old side is then

@@ -123,6 +123,14 @@ setup() {
   grep -qi 'reachable from the default branch' "$COMMITS_FLAT"
 }
 
+@test "the fixup tool form warns that it stages whole files" {
+  # The tool runs `git add -u` on the named paths, which widens the partial
+  # stage step 2 asks for — the caveat has to sit beside the tool form.
+  grep -qF 'stages whole files' "$FIXUP_FLAT"
+  grep -qF 'git add -p' "$FIXUP_FLAT"
+  grep -qF 'devbot tool git-commit --fixup <target-sha>' "$FIXUP_FLAT"
+}
+
 @test "the PR stage folds, verifies, then force-pushes in that order" {
   stage="$(section "$FIXUP" 'PR stage')"
   fold="$(line_no "$stage" 'autosquash')"

@@ -261,6 +261,11 @@ setup() {
   done
 }
 
+@test "the commit protocol says --fixup takes no -m" {
+  run grep -qF '`--fixup <sha>` takes no `-m`/`--message-file`' "$FLAT"
+  assert_success
+}
+
 @test "the PHP message bus annex keeps the get-e/message-bus keys and defers the rule" {
   local annex
   annex="$(cd "$(dirname "$SKILL")" && pwd)/annexes/php/message-bus.md"

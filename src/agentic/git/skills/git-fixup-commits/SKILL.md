@@ -79,7 +79,12 @@ Nothing else may ride along. Anything extra gets silently rewritten into an old 
 
 ```bash
 git commit --fixup=<target-sha>
+# whole files only — no -m: git writes the fixup! message
+devbot tool git-commit --fixup <target-sha> <paths…>
 ```
+
+The tool stages whole files (`git add -u -- <paths>`), so it widens a partial stage from step 2 —
+keep `git add -p` + `git commit --fixup=<target-sha>` when only part of a file is the correction.
 
 This writes a commit titled `fixup! <target subject>` — the marker `--autosquash` looks for later.
 

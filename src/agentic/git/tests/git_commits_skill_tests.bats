@@ -69,6 +69,11 @@ setup() {
   assert_success
 }
 
+@test "the git-commit tool paragraph says --fixup takes no -m" {
+  run grep -qF '`--fixup <sha>` takes no `-m`/`--message-file`' "$FLAT"
+  assert_success
+}
+
 @test "the checklist is the gate, and the detail below is not duplicated by it" {
   run grep -qF 'The sections below explain each rule in full; this list is the gate they exist to enforce.' "$FLAT"
   assert_success

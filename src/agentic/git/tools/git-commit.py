@@ -12,6 +12,7 @@ Usage:
     git-commit.py --message-file /tmp/msg.txt src/a.py src/b.py
     git-commit.py -m "fix: tidy the retry loop" -- src/a.py
     git-commit.py --fixup 3a3b3313 src/a.py
+    git-commit.py --fixup amend:3a3b3313 src/a.py
 """
 
 from __future__ import annotations
@@ -98,7 +99,8 @@ def _committed(cwd: str | None, path: str) -> bool:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Stage named paths and commit")
-    parser.add_argument("paths", nargs="+", help="paths to stage (never -A)")
+    # Optional so a pathless reword: refusal reaches the caller, not argparse.
+    parser.add_argument("paths", nargs="*", help="paths to stage (never -A)")
     parser.add_argument("--message-file", default=None, help="file holding the message")
     parser.add_argument(
         "-m",
@@ -107,7 +109,12 @@ def main(argv: list[str]) -> int:
         default=None,
         help="commit message inline — repeatable; each -m is one paragraph, as git joins them",
     )
-    parser.add_argument("--fixup", default=None, help="record a fixup for this commit")
+    parser.add_argument(
+        "--fixup",
+        default=None,
+        help="record a fixup for this commit — takes no -m/--message-file; "
+        "amend:<sha> is accepted, reword:<sha> needs an editor",
+    )
     parser.add_argument(
         "--whole-rename",
         action="store_true",
@@ -121,8 +128,18 @@ def main(argv: list[str]) -> int:
     if args.cwd and resolve_project is not None:
         args.cwd = resolve_project.resolve_name_if_needed(args.cwd, "--cwd")
 
+    if args.fixup and args.fixup.startswith("reword:"):
+        print(
+            "ERROR: --fixup reword:<sha> takes no paths and needs an editor — "
+            "run git commit --fixup=reword:<sha>",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE
     if args.fixup and (args.message_file or args.message):
         print("ERROR: --fixup writes its own message; drop -m and --message-file", file=sys.stderr)
+        return EXIT_USAGE
+    if not args.paths:
+        print("ERROR: name at least one path to stage", file=sys.stderr)
         return EXIT_USAGE
     if not args.fixup and bool(args.message_file) == bool(args.message):
         print("ERROR: give exactly one of --message-file or -m", file=sys.stderr)
@@ -183,6 +200,9 @@ def main(argv: list[str]) -> int:
 
     if args.fixup:
         commit_args = ["commit", "--fixup", args.fixup]
+        if args.fixup.startswith("amend:"):
+            # git opens an editor for amend:; an agent has none.
+            commit_args.append("--no-edit")
     elif args.message_file:
         commit_args = ["commit", "-F", args.message_file]
     else:

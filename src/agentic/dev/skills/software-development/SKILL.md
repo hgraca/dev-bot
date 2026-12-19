@@ -274,7 +274,7 @@ Before committing, run the following **in parallel**; all of them must pass befo
 
 If any check fails, fix the failure and re-run the checks before committing — never commit with a failing check.
 
-Stage and commit with the `git-commit` tool (`devbot tool git-commit …`): it takes the paths explicitly, so a foreign staged entry stays out, and `--fixup <sha>` records a correction in the same call.
+Stage and commit with the `git-commit` tool (`devbot tool git-commit …`): it takes the paths explicitly, so a foreign staged entry stays out, and `--fixup <sha>` records a correction in the same call. `--fixup <sha>` takes no `-m`/`--message-file` — git writes the fixup message (`amend:<sha>` is accepted; `reword:<sha>` needs an editor, so run git directly).
 
 Commit style:
 
