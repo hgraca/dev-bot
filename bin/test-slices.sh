@@ -15,7 +15,7 @@
 #
 # Usage: bin/test-slices.sh <slice> [slices]
 #   slice   1-based slice number to print
-#   slices  number of slices to split into (default 10)
+#   slices  number of slices to split into (default 11)
 #
 # Paths are printed one per line, spaces and all, so a filename containing a
 # newline is not supported — as with the rest of the line-oriented tooling here.
@@ -26,7 +26,7 @@
 
 set -euo pipefail
 
-readonly SLICES_DEFAULT=10
+readonly SLICES_DEFAULT=11
 
 # Fallback weight for a file the duration table does not list: cases plus one
 # per 4 KB of test code, scaled to milliseconds by the measured average cost of

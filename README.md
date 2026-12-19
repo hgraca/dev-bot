@@ -139,9 +139,9 @@ with `DEV_BOT_TEST_JOBS`:
 make test DEV_BOT_TEST_JOBS=4
 ```
 
-CI also splits the BATS stage across ten parallel jobs instead of one: each job
-runs `make test-bats-slice SLICE=1` … `10`, which takes an approximately
-equal tenth of the suite's runtime (the split is computed from the test files in
+CI also splits the BATS stage across eleven parallel jobs instead of one: each job
+runs `make test-bats-slice SLICE=1` … `11`, which takes an approximately
+equal eleventh of the suite's runtime (the split is computed from the test files in
 git, weighed by their measured duration in `bin/test-slice-weights.tsv` —
 measured from CI slice logs, refreshed with `bin/measure-slice-weights.sh`; a
 file the table does not list falls back to a cases/size estimate, so a new file
@@ -153,7 +153,7 @@ host types), shellcheck, the prettier format checks, and `py_compile`.
 
 > [!NOTE]
 > CI runs `make lint` and everything `make test` covers on every pull request
-> (`.github/workflows/ci.yml`) — the BATS stage split across ten jobs
+> (`.github/workflows/ci.yml`) — the BATS stage split across eleven jobs
 > (`make test-bats-slice`), then `make test-ts test-py`. Run `make lint` and
 > `make test` before every commit.
 

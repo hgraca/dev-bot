@@ -3,18 +3,18 @@
 # bin/tests/ci_slices_tests.bats
 # Tree-wide conventions for the CI test job's BATS slices.
 #
-# The `test-slice` job in .github/workflows/ci.yml runs the BATS suite as ten
+# The `test-slice` job in .github/workflows/ci.yml runs the BATS suite as eleven
 # parallel jobs (a build matrix), each taking `make test-bats-slice SLICE=n`.
 # The partition is computed by bin/test-slices.sh, never listed, so a new test
 # file cannot be forgotten — but a broken partition would still pass CI while
 # silently not running someone's tests, and a broken handoff to bats would pass
-# while running everything ten times. These are repo-level guards, not
+# while running everything eleven times. These are repo-level guards, not
 # behavioural tests: they fail the moment either stops holding.
 # =============================================================================
 
 PROJECT_ROOT="$(cd "$(dirname "${BATS_TEST_FILENAME}")/../.." && pwd)"
 # Must match the `slice:` matrix in .github/workflows/ci.yml.
-SLICES=10
+SLICES=11
 
 setup_file() {
   local slice
@@ -156,7 +156,7 @@ _fallback_weight() {
 
 @test "an out-of-range or missing SLICE fails instead of running nothing" {
   local slice
-  for slice in "" 0 11 all; do
+  for slice in "" 0 12 all; do
     run _make_clean sh -c "cd '${PROJECT_ROOT}' && make -s test-bats-slice ${slice:+SLICE=${slice}} FILES_ONLY=1"
     [ "${status}" -ne 0 ] || {
       echo "SLICE='${slice}' exited 0 — a workflow typo would run an empty slice"
@@ -165,7 +165,7 @@ _fallback_weight() {
   done
 }
 
-# The ten slices only buy speed if `test-bats` runs the list it is handed. If
+# The eleven slices only buy speed if `test-bats` runs the list it is handed. If
 # it falls back to the whole tree, every job runs the full suite, stays green,
 # and the split silently does nothing — so record what bats is actually given.
 @test "test-bats runs the listed files, not the whole tree" {
