@@ -37,7 +37,7 @@ Also check `.agents/memory/thinking/` for scratch files from this session.
 For each finding, **check duplicates first** before writing:
 
 - Extract 2–3 representative keywords from the finding (the same keywords you'd use in the frontmatter)
-- Query using `search-memories` with those keywords: `search-memories --query "<keywords>" --max-results 5`
+- Query using `search-memories` with those keywords: `{"args": ["<keywords>", "--max-results", "5"]}` (its one `args` parameter is the CLI argv array)
 - Review results: if an existing entry covers the same learning (same topic + same conclusion), skip it — it's already in the vault
 - If no match or a different topic, proceed to write the new file
 
@@ -54,8 +54,8 @@ Create new files using the frontmatter schema and routing table from the already
 finding by the files it concerns (see `devbot:memory-management` §2
 "Polyrepo sessions"): a finding about a child project's file → that child's
 vault; cross-project / org-wide → the polyrepo's vault; tech-generic →
-`latent/global/<tech>/`. Dedup-check with `search-memories --focus "<path>"`
-so the owning project's vault is in scope.
+`latent/global/<tech>/`. Dedup-check with `search-memories` with
+`{"args": ["<keywords>", "--focus", "<path>"]}` so the owning project's vault is in scope.
 
 **Quality gate**: Only save entries that are specific, actionable, and include context. Generic observations ("be careful with X") not worth saving.
 

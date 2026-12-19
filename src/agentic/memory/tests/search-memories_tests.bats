@@ -28,6 +28,28 @@ setup() {
   assert_output --partial "search-memories"
 }
 
+# ── MCP metadata ──────────────────────────────────────────────────────────────
+
+@test "mcp-meta advertises the args argv-array shape" {
+  command -v python3 &>/dev/null || skip "python3 not installed"
+
+  run "$BASH" "$TOOL" mcp-meta
+
+  assert_success
+  echo "$output" | python3 -c '
+import json, sys
+meta = json.load(sys.stdin)
+assert meta["name"] == "search-memories", meta
+assert meta["parameters"]["required"] == ["args"], meta
+props = meta["parameters"]["properties"]
+assert list(props) == ["args"], props
+assert props["args"]["type"] == "array", props
+desc = props["args"]["description"]
+assert "argv" in desc.lower(), desc
+assert "[\"billing\"" in desc, desc
+'
+}
+
 # ── Missing dependencies ──────────────────────────────────────────────────────
 
 @test "python script missing: clear error when search-memories.py not found" {

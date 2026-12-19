@@ -55,12 +55,13 @@ request will touch and dispatches **one @scout assignment per predicted
 project, in parallel**. scout never delegates, so the fan-out is the primary
 agent's job — this skill describes what each per-project scout does.
 
-A scout scoped to a project passes that project as the memory focus, so its
-search covers the project + the polyrepo + the global store + configured
-custom collections:
+A scout scoped to a project passes that project as the memory focus to
+`search-memories`, so what it searches covers the project + the polyrepo + the
+global store + configured custom collections — via the `devbot-tools` server's
+one `args` parameter, the CLI argv array:
 
-```bash
-search-memories --query "<keyword>" --focus "<a path inside the project>"
+```json
+{ "args": ["<keyword>", "--focus", "<a path inside the project>"] }
 ```
 
 Step 0 loads the child's memory before anything else in the child. Also resolve

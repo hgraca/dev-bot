@@ -125,7 +125,7 @@ by the **files the session touches**:
   project's `AGENTS.md`/`CLAUDE.md` and `<devbot_dir>/memory/active/**/*.md`,
   labelled and scoped to that project. Its rules apply only within that project —
   never to a sibling, and never to the polyrepo's coordination work.
-- **Read** — `search-memories --focus <path>` covers the vault of every project
+- **Read** — `search-memories` with `{"args": ["<query>", "--focus", "<path>"]}` covers the vault of every project
   the touched paths belong to, plus the polyrepo's own vault, the shared
   global store, and configured custom collections; with no `--focus`, the
   polyrepo + global store + custom collections, never the untouched siblings.
@@ -152,7 +152,7 @@ polyrepo's.
   - `search-memories` searches the CURRENT project vault + the shared global store + any configured custom collection under whichever engine `memory_search_provider` selects (md-search, mdctx or qmd; default md-search); it returns file content with frontmatter stripped (data only)
   - Read specific files directly only when you know the exact filename
 - **Memory search MUST go through `search-memories`** (devbot-tools MCP tool or CLI): it always scopes to the CURRENT project vault, the global store, and the configured custom collections — nothing else. Raw engine-native tools (qmd CLI, mdctx MCP) can span other stores/roots or miss the current project's. mdctx and qmd are keyword-only (BM25); md-search (the default) ranks by local embeddings — in every case search only through `search-memories`.
-- **Polyrepo sessions** pass `--focus <path>` so the touched project(s) join the read set (touched projects + polyrepo + global + custom collections). A session inside a managed project uses no `--focus` and never sees the polyrepo.
+- **Polyrepo sessions** pass `{"args": ["<query>", "--focus", "<path>"]}` so the touched project(s) join the read set (touched projects + polyrepo + global + custom collections). A session inside a managed project uses no `--focus` and never sees the polyrepo.
 - All other files: search before read; max 3 non-latent notes per task; discard results with relevance score < 0.6
 - If `search-memories` returns no matches, the index may not be built yet or a reindex may still be in progress — do not loop reindex → search → reindex. Check `reindex-memories status`; if `in_progress`, wait and re-search once. Repeated reindex calls coalesce into one job.
 

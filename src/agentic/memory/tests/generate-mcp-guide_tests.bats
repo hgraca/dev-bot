@@ -23,13 +23,14 @@ teardown() {
   rm -rf "$WORK"
 }
 
-# Fixture: claudecode config with 2 enabled + 1 disabled server, opencode
-# config (JSONC) with 1 enabled + 1 disabled.
+# Fixture: claudecode config with 3 enabled + 1 disabled server, opencode
+# config (JSONC) with 2 enabled + 1 disabled.
 setup_project() {
   cat > "$WORK/.mcp.json" <<'JSON'
 {
   "mcpServers": {
     "chrome-devtools": { "type": "stdio", "command": ["npx", "chrome-devtools-mcp"], "enabled": true },
+    "devbot-tools": { "type": "stdio", "command": ["devbot-tools-serve"], "enabled": true },
     "disabled-server": { "type": "stdio", "command": ["x"], "enabled": false },
     "unknown-tool": { "type": "stdio", "command": ["y"], "enabled": true }
   }
@@ -54,7 +55,7 @@ JSONC
   assert_success
 
   run grep -c '^- \*\*' "$OUT"
-  assert_equal "$output" "4" # chrome-devtools + qmd + mdctx + unknown-tool; both disabled excluded
+  assert_equal "$output" "5" # chrome-devtools + devbot-tools + qmd + mdctx + unknown-tool; both disabled excluded
 
   run grep '^- \*\*qmd\*\*' "$OUT"
   assert_success
@@ -74,6 +75,18 @@ JSONC
   assert_success
   run grep '^- \*\*unknown-tool\*\*: No guidance documented yet' "$OUT"
   assert_success
+}
+
+@test "devbot-tools guidance states the args argv-array shape" {
+  setup_project
+
+  run bash "$TOOL" "$WORK"
+  assert_success
+
+  run grep '^- \*\*devbot-tools\*\*' "$OUT"
+  assert_success
+  assert_output --partial '{"args": ['
+  assert_output --partial 'argv'
 }
 
 @test "idempotent: second run leaves the file unchanged" {
