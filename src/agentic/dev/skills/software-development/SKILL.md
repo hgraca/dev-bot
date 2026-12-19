@@ -182,6 +182,10 @@ otherwise fetch the vendor docs with `webfetch` (prefer a known URL); reserve `w
 current web information — it costs roughly ten times more per call. Check the installed version
 first — a docs answer for the wrong major version is worse than no answer.
 
+In a Code Mode `execute` script a namespace's tools are indexed by their kebab-case MCP ids:
+`tools.context7["resolve-library-id"]` and `tools.context7["query-docs"]` — never a camelCase method;
+`search({ namespace: "context7" })` returns the exact paths and signatures.
+
 ## Code-Quality Principles
 
 ### Optimal over easy

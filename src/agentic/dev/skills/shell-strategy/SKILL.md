@@ -48,6 +48,9 @@ returns a digest or an exit code, needs no `jq`, and keeps the work visible; a h
   must never pass as a design choice.
 - **The tool's answer is the report** — its digest names the check, its exit code carries the
   outcome. A hand-rolled answer carries neither.
+- **Code Mode call shape** — inside an `execute` script a namespace's tools are indexed by their
+  kebab-case MCP id: `tools.<namespace>["<tool-id>"]` (e.g. `tools.context7["query-docs"]`), never
+  a camelCase method; `search({ namespace })` returns each exact path and signature.
 
 | Action                                             | Hand-rolled (avoid)                               | Tool                                                                                                                               |
 | -------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

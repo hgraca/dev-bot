@@ -139,6 +139,14 @@ _DUPLICATED_PHRASES=(
   grep -q "120000" "$SKILL" || fail "skill must state the v2 foreground timeout"
 }
 
+@test "the shell-strategy skill names the Code Mode namespace tool path" {
+  # Inside `execute` a namespace tool is `tools.<namespace>["<kebab-mcp-id>"]`,
+  # never a camelCase method; the search result is otherwise the only place.
+  grep -qF 'tools.<namespace>["<tool-id>"]' "$SKILL" \
+    || fail "skill must show the Code Mode namespace tool path"
+  grep -qF 'search({ namespace' "$SKILL" || fail "skill must name the discovery call"
+}
+
 @test "the shell-strategy skill routes CI and review waits to the tools" {
   # The one documented route, so no agent assembles its own gh polling loop.
   grep -q "gh-pr-watch" "$SKILL" || fail "a review wait is gh-pr-watch"

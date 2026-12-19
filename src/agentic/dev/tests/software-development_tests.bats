@@ -261,6 +261,19 @@ setup() {
   done
 }
 
+@test "external documentation shows the Code Mode context7 call shape" {
+  # A namespace's tools are indexed by their kebab-case MCP id; the camelCase
+  # guess (`resolveLibraryId`) fails as an unknown tool.
+  local needle
+  for needle in \
+    'tools.context7["resolve-library-id"]' \
+    'tools.context7["query-docs"]' \
+    'search({ namespace'; do
+    run grep -qF "$needle" "$FLAT"
+    assert_success
+  done
+}
+
 @test "the commit protocol says --fixup takes no -m" {
   run grep -qF '`--fixup <sha>` takes no `-m`/`--message-file`' "$FLAT"
   assert_success
