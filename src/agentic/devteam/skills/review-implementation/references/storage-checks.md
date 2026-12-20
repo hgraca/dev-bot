@@ -7,7 +7,7 @@ description: "Review checks: schema, serialized shapes, records, caches and quer
 
 Read when the diff changes what is persisted or how it is read back.
 
-Numbered 1..27 within this file. Report a finding with the check's
+Numbered 1..28 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Migration correctness** — `down()` must restore the **exact prior schema** (including nullability/index changes); run precondition checks **before destructive operations** (MySQL DDL commits per statement); document intentional asymmetry.
@@ -201,3 +201,10 @@ own text, not its number, because numbers differ between slices.
 - Check the transitions into and out of the new state: a state that gates retention or cleanup may only be set once the action it reports has succeeded.
 - Test each new state against each reader and the sweep, including one that must not act on it.
 - WARNING; BLOCKER when a reader authorizes removal or mutation, or a sweep retains or deletes personal data, on the wrong classification.
+
+28. **A row reused by an upsert is restamped for every field its expiry reads** — when the change writes a record that a sweep expires by a timestamp, counter or version (a guard row, a lease, a dedupe entry, a protection marker):
+
+- Read what the write does when the row already exists: `ON CONFLICT DO NOTHING`, a flag-only update or a read-then-insert leaves the original timestamp in place, so a row re-claimed by a new operation is as old as the first writer and the sweep removes it while the new operation still references it.
+- Refresh every field the expiry predicate reads on each write that claims the row — or have the sweep decide from the references that keep it alive rather than from age — and keep the opposite case working: a row nothing references is still expired.
+- Test the reuse path: an old row re-claimed by a new operation survives the next sweep while its reference is live.
+- WARNING; BLOCKER when the sweep deletes a record protecting live data or state.
