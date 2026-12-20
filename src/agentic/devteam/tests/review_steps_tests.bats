@@ -165,7 +165,7 @@ setup() {
             fail "references/$slice carries $actual checks, inventory says $expected"
     done <<'INVENTORY'
 architecture-checks.md 5
-concurrency-checks.md 26
+concurrency-checks.md 27
 config-checks.md 36
 doc-checks.md 11
 generic-checks.md 47

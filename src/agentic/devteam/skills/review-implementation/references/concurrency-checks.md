@@ -7,7 +7,7 @@ description: "Review checks: writers, locks, races, atomicity and ownership."
 
 Read when the diff writes state another process can also write.
 
-Numbered 1..26 within this file. Report a finding with the check's
+Numbered 1..27 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **TOCTOU / concurrent modification** — after an external/network call, **re-read (with lock) and verify the input still matches** before persisting; never write a stale model captured before the call.
@@ -199,3 +199,11 @@ own text, not its number, because numbers differ between slices.
 - Hold the lock across the whole sequence it protects — the read that decides, the file operations and the publication — not only the database statement in the middle. Where the lock's backing service can be absent, the path must fail closed or skip, never run its statements unlocked.
 - Test across two sessions: a caller taking the same lock must wait, and a writer that does not take it must be shown to break the invariant the lock claims.
 - WARNING; BLOCKER when the guarded action deletes, rewrites or attributes state across processes and the lock lives on another session or is not taken by a competing writer.
+
+27. **A reservation is one exclusive claim on a shared name, and a sweep never reaps a live attempt** — when processes claim a key in a shared directory (a pending request, a namespace, a queue slot) and a later sweep removes entries it believes abandoned:
+
+- Scanning the directory and then writing a fresh uniquely named entry reserves nothing: two callers both observe the key free and both proceed under their own names. The claim is one exclusive creation of a stable name (`O_EXCL`, `link`, `mkdir` or a conditional write), where "already exists" means the claim was lost and the caller reads the winner back; a rename into the slot replaces unconditionally and so cannot be the claim. A per-attempt name records an attempt, it does not exclude a competitor.
+- Record the cleanup identity durably before the data that derives it is minimised or removed. A cleanup marker carrying the attempt's token, written before finalisation, lets a retry remove exactly the entries the attempt created after the original record is gone; a retry with no token must not fall back to a name or holder match that can take a successor's entry.
+- A sweep cannot treat a two-step creation as abandoned: an entry whose companion is not written yet belongs to a live attempt. Age entries by a window longer than the creation path, or a lease the author renews, and move the candidate aside before inspecting it so a replacement at the path is not the one unlinked.
+- Test the interleavings: two concurrent claims produce one winner; a sweep between an attempt's two steps leaves it alive; a retry with the marker removes its reservations and no newer one.
+- WARNING; BLOCKER when two callers can both hold the claim, or a sweep can delete another attempt's live entry.
