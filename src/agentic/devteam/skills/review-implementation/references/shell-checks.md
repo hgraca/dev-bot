@@ -7,7 +7,7 @@ description: "Review checks: exit codes, pipelines, argv, timeouts and portabili
 
 Read when the diff touches scripts, CLIs, a Makefile or workflows.
 
-Numbered 1..26 within this file. Report a finding with the check's
+Numbered 1..27 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A documented command runs under the shell mode it will run in** — when the change ships a shell recipe in a document, runbook or skill:
@@ -192,3 +192,10 @@ own text, not its number, because numbers differ between slices.
 - Required operands are enforced during parsing, before the body runs: a positional declared `nargs="+"`, or a required option, makes the parser exit with its own message for exactly the degenerate input a later branch was written to refuse, so the command that branch names never reaches the caller. Declare the operand optional long enough for the refusal to run — or decide before parsing — and keep the requirement in a body validation the message can explain.
 - Exercise the branch against its own input shape — no operands, no value — and assert the intended message and exit status, not only the call that carries operands and succeeds.
 - WARNING; BLOCKER when the documented refusal can never be reached through the advertised interface.
+
+27. **A helper that touches a shared path keeps the identity and modes its consumers run with** — when the change adds a script or command an operator runs (possibly as root or another user) against state a service also reads or writes (a shared volume, a state directory, a credentials or record file):
+
+- Treat the path's owner, group and mode as part of the interface. A directory narrowed to `700`, or a file created with `600` by the operator's uid, locks out a service running as another uid; a file created under the operator's umask can expose it to users the service's group should exclude. Preserve the owner, group and mode the service expects, or run the operation as that identity.
+- Enumerate the service's next read and write and confirm both still succeed — a helper that writes the record but leaves it unreadable has not completed the step. Test as the service's user, or assert the resulting owner and mode.
+- Do not solve it by widening the mode either: keep the narrowest permissions both parties need.
+- WARNING; BLOCKER when the service can no longer read or update its own state, or the helper exposes it to an unrelated user.
