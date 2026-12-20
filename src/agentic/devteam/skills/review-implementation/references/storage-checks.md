@@ -7,7 +7,7 @@ description: "Review checks: schema, serialized shapes, records, caches and quer
 
 Read when the diff changes what is persisted or how it is read back.
 
-Numbered 1..26 within this file. Report a finding with the check's
+Numbered 1..27 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Migration correctness** — `down()` must restore the **exact prior schema** (including nullability/index changes); run precondition checks **before destructive operations** (MySQL DDL commits per statement); document intentional asymmetry.
@@ -193,3 +193,11 @@ own text, not its number, because numbers differ between slices.
 - Match the scope on both sides: a local (per-node, per-shard, replica-local) table read beside a distributed or aggregate one sees only the rows that node holds, so the join silently drops or undercounts what the others carry — while a single-node development setup returns the right answer, which is why a test against it never sees the defect.
 - Apply the same reasoning to read replicas, per-tenant partitions and cached metadata copies: the two sides must resolve to the same population, or the query must say why the smaller one is the intended scope.
 - WARNING; BLOCKER when the aggregated result is user-facing evidence.
+
+27. **A state added to a persisted record is classified by every decision that reads the old states** — when the change adds a value to a record's status or state set (a protected state beside pending and deleted, a new failure outcome, a new lifecycle step):
+
+- Enumerate every predicate, transition, sweep and gate that reads the record's status — not only the writer that introduces the value. A predicate written as `status === 'pending'` or `status !== 'deleted'` silently excludes the new value from an operation that must treat it like an existing state, or includes it where it must be refused; the reader looks correct because the new value did not exist when it was written.
+- Decide for each reader what the new state means (active, terminal, blocked, hidden) and make that decision explicit — one shared classifier such as `isActive`, `isTerminal` or `blocksMutation` serves every reader better than each restating a set. A sweep that removes terminal records and a reader that refuses mutations must reach opposite answers for the same state, and both must name it.
+- Check the transitions into and out of the new state: a state that gates retention or cleanup may only be set once the action it reports has succeeded.
+- Test each new state against each reader and the sweep, including one that must not act on it.
+- WARNING; BLOCKER when a reader authorizes removal or mutation, or a sweep retains or deletes personal data, on the wrong classification.
