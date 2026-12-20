@@ -7,7 +7,7 @@ description: "Review checks: schema, serialized shapes, records, caches and quer
 
 Read when the diff changes what is persisted or how it is read back.
 
-Numbered 1..22 within this file. Report a finding with the check's
+Numbered 1..26 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Migration correctness** — `down()` must restore the **exact prior schema** (including nullability/index changes); run precondition checks **before destructive operations** (MySQL DDL commits per statement); document intentional asymmetry.
@@ -167,3 +167,29 @@ own text, not its number, because numbers differ between slices.
 - Check the teardown path against every record that blocks the documented recovery: a message that tells the operator to run teardown and then retry only works if teardown clears the recorded identity or allocation that triggers the refusal, and the retry is tested after it.
 - Clear only the record owned by the retired resource, never a sibling's, and keep the clearing on the successful teardown path.
 - WARNING; BLOCKER when a stale record makes a start fail, leaks a reservation forever, or makes a documented recovery loop.
+
+23. **A completeness check validates the artifact the consumer will read, not a cheap fingerprint** — when the change adds or keeps a check that decides whether a persisted artifact (an index, a cache, an archive, a lockfile, a serialized document) is current and can skip rebuilding it:
+
+- A header, magic-bytes, extension, non-zero-size or file-exists check is not completeness: a truncated file, a zero-page database, or a valid container missing the expected tables/schema all pass it, the skip path reports current, and the consumer fails on read.
+- Validate through the same parser the consumer uses — open the store and run its integrity check plus the required schema/table check, parse the document, test the archive — and require a test that plants a plausible damaged artifact (valid header, empty or corrupt body) and asserts the rebuild is triggered.
+- When the engine cannot open a damaged artifact, the rebuild removes or replaces it as part of the check rather than leaving a permanent failure.
+- WARNING; BLOCKER when the skip decision reports a broken artifact as current.
+
+24. **A new per-owner record joins the owner's existing erasure path** — when a change adds persisted data owned by a user or tenant that another flow deletes (account removal, tenant teardown, data export):
+
+- Find the flow that already erases the owner's data and require the new record to be erased there too — its rows and any objects in another store — before the removal is marked complete; a new store nobody's cleanup knows about survives deletion.
+- Match by an identifier that is never reused (an immutable subject id), not a mutable or reusable name (a login, an email). Record that identifier in the deletion request or look it up while the owner still exists, and refuse the erasure when it cannot be established rather than guessing.
+- Coordinate writes racing the purge with a shared marker the writers check atomically (the write itself refuses once the marker exists), and delete remote objects before the rows that name them so a retry still finds their keys.
+- WARNING; BLOCKER when the owner's personal data stays readable after the account is gone.
+
+25. **A join over series rows keys on the measurement as well as the series identity when the identity omits it** — when a change joins extracted or derived time-series rows on a shared identity column (a fingerprint, a label-set hash, a tag key):
+
+- Verify from the store's own definition whether that identity includes the measurement name. Where it hashes labels alone, rows for different metrics that share labels join each other and double both sides; add the metric or measurement name to the join predicate even when the current data happens to look distinct.
+- Construct the case with two metrics carrying the same labels and assert each keeps its own value through the join.
+- WARNING; BLOCKER when the joined values feed a ratio or subtraction across two metrics.
+
+26. **A combined read draws every side from the same distribution or visibility scope** — when a query or report joins detail rows with metadata or a second dataset about the same records:
+
+- Match the scope on both sides: a local (per-node, per-shard, replica-local) table read beside a distributed or aggregate one sees only the rows that node holds, so the join silently drops or undercounts what the others carry — while a single-node development setup returns the right answer, which is why a test against it never sees the defect.
+- Apply the same reasoning to read replicas, per-tenant partitions and cached metadata copies: the two sides must resolve to the same population, or the query must say why the smaller one is the intended scope.
+- WARNING; BLOCKER when the aggregated result is user-facing evidence.

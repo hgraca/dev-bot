@@ -137,6 +137,8 @@ own text, not its number, because numbers differ between slices.
 
 - Grep every executable the new path calls — a direct command, `command -v`, a shebang interpreter — and confirm each is checked at install and prerequisite time, failing with a clear message that names the install command. A toolkit dependency assumed present on the developer machine is absent on a consumer's and surfaces only when the first session starts the entry point.
 - Add a test for the missing-runtime path, and keep the guard before any cheap work it would repeat.
+- When the toolkit ships a shared helper that installs and PATHs the runtime (a provisioner other modules call), the prerequisite and installer call that helper instead of failing on `command -v`: prerequisite scripts run before any module installer, so an unconditional fatal check blocks every fresh install even though the shared installer would have provisioned it. Fail only when the helper cannot make the runtime available, and make the runtime's global package bin reachable before reporting success.
+- Do not introduce a runtime beyond the module's declared prerequisites for a verification step (e.g. calling `python3` from a Bun-only installer to parse JSON); use POSIX tools or the declared runtime.
 - WARNING; BLOCKER when the missing runtime surfaces only at first use while install reports success.
 
 21. **A pinned download URL names the asset the producer actually publishes** — when a change adds or edits a download URL for a pinned release asset (a tarball, an archive, a package path):
@@ -157,3 +159,10 @@ own text, not its number, because numbers differ between slices.
 - List the binaries and packages the repo's scripts, Makefile targets and CI steps invoke, and confirm each remains installed under the new resolution. An upgrade can drop transitive dependencies the consumer's own targets relied on.
 - Declare the tools the repository invokes directly in its manifest (for example root `require-dev`) in the same change, or remove the call.
 - WARNING; BLOCKER when a target CI or a documented workflow runs now fails on a missing binary.
+
+24. **An install or upgrade selects and verifies the artifact it just produced, at the version new features need** — when the change adds a version-gated flag or upgrades a third-party CLI:
+
+- Resolve the binary the new code will execute, not whichever copy `command -v` finds first: an older install earlier on PATH shadows the freshly installed one, so the installer must prepend/link the new location and the caller must verify its version before using a flag that older builds reject.
+- Check the minimum version the feature requires (e.g. `--rerank` needs >= 0.4.0) and upgrade/refuse an older binary rather than letting every later invocation fail with an unknown option.
+- In the reverse direction, a test double for a package manager or installer must write to the path the installer contract expects (`$BUN_INSTALL/bin`, npm's prefix), or the passing test proves only the fixture's own assumptions.
+- WARNING; BLOCKER when an old binary stays selected and every call fails.

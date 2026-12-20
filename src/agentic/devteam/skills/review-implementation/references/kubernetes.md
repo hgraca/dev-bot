@@ -7,7 +7,7 @@ description: "Review checks: Read when the diff touches a Kubernetes manifest or
 
 Read when the diff touches a Kubernetes manifest or a container process.
 
-Numbered 1..18 within this file.
+Numbered 1..20 within this file.
 
 1. **Kubernetes Manifest Consistency** — when changeset includes Kubernetes YAML manifests (any file with `apiVersion` and `kind`):
 
@@ -120,3 +120,16 @@ Numbered 1..18 within this file.
 - Resolve the field at the path the semantics attach to: the object's own `metadata.annotations` or `metadata.labels`. A pod template carries its own `metadata` block, so a check that searches the rendered text or any depth matches the template's annotation and classifies a plain object as one the rule governs — a Job without the hook annotation passing as a hook Job, a workload without the marker passing as marked. Read the structured field at the exact path, as the controller acting on it does.
 - Require a fixture where only the nested pod-template annotation is present and assert it is rejected, beside the object-level case that is accepted — the two together pin the path.
 - WARNING; BLOCKER when the check decides a deployment guarantee (a required marker on the workload, a hook classification that gates mutation).
+
+19. **A read-only root filesystem gives every temp path a writable volume with usable ownership** — when a workload sets `readOnlyRootFilesystem` or runs as a non-root user and code, hooks, init containers or exporters write under `/tmp` or another cache/runtime path:
+
+- Enumerate every temp, cache and runtime path the process writes — including ones hidden inside libraries and invoked commands — and mount a writable volume (for example an `emptyDir` with `sizeLimit`) at each. A path baked into the image stays read-only unless a volume is mounted over it.
+- Make the volume writable by the runtime user: chown/chmod it from an init container that mounts the same volume, and do not rely on changing permissions in the image layer or on a directory left `root:root`.
+- Verify by running the actual command or export inside the pod, or with a manifest test that pins the mount and ownership; a value in a chart is not proof the process can write.
+- WARNING; BLOCKER when an export, build, session or cleanup fails at runtime on an unwritable temp path.
+
+20. **A static PV/claim pair is tied to its volume so the binder cannot swap owners** — when a change adds or edits static PersistentVolumes and PersistentVolumeClaims:
+
+- Two PVs sharing `storageClassName`, capacity and `accessMode` are interchangeable to the binder: a claim created by one component (especially when applying that component alone) can bind the other component's PV, and the leftover PV then binds the second claim — both pods mount the wrong data. Pin each claim with `spec.volumeName`, and make the siblings unmatchable (a distinct capacity or `storageClassName`), because an unpinned sibling can otherwise take a shared-size PV first.
+- Verify the binding by asserting the claim's `volumeName` against its PV in the manifest test — manifest order and object names are not binding rules.
+- WARNING; BLOCKER when two components can bind each other's volumes and mount the wrong data.

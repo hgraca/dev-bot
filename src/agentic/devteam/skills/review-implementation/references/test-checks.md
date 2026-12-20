@@ -7,7 +7,7 @@ description: "Review checks: assertions, fixtures, doubles, coverage and resourc
 
 Read when the diff touches tests, fixtures or snapshots.
 
-Numbered 1..21 within this file. Report a finding with the check's
+Numbered 1..31 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A test fixture reproduces the production artifact's real shape** — when a test builds the input a production path consumes (a record file, a config, a generated fixture, a captured payload): compare the fixture against the producer for the properties the code depends on — permissions, encoding, format, and the type each value carries — substituting stable test values for environment-specific ones such as temp paths, timestamps and versions. A fixture **more permissive than reality** — an execute bit set on a file the producer writes with ordinary permissions, a hand-built mapping where the runtime passes a model object — hides exactly the defect the test exists to catch, and keeps the suite green while the real path is broken. Ask what the test would do if the fixture carried production's shape and access semantics: when the answer is "fail", the fixture is the defect. Reserve literal-content equality for deterministic records. Check the fixture's **controls** as well as its content: a knob that cannot express a state the test names — an empty value a `${VAR:-default}` expansion silently turns into the default, a flag with two positions for a three-state input — makes the test a second copy of its neighbour, asserting a different case than the one its name claims while passing either way. Check the double's **declared type** as well as its values: a widened input type — `Partial<HostPayload>`, `any`, or a cast — erases requiredness the producer enforces, so the double can emit a shape reality never produces while every assertion still passes; tie the double and its emitter to the producer's own type. WARNING; BLOCKER when the test is the only evidence for a behaviour change.
@@ -75,6 +75,12 @@ own text, not its number, because numbers differ between slices.
   different item is deleted, because nothing asserts the set. Enumerate every part the guard covers
   and, per part, require an exact count or the identities themselves — then a deletion changes the
   assertion instead of hiding behind a representative example. WARNING; BLOCKER when the test is the only evidence for a behaviour change.
+- **Match a delimited list by its tokens, and test both ends.** A pattern meant to match one item
+  of a list (a token in a bracketed, comma-separated or quoted sequence) must reject a non-member
+  and accept the final item beside its closing delimiter; a character class or boundary anchor can
+  miss the last item, or degrade into matching almost any line, while a probe against a middle item
+  passes. Tokenise the list and compare members when the syntax allows it, and mutation-test by
+  dropping the final and a non-existent item.
 
 14. A Test Double Satisfies the Contract It Replaces
 
@@ -143,5 +149,59 @@ When a test asserts a side effect — a log line, a marker file, a counter, a ro
 23. **A test that depends on an environment-gated feature skips where that feature is absent** — when the diff adds or changes a test exercising an app, route, service or seeded behaviour that the project deploys only in some environments (an environment allow-list, a disabled marker, or a per-environment feature flag):
 
 - Identify the availability rule the deployment uses and verify the test follows the same predicate — skip where the feature is absent, and keep the environment-independent assertions (layout, routing, configuration shared everywhere) in a test that runs in every environment.
+- **The skip runs before the first interaction with the gated surface.** A test that navigates to the gated page or asserts its elements before reaching its `skip` fails where the feature is absent, because the section is hidden or the route answers 404. Place the guard at the start of the test — before navigation or setup that needs the feature — or split the environment-independent assertions into their own test.
 - Flag a test that asserts a positive state backed by that feature — an inbox, a seeded account, a hostname, a configured integration — but runs unconditionally in environments the feature is not deployed in: it fails where the absence is correct. A negative assertion cannot rescue it, because a test that passes before the feature's UI settles proves nothing.
 - WARNING; BLOCKER when the test fails the suite in an environment the project supports.
+
+24. **A test asserts each promised behaviour, through the path that exhibits it** — when a change states user-visible behaviour (controls hidden, a record recreated after removal, a screen absent) and the test checks only an identifier or a field:
+
+- Enumerate the behaviours the change promises and require one assertion per behaviour, exercised through the path that produces it: the UI state the user meets, the request that triggers recreation, the absent element. A field on a record passes while both behaviours regress.
+- Where the behaviour needs an action to observe (delete then reload), perform the action and assert the resulting state, not only that the initial record exists.
+- WARNING; BLOCKER when the test is the only evidence for a behaviour the change ships.
+
+25. **A handler test drives the bus and asserts the outcome** — when a change adds or edits an integration test for a message handler (command, query, event):
+
+- Require the test to dispatch the message through the real message bus — the bus's test-dispatch helper or the container's dispatcher — instead of instantiating the handler with a mocked dispatcher: the bus is what resolves and wires the handler in production, and a directly constructed handler leaves the wiring and its middleware untested.
+- Assert the observable outcome — the returned value, the stored rows, the emitted or reported evidence — not that a collaborator was or was not called: a never/once expectation on the dispatcher asserts the implementation shape and breaks on an equivalent restructuring.
+- When a fault branch cannot be produced from real data, inject the failure at the bus boundary through a named fake (a dispatcher decorator, a failing double in the test-support namespace), and keep the dispatch itself on the real bus.
+- WARNING; BLOCKER when the test is the only evidence for a behaviour change.
+
+26. **A test against single-slot state clears earlier results before asserting fresh data** — when production reuses an existing ready or preparing result for a member/account (a queue slot, latest artefact, single active export) until it is consumed or expires:
+
+- Consume or clear any existing ready or preparing result at the start, then seed per-run unique probe data before queueing the fresh operation. Otherwise a retry or previous run serves the old artefact: a fixed marker may pass from stale data and a fresh marker fails against the old artefact.
+- Reload or re-read the UI state after consuming the old result so the assertion waits for the new operation rather than the stale ready link.
+- Test the retry path after a failure that leaves a ready result behind, and assert the fresh probe data appears.
+- WARNING; BLOCKER when stale state can satisfy or fail the assertion instead of the current run's data.
+
+27. **A test's timeout budget covers the sum of the waits it can perform** — when a test has more than one bounded wait, polling loop or retry leg:
+
+- Sum every wait the test can execute — setup, first wait, second wait, teardown — and make the overall test timeout larger than that sum with headroom. A per-wait timeout that is individually reasonable can exceed the test timeout when two run in sequence, so a valid slow path fails before its assertion.
+- Derive both the wait constant and the test timeout from one shared value rather than duplicating literals.
+- WARNING; BLOCKER when a correct slow run times out before checking its result.
+
+28. **A guard scanning a structured artefact for a forbidden value enumerates every field that can hold it** — when a test asserts that a file (a dashboard, a manifest, a config) carries no reference to a forbidden source, table or symbol:
+
+- Derive the scanned paths from the artefact's structure — queries, variables or discovery fields, annotations, alerts — not from the fields the diff changed. A scan over the panel query alone passes while a variable query still points at the source.
+- Cover each shape with a case that plants the forbidden value there and asserts the guard fails; a guard proven only on the paths it already visits cannot see the sibling.
+- WARNING; BLOCKER when the guard is the only evidence the artefact carries no such reference.
+
+29. **A test pinning a formula or expression asserts the operation and its operands, not an identifier's presence** — when a test checks that a query or computation uses an input (a subtraction, a filter, an exclusion, a divisor):
+
+- Assert the shape that carries the meaning — the operand position, the operator, the predicate — not that the identifier appears somewhere in the text. A regression that leaves the name in a join or a comment and removes the arithmetic still passes and silently reports the wrong result.
+- Pin the smallest fragment that includes the operation, or render the resolved expression (placeholders substituted, whitespace normalised) and compare it, so moving the name to an unrelated clause fails.
+- Prove the assertion fails with the operation removed and the name still present.
+- WARNING; BLOCKER when the test is the only guard on a computed result.
+
+30. **A test's cleanup guard opens before the creating action and runs on every outcome** — when a change adds or edits a test whose flow creates a durable resource (an account, a document, a Job, a record) that it removes or schedules for removal afterwards:
+
+- Open the guarded block before the action that can create the resource — the submit click, the API call — not after it succeeds: a timeout or a lost navigation after the server accepted the creation skips the cleanup and leaves the resource behind. The trigger is inside the guard, along with every assertion that follows it.
+- Capture the identity the cleanup needs — name, id, token — at creation, or derive it deterministically before the flow starts. Recording it only once a later step succeeds (a title appears, the URL matches) leaves the teardown unable to find a resource the test did create. A per-run unique name chosen up front serves both the creation and the cleanup.
+- Run the cleanup on timeout and failure as well as success. A disposal conditioned on the test reaching its terminal step (`if (finished)`) skips exactly the case it exists for, and a TTL or expiry that starts only after a resource completes does not clean up one that is still running.
+- WARNING; BLOCKER when the leftover is visible to later runs, later requests or another tenant, or holds shared capacity.
+
+31. **A cleanup failure is surfaced, never swallowed** — when a test removes or schedules removal of what it created, in a `finally`, an `afterEach` or a catch handler:
+
+- Do not absorb the cleanup's own error: `.catch(() => {})`, an empty `catch`, or a log-only branch turns a resource that could not be removed into a passing test, and the next run meets the leftover with no record of why.
+- When the test itself already failed, keep the original failure — let it stand — and report the cleanup error beside it; when the test would otherwise pass, let the cleanup error fail it.
+- Exercise the reporting branch once by making the cleanup fail, so the path that surfaces the error is known to run.
+- WARNING; BLOCKER when a silent cleanup failure leaves state that changes a later run's outcome.

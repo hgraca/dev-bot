@@ -83,6 +83,7 @@ own text, not its number, because numbers differ between slices.
 - Verify the call and response shapes against the installed version or the repository's own working consumer — an event payload under `data` rather than `properties`, a client envelope `{ data: [...] }` rather than a bare array, an agent entry shaped `{ info, parts }` rather than `{ type, content }`. A sibling file's naming is not evidence, and neither is the API of the previous major version.
 - For a parser, read the code that writes the format: a record per content block, a repeated message id, a second directory for delegated runs. Group and normalise from that, not from how one sample line looked.
 - A fixture built on the implementer's assumption verifies the assumption, not the integration. Take the shape from the writer or a live call.
+- Exit status is not proof the requested work ran: a tool can succeed while silently skipping a step (reranking skipped below two results), so assert the observable output that proves it executed — a count, result shape or side effect — and cover the skip case.
 - WARNING; BLOCKER when the integration is inert where it ships — the happy-path test passes and nothing ever happens at runtime.
 
 12. **A bounded read proves termination and completeness** — when the change reads a growing file or stream through a window, or grows a scan until it finds what it needs:
@@ -153,6 +154,7 @@ own text, not its number, because numbers differ between slices.
 
 - Verify the signature and expiry, then verify against the store that owns the flow that the flow is still live — not cancelled, not consumed, not superseded — before acting on it, and mark it consumed on use. A token whose signature still verifies after cancellation, completion or timeout must be refused rather than opening a fresh callback state for a flow that no longer exists.
 - A signature proves who minted the token, never that the operation it authorises is still pending. Where the flow is stored, accept only a token whose identity is present in that live state, and check the consuming lookup itself is not deferred past the decision it guards.
+- Bind the token to every component that identifies the exact object and version: owner subject, immutable request or resource id, and a version marker that changes on replacement. A timestamp with coarse resolution (seconds) is not unique — a replacement ready in the same second produces the same signature and replays the old token. Require the immutable id in the signed payload and test a same-second replacement with a new token.
 - WARNING; BLOCKER when the token starts a privileged action or its acceptance is reported as a completed operation.
 
 25. **A negotiated protocol value comes from the peer's answer, and fixed framing is parsed after the buffer** — when the change writes a client or proxy for a protocol that negotiates versions, sessions or framing:
@@ -168,3 +170,37 @@ own text, not its number, because numbers differ between slices.
 - When the cleanup authenticates with a cached credential, drop it on a 401 and retry once, the way the other calls on that path do; log a cleanup that still fails rather than masking the outcome.
 - Test success, refusal and provider-failure outcomes for the cleanup, and assert the resource is gone in each.
 - WARNING; BLOCKER when a credential or session the caller did not ask for stays active.
+
+27. **A transport-security upgrade is mandatory once requested, and credentials wait for it** — when a client negotiates STARTTLS or another in-band security upgrade on a mail, database or protocol connection:
+
+- Check the command's result and abort before authentication or data transfer unless TLS is established. A library that returns a failure tuple, a method that only raises on some errors, or a catch that falls through to plaintext turns a refused upgrade into a downgrade — never continue the session unencrypted.
+- Use certificate-verifying TLS context settings, and treat a rejected upgrade as a hard failure that surfaces to the caller.
+- Test the refusal path and assert that no credentials or payload were sent after the rejected upgrade.
+- WARNING; BLOCKER when credentials, message content or exported data can be sent in clear after TLS was refused.
+
+28. **An outbound request authenticates in a header, never the URL** — when the change calls an external service with a token, key or signature:
+
+- Send the credential in the `Authorization` header (or the request body the provider's own documentation requires) and never as a query parameter: URLs are recorded whole by proxies, access logs, browser history and error trackers at both ends, so a token in a URL is replayed by anyone who reads those records. Treat an access-token-in-query from an upstream example as a defect unless the provider offers no other transport, and say so in the report when that is the case.
+- Check the provider's documented client-authentication transport for token exchanges too (`Authorization: Basic` versus form-body credentials); sending one shape to every provider makes the one that requires the other fail at the provider's door.
+- WARNING; BLOCKER when the credential is a token whose reuse grants access outside the request.
+
+29. **Two integrations of the same external provider select the same identity and trust the same signal** — when the change adds its own login or exchange against a provider that another component also talks to (an identity broker, a gateway, a second consumer):
+
+- Verify both sides pick the **same email** and the **same subject**: read the other integration's implementation (a broker's provider class, an installed connector) rather than the provider's profile documentation — it may take the profile's own email over the listed primary, the first listed address over the primary, or a different id field. Record only an email the other side will also report, and only after that same address is marked verified.
+- Align the **verification policy** with the other side's default: a provider that never marks its email verified is only trusted if the broker is explicitly told to trust its email, and a provider that asserts verification is not trusted blindly. A portal that accepts an address the broker later refuses to link leaves accounts that can never sign back in.
+- Make the fixtures mirror the other integration's selection: a fixture where the profile's email and the listed primary differ, asserted to one choice, locks in the mismatch the integration will hit.
+- WARNING; BLOCKER when the mismatch makes a later sign-in, link or reconciliation unable to find the account.
+
+30. **An identity token is verified and bound to the attempt it belongs to** — when the change accepts an OIDC/OAuth ID token, assertion or signed claims document back from an authorization flow:
+
+- Verify the signature against the provider's published keys, require an expiry (`exp`) to be present and not passed, and check the issuer and audience. Accepting a missing `exp` or skipping the issuer check turns a valid token for another context into an accepted one.
+- Bind the token to **this** attempt with a nonce: generate it per flow, seal it with the state, send it in the authorization request and require the token's `nonce` claim to equal it. A signature alone proves who minted the token, not that it was minted for this sign-in; a replayed or substituted token from another attempt passes without the nonce check.
+- When the flow's state arrives in a cookie, verify the cookie attribute lets the browser send it on the provider's callback method (a cross-site POST callback needs a cookie policy that allows cross-site delivery).
+- WARNING; BLOCKER when claims from an unverified or unbound token establish the user.
+
+31. **An optional multipart file input arrives as an empty placeholder** — when a change parses a multipart form that has file fields a user may leave empty:
+
+- A browser submits every `input[type=file]` as a File part even when nothing was chosen: it has an empty name and zero bytes. Treat the placeholder as "no upload" before counting or validating files, or every optional-upload submission is refused with the wrong error.
+- Still refuse a named zero-byte file, and validate the real file count and size after dropping the placeholders.
+- Test a submission that leaves the file field untouched as well as one that attaches a file.
+- WARNING; BLOCKER when the form cannot be submitted without choosing a file.

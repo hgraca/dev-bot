@@ -7,7 +7,7 @@ description: "Review checks: writers, locks, races, atomicity and ownership."
 
 Read when the diff writes state another process can also write.
 
-Numbered 1..19 within this file. Report a finding with the check's
+Numbered 1..25 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **TOCTOU / concurrent modification** — after an external/network call, **re-read (with lock) and verify the input still matches** before persisting; never write a stale model captured before the call.
@@ -17,6 +17,7 @@ own text, not its number, because numbers differ between slices.
 - **A predicate derived before the lock is stale once the lock is held.** Where a decision such as "definition changed / unchanged", "work pending" or "free port" is computed before acquiring the lock and then acted on after, the state that produced it may have moved while waiting: a second process can publish the same result, and the first then redoes it and recreates or overwrites the shared thing. Recompute the derived value under the lock from the state present then, or hold the lock across the derivation and the action together.
 - **A value computed from the existing rows needs its owner locked.** When an insert takes its position, sequence or name from the rows already there (`MAX(col) + 1`, a count, "first free name"), there is no row to claim yet: lock the parent that owns the sequence (`SELECT … FOR UPDATE` on the owning row, before the aggregate read), or add a unique constraint on `(owner, value)` with a retry, or let the database generate it. The lock must live in the insert's own transaction — establish whether a framework or bus middleware opens it rather than the handler, and that every entry point passes through it — and every other writer of the same column (reorder, move, copy) must take the same lock. BLOCKER when the duplicated value drives ordering, identity or money.
 - **The race test must come from another session.** A test that changes the record on the same connection — or inside the test's own transaction — proves the branch runs, not that the guard holds: it passes against a read-then-write implementation too. Require a second connection for the competing write, or a direct check of the store's snapshot-versus-locking-read semantics, and ask which one the test does.
+- **A side effect reachable from concurrent callers is claimed atomically before it runs, and its completion write is surfaced.** Where two callers can cause the same external effect — a send, a charge, a publish — from one shared record, require the claim to be one conditional write that only one caller wins, so the loser abandons instead of performing the effect twice. The write that marks completion must not be swallowed: if it fails after the effect ran, the record still reads pending and the next retry repeats the effect, so surface that failure rather than reporting success. A claim that can outlive a crash needs a bounded lease and a retry path that respects it.
 
 2. **Concurrent-race recovery guards the actual failing operation** — when code catches a DB constraint violation (e.g. MySQL 1062 unique-key) to recover a concurrent race (re-fetch instead of failing):
 
@@ -148,3 +149,45 @@ own text, not its number, because numbers differ between slices.
 - Require the lock to be bounded and fail closed: wait with a timeout and abort with an actionable message, never fall through unlocked when acquisition times out.
 - Re-evaluate the skip decision under the lock, so a run that waited sees the finished artefact and skips; and write the artefact's success stamp only after the complete pipeline, under the same lock, never before a step that can fail.
 - WARNING; BLOCKER when concurrent runs can leave a partial or corrupt shared artefact.
+
+20. **A cleanup of a store another controller writes pauses and drains that writer before deleting** — when a change deletes data under a path a long-running controller also reads and writes (a sync loop, a build worker, a watcher):
+
+- Pausing or removing the controller after the delete lets an in-flight fetch or build recreate the data after cleanup and before the completion record. Quiesce the writer first — scale it down or pause it, then wait for its in-flight jobs, pods or requests to finish — and only then delete, verify absence, and resume.
+- A lookup that fails while checking the controller's state is not proof it is absent; treat only a confirmed absence as safe to proceed.
+- Test the ordering with an in-flight write: it must be drained before the delete and unable to repopulate the path after.
+- WARNING; BLOCKER when an in-flight writer can recreate or retain data the cleanup claims removed.
+
+21. **A mutable shared slot is replaced atomically and never deleted by a cleanup that only knows its name** — when several writers replace a name-keyed entry (a request slot, pointer file, latest manifest) while a cleanup, expiry or other actor can remove files around it:
+
+- Keep the mutable slot as the only path keyed by the shared name; write it atomically (temp file plus rename) and publish each operation's result and data under an immutable unique id. Expiry and cleanup remove only those immutable artefacts after verifying the id — never the slot or a file keyed by the mutable name, because a replacement queued between the read and the `rm` is deleted; re-reading before deleting is still a TOCTOU. A cleanup that cannot prove ownership leaves the entry.
+- An operation that finds an active slot owned by another identity leaves it untouched instead of overwriting it, replacing it only after it has expired or failed.
+- Test a replacement arriving between cleanup's read and delete (and a stale session facing a new owner's active slot) and assert the new request survives.
+- WARNING; BLOCKER when a cleanup or stale actor can delete or overwrite another actor's in-flight work.
+
+22. **A concurrency bound is held until the resource it bounds is released** — when a change caps in-flight work to bound memory, file handles or connections:
+
+- Check what the counter actually guards: a body read and parsed into in-memory buffers, then processed or uploaded after the counter is released, is unbounded again — the retained buffers outlive the limit. Hold the counter around the whole lifetime of those buffers, with release in a `finally` on every exit.
+- Do the arithmetic against the platform's real limit: worst-case bytes per request times the cap, including the copies parsing and re-encoding make, not the nominal body size alone; lower either the cap or the per-request bound until the worst case fits with headroom.
+- Contract-test both the refusal and the release, and keep the releasing code inside the bounded scope rather than in the reader that returns the buffers.
+- WARNING; BLOCKER when concurrent maximum-sized requests can exceed the process limit.
+
+23. **A state transition that triggers a side effect is decided by the conditional write** — when a change reads a record's current value to decide whether to notify, mail, emit or otherwise act on a change:
+
+- Two concurrent writers read the same prior value, both write, and both act — or the second acts on a state it overwrote. Make the write itself conditional on the transition (`WHERE status <> $new`, `WHERE version = $expected`) and act only when the statement reports it changed a row; or hold a lock across the read, the write and the decision.
+- Do not rely on a re-check before the write to serialise it: the gap between the check and the write is the race. The conditional predicate in the write statement is the single decision point.
+- Test that a repeat of the same transition performs no side effect, and that two concurrent differing transitions each account for what the store actually holds afterwards.
+- WARNING; BLOCKER when duplicate or contradictory notifications, charges or audit entries can result.
+
+24. **A failed batch is restored losslessly and no writer adds while its write is in flight** — when a change buffers records in memory, writes them in batches and re-queues the batch on failure:
+
+- Restore everything the batch took: a capacity cap applied during the restore silently drops the entries that do not fit, so counts come back while some keys (visitor hashes, unique ids) are lost and retries undercount. Allow the restore to exceed the cap and make the caller flush before accepting new input, or keep a separate retry queue outside the cap.
+- Serialise new input against the in-flight write: while the batch is being written, another request can fill the collection and make the restore collide with it. Have producers await the in-flight flush before adding, and allow only one flush at a time, sharing its promise with callers.
+- Test a failed write with the cap filled in the meantime, assert every original entry comes back, then a retry flushes them all.
+- WARNING; BLOCKER when a failed write loses buffered records or double-counts on retry.
+
+25. **A write started per request without awaiting is bounded and sized against the store's pool** — when a change fires a database or network write for every request without waiting for it:
+
+- Bound the backlog: an unbounded queue of fire-and-forget promises grows with traffic while the store pool holds only a handful of connections, so a burst builds a memory backlog that competes with request-path operations. Buffer events and flush them in batches, or cap the pending queue and drop with a signal.
+- Size the cap and flush cadence against the pool's connection limit and the store's latency, and keep the refusal path observable rather than silent.
+- Test the cap: fill the queue, assert the excess is refused or reported, and assert a flush drains it in one batched write.
+- WARNING; BLOCKER when a traffic burst can exhaust memory or starve the pool.

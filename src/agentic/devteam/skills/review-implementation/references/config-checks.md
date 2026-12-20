@@ -7,7 +7,7 @@ description: "Review checks: settings, defaults, precedence, rollout and reconci
 
 Read when the diff adds or changes configuration, a manifest or a deployment.
 
-Numbered 1..29 within this file. Report a finding with the check's
+Numbered 1..36 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Security/availability invariants for config-like entities** — an entity must not be routable/usable before it is fully valid; when old credentials are kept during a migration, block routing if the **security context changed**; represent "ready" as persisted derived state, not just an `enabled` flag; clearing valid fields must not take a working system offline.
@@ -31,7 +31,9 @@ own text, not its number, because numbers differ between slices.
 
 - Establish **what defeats reapplication** — a `--no-recreate`, a skip-if-exists, an immutable attribute — and require an explicit reconcile step. "The file is correct" is not evidence the running resource is.
 - Require the reconcile to be a whole-configuration comparison, not a hand-picked set of fields. A comparison of the two properties that happened to drift last time misses the next one added — a probe, a command flag, an environment value — and every future field joins the same blind spot.
+- When the object carries a secret, a field the source masks or nulls does not prove the secret is usable: an "enabled" flag, or a placeholder read back from a list command, passes while the stored value is empty. Require the comparison to read the field that distinguishes present from absent and to repair when it is empty.
 - Check the reconcile's own two edges: it must not churn on a clean start (a resource created moments ago is already current), and a failed reconcile must not be reported as success — an old resource that still answers its readiness check will otherwise read as reconciled, and the caller records a start that never applied the change.
+- **A value fixed when a process starts takes effect only after a restart, and a credential held in two stores moves in both.** A Secret or environment value read at container start leaves a running workload on the old value: require the apply to compare the existing value and roll the workload when it changed, while a clean apply restarts nothing. Enumerate the workloads that actually consume the Secret from the manifests that reference it (`env`, `envFrom`, volume mounts) and roll each of those — a rollout naming a similarly named workload that never reads it leaves the real consumer on the old value. When the same credential is also stored by a datastore (a role password, a user record), require the change to update that store before the new Secret is published and the workload restarts — a bootstrap that never rotates an existing credential leaves the Secret and the datastore disagreeing.
 - WARNING; BLOCKER when the stale configuration is the one being tested, or when the resource serves other consumers during the window.
 
 7. **A layered source must not resurrect what the authoritative one rejected** — when two or more sources (config files, manifests, overlays) fill one resolved map and one of them is the authority per entry:
@@ -66,6 +68,7 @@ own text, not its number, because numbers differ between slices.
 - Enumerate every workload, process and entry point that reads the setting, and verify each one is given it. A setting added to the controller's environment but not to the server's is read as "unset" by the server, which then takes the default branch — the gate exists, the code tests it, and nothing it guards is in force.
 - Check the default is the safe side, because the unset case is the one that ships: an absent value must fall back to the old, restricted behaviour, never to the mode the flag was added to leave.
 - Verify the setting survives the path that renders or overrides the deployment (a template, an overlay, a per-environment rewrite) for the workloads it was added to, not only for the one it was tested against.
+- **A gate that advertises availability names every dependency the action requires, and a silent no-op dependency fails the action.** When the action needs more than its primary store — a database plus a mail transport, a file plus a credential — a gate checking only the primary store reports the feature usable while its required side effect is unconfigured. Require the gate to require each dependency the action cannot complete without, and require a dependency helper that does nothing without sending, writing or calling to return failure rather than count as success.
 - WARNING; BLOCKER when the flag is what keeps a preview, a sandbox or a tenant from writing shared state.
 
 12. **An edit to a file changes nothing outside the region it targets** — when the change rewrites a file somebody else also owns (a shell init file, a generated config, a lockfile, a file with user content), it removes or renders one marked region:
@@ -198,3 +201,50 @@ own text, not its number, because numbers differ between slices.
 - Read every key the delete command needs to identify an entry (scheme, protocol, scope) from the tool's own list output; deleting by only one variant leaves entries with another variant behind.
 - Test the migration from a stale configuration — an extra entry, a different variant, a wrong credential — not only a clean install; a check written against the add command's own output passes while the stale entry survives.
 - WARNING; BLOCKER when the tool routes by the list and a stale entry competes with the intended one.
+
+30. **A reconcile that mutates or removes existing records proves provenance and targets one identity** — when a reconcile, migration or seed finds records it did not just create and updates or deletes them:
+
+- Matching the fields the code itself would write (a name, a host, an address) does not prove the record is the code's: a user-created record can carry the same values, and deleting or overwriting it destroys data the change promised to leave alone. Require an explicit identifier or marker written at creation, or leave unmatched records untouched.
+- Selecting among matches by taking the first when the key can match several rows (a wildcard scope, a default entry) can overwrite an unrelated configured record. Require the key to be unique for the update or refuse an ambiguous set.
+- Test the collision case: an existing record shaped like the one the reconcile targets but not created by it must survive unchanged, and a set with two matches must be refused rather than picking one.
+- WARNING; BLOCKER when a user-owned record can be deleted or rewritten.
+
+31. **One setting resolved by more than one implementation reads the same sources in the same precedence** — when the change adds or edits a setting resolved in more than one place (a shell getter and a Python tool, a frontend and a backend, a hook and a CLI) to reach the same decision:
+
+- Enumerate every resolver of the key and write down the inputs each one reads: the config file and section, every environment variable, and the order between them. A resolver that reads a different variable name or drops one input silently selects a different value for the same configuration — one path builds for one engine while the dispatcher queries another.
+- Prefer one resolver both callers invoke; where the languages cannot share it, require the same variable names, precedence and default in every implementation and pin the agreement with one test per implementation using a conflicting config and env.
+- WARNING; BLOCKER when the disagreement routes a read or write to the wrong target.
+
+32. **A predicate that interpolates a template variable stays in the form the query engine substitutes** — when a change writes a query, filter or expression embedding a variable placeholder (a dashboard panel query, a templated SQL string, a configuration filter):
+
+- Keep the variable as the direct operand of the comparison the engine expects (`column IN $var`, `column = {{var}}`) instead of wrapping it in a hand-built `OR` or conditional branch to special-case a sentinel value such as "all". An engine that rewrites or removes templated predicates operates on the direct form; a hand-built branch can be left malformed or match nothing under the engine's own handling.
+- Establish what the deployed engine substitutes for every variable state — a literal sentinel matches nothing, while a removed predicate matches everything — before adding a workaround for it, and prefer the engine's own behaviour over a guard the code assumes it needs.
+- Exercise the query in each state the UI can produce (one value, several values, select-all) and confirm the resolved expression stays valid and returns the intended rows.
+- WARNING; BLOCKER when a variable state yields invalid queries or silently wrong rows.
+
+33. **A verification or security flag is enabled only with the configuration it reads** — when the change sets a flag that turns on signature validation, certificate verification, allow-listing or a similar check in an integration or broker:
+
+- Require the companion setting the flag reads (the key URL, the certificate bundle, the allowed-host list) to be present in the same configuration, and gate the flag on it being non-empty. A flag enabled without its companion fails every request at runtime — or silently skips the check it was meant to enforce — while the tests that omit the flag stay green.
+- Cover both configurations in tests: with the companion present the check runs, and without it the integration either refuses to enable the flag or refuses to start rather than falling back to an unverified path.
+- WARNING; BLOCKER when the flag is enabled by default for providers that do not configure the companion setting.
+
+34. **A scrape or poll of one fixed external target runs once, not once per node** — when a change adds or moves a receiver, exporter or poll that fetches a static external endpoint (a status API, a SaaS metrics endpoint, a broker) into a workload that runs per node or per replica (a DaemonSet, a sidecar on every pod):
+
+- Run it in a single-replica Deployment (or coordinate a lease) so one instance fetches the target. Every replica of a per-node workload scrapes the same static URL: load on the target scales with the node count, and duplicate samples for the same probe land in the store, skewing any aggregate that counts them.
+- Keep a per-node workload only for data that is node-local (kubelet, node exporter, host metrics); a static target has no per-node dimension to justify it.
+- Pin the placement in the convention test that guards the wiring, and require the rollout and credential path to restart the workload that actually carries the receiver.
+- WARNING; BLOCKER when duplicate samples corrupt an availability or accounting metric, or the target's rate limit is shared.
+
+35. **A time-series point that describes a window aggregates the range, not the value at each step** — when a change writes a query whose per-bucket point summarises samples over the window (an availability share, an average, an error rate, a percentile):
+
+- Require a range aggregation over the step's window — a range vector (`avg_over_time(x[5m])`, `rate(x[5m])`), a bucket aggregate in SQL, or an explicit window function — rather than the instantaneous value at each evaluation. A bare selector returns the last sample per step: with one series per group it renders only 0 or 100 and misses every event between two evaluations.
+- Match the window to the probe or sample cadence and check the edges: a bucket shorter than the cadence holds a single sample, and an empty bucket renders a gap rather than 100 %.
+- Exercise the query against a range containing a known dip and confirm the dip appears at its bucket.
+- WARNING; BLOCKER when the panel's whole-range figure disagrees with its graph or hides an outage.
+
+36. **A claim that an artefact reads one store covers every query in it** — when a change moves an artefact's queries off a data source (traces to metrics, a deprecated table, an old endpoint) or states that it reads only one source:
+
+- Enumerate every query by the artefact's schema — panels, variable or dropdown queries, annotations, alerts — and move them all. A variable left on the retired source empties the selector once that source's retention expires, while the panels keep working, so the breakage surfaces only later.
+- Prefer the store that outlives the others and say the retention it offers; a source whose TTL is shorter than the history the change promises contradicts the claim.
+- Pin the claim in a convention guard that scans the whole artefact — every field that can hold a query (see `test-checks.md`).
+- WARNING; BLOCKER when the stale query decides what the panels can show.

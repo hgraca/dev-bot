@@ -7,7 +7,7 @@ description: "Review checks: exit codes, pipelines, argv, timeouts and portabili
 
 Read when the diff touches scripts, CLIs, a Makefile or workflows.
 
-Numbered 1..19 within this file. Report a finding with the check's
+Numbered 1..26 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A documented command runs under the shell mode it will run in** — when the change ships a shell recipe in a document, runbook or skill:
@@ -30,6 +30,7 @@ own text, not its number, because numbers differ between slices.
 - Check the command exists on each supported platform, not only the one under test. GNU `timeout` is absent on macOS; prefer the repository's own `timeout`/`gtimeout` fallback or an equivalent bounded call. A budget that is correct (SKILL.md step 42) can still be enforced by a mechanism that is not there.
 - A failure hidden behind `|| true` or a discarded exit code turns "not installed" into "feature silently off". Distinguish the two, or bound the call in the process instead.
 - Record the platform each path was verified on, so a later reader knows what was actually exercised.
+- A bare command line is a portability hazard of its own: BSD/macOS `mktemp` requires a template (`mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"`), while GNU accepts none — check the exact invocation and its arguments on each supported platform, not just the tool's presence.
 - WARNING; BLOCKER when the feature is silently inert on a platform the project supports.
 
 4. **A target named on the command line is not configured by naming it** — when the change documents or writes a command that selects an object by identifier (a project, a context, an environment, a workspace, a cluster) and then acts on it:
@@ -166,3 +167,28 @@ own text, not its number, because numbers differ between slices.
 - Third-party actions in that job execute with the job's write permissions and secrets: require them pinned to an immutable commit SHA, not a mutable tag or branch.
 - Check the trigger's branch filter matches where the repository runs its required checks; a branch with no required checks lets the job approve and merge without a test gate.
 - WARNING; BLOCKER when the job can merge or push with a token whose side effects skip a required downstream pipeline.
+
+23. **A read loop does not treat EOF without a trailing newline as failure** — when the change scans files or lines with `read` — a `while read` loop, or `read -r x < file` feeding a scan guard:
+
+- `read` fills the variable but exits 1 when the file's last line has no trailing newline, so `|| continue`, `|| break` or a loop condition keyed on that status silently drops a file's final line — or the whole file when its only line is that line.
+- Keep the value and ignore the EOF status: capture the line first, then test the value for emptiness or run the scan on it. Require a check over a file whose last line has no newline; a guard written `read ... || continue` is the finding.
+- WARNING; BLOCKER when the dropped file is the one the scan exists to check — a script missing its required header, a one-line config.
+
+24. **An external checker's non-zero status has two meanings — separate findings from failure** — when a change runs a linter, validator or checker and reads its output (a machine-readable report, an exit code):
+
+- One status is expected: the tool exits non-zero when it found issues, with its findings on stdout. Another is operational failure: a bad invocation, a crashed binary, or output that is not the report. Capture the status and the output separately, and branch on the documented semantics — treat the findings status as data and everything else as a failure that is reported.
+- Never let the failure branch fall back to an empty findings report: "no findings" and "could not run" must produce different results, or an audit that broke reads as a pass. Validate a machine-readable payload before embedding it; a first-character or non-empty check is not validation.
+- Require a test per branch: the findings status with a well-formed report, and a failure status or malformed payload that lands on the error path.
+- WARNING; BLOCKER when the fallback turns a broken checker into a clean audit.
+
+25. **A count is computed at the granularity its label promises** — when a change reports a number derived from command or listing output (`git status --porcelain`, directory listings, per-line output):
+
+- Output can collapse items: `git status --porcelain` prints an untracked directory as one entry unless `-uall` is passed, and a listing may stop at a depth or deduplicate. A count documented as "files changed" must enumerate at file granularity, or the label must name the unit it actually counts (entries).
+- Require a case where one entry collapses several items — an untracked directory holding two files — and assert the documented number.
+- WARNING.
+
+26. **A refusal the CLI exists to print is reachable for the input it describes** — when a change adds argument parsing or a validation branch to a CLI:
+
+- Required operands are enforced during parsing, before the body runs: a positional declared `nargs="+"`, or a required option, makes the parser exit with its own message for exactly the degenerate input a later branch was written to refuse, so the command that branch names never reaches the caller. Declare the operand optional long enough for the refusal to run — or decide before parsing — and keep the requirement in a body validation the message can explain.
+- Exercise the branch against its own input shape — no operands, no value — and assert the intended message and exit status, not only the call that carries operands and succeeds.
+- WARNING; BLOCKER when the documented refusal can never be reached through the advertised interface.

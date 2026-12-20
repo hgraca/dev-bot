@@ -7,7 +7,7 @@ description: "Review checks: render sites, view state and accessibility."
 
 Read when the diff changes what a user sees.
 
-Numbered 1..12 within this file. Report a finding with the check's
+Numbered 1..14 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Asynchronous state is judged by its settled, authoritative value** — when a change polls or waits on state produced by another party (a server session, a job, a deployed build):
@@ -41,6 +41,7 @@ own text, not its number, because numbers differ between slices.
 - Name what **clears** it: signing out, expiry, or a different person signing in. A view that is only ever written leaves the previous person's data on screen for the next one, which is a disclosure rather than a stale render.
 - Ask what an **in-flight request** does after that boundary. Clearing the view is not enough when a request issued before the sign-out can still resolve afterwards and write the old data back; order the answers with a generation or sequence token, and drop the ones older than the newest ask.
 - Read the guard as the reader will: a component that hides its content on a flag while its rendered values stay in the document is not cleared, and a server that keeps its own copy of the changed field keeps answering with the old value however the client paints it.
+- Treat a refused reload (`401`/`403`) as the same boundary: a fetch that fails on authority must clear the populated view and show the forbidden/expired state, not paint an error beside the already-rendered data. Pin it with a test that loses the session or permission mid-view and then triggers a reload.
 - WARNING; BLOCKER when the leftover state is another person's data, or the value the page confirms to the user contradicts what was just saved.
 
 6. **Every exit path leaves the state its entry path set consistent** — when the change adds or alters an early return, an error path or a catch block in a stateful flow (a UI component, a job, a lock-guarded operation):
@@ -90,3 +91,16 @@ own text, not its number, because numbers differ between slices.
 - Give a native-capable form `method="post"` and an explicit `action`: a form without `method` defaults to GET and puts its fields in the URL, history and access logs.
 - Exercise the direct request in a test (the route handler with the form body) as well as the scripted path.
 - WARNING; BLOCKER when a credential can land in a URL or a client-only check guards a write.
+
+13. **A confirmation states the outcome the response returned, not a constant promise** — when a mutation can return different outcomes (a new request, an existing request with its own deadline, a deferred or immediate effect):
+
+- Branch the confirmation text on the response's fields instead of printing one fixed sentence. A page that always says "after 24 hours" when the server returned an existing pending request with an earlier deadline tells the user something false; show the deadline or status the server answered.
+- Distinguish a freshly created outcome from an existing one in the response, and show the fresh-action wording only for the fresh case; the page must also not show the success promise when the response is an error or refusal.
+- Require a test per response shape for the rendered wording.
+- WARNING; BLOCKER when the user is shown a deadline or outcome that contradicts what is stored.
+
+14. **Markup balances — a lenient template compiler accepts a stray closing tag** — when a change adds or edits a page or component template:
+
+- Read the whole nesting of the element and check every closer matches its opener: a duplicated closing tag after a layout's content (with a script block between) can still compile or be skipped by a parser that tolerates stray tags, hiding a structurally wrong document.
+- Check the same in tests: pin the template's structure (one closer, its position) rather than relying on the build to fail on invalid nesting.
+- WARNING; BLOCKER when the stray tag ships a page that renders the wrong frame or content.

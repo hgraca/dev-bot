@@ -7,7 +7,7 @@ description: "Review checks: guards, ordering, quantifiers and refusal paths."
 
 Always read: these hold for any diff.
 
-Numbered 1..34 within this file. Report a finding with the check's
+Numbered 1..47 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A lookup that returns the first match is verified against a document holding several** — when the change adds a helper that locates a section, entry, row or span in a text or markup file, and a guard or check is then built on it:
@@ -60,6 +60,7 @@ own text, not its number, because numbers differ between slices.
 - Require a test per case class (passing, failing, absent), not one representative: a quantifier proven on the failing case is the one that was certainly implemented.
 - A probe or validator claiming a set of cases (every response type, every required directive, every supported form) must actually check each case and fail when one is missing: one representative read, or validating a single directive of a multi-part contract, does not satisfy the quantifier even when every line it ran is correct.
 - A case that could not be read — a request failed, a response was empty — is reported unknown or incomplete; dropping it leaves the whole check green on the cases that answered.
+- When the quantifier covers a deployed artifact (a policy, a bundle, a served tree), enumerate its cases from what the deployment actually ships — every source directory, server-rendered template, public or static asset path and generated file — not only from the directory the code lives in. A case the deployment serves but the scan never reads is an omitted case.
 - WARNING; BLOCKER when a caller's decision depends on an omitted case.
 
 8. **A tolerance is scoped to the case that needs it** — when the change adds an exception, comparison tolerance or ignore rule to a shared helper (a field dropped before comparing, a value normalised away, a key exempted from a check):
@@ -109,6 +110,7 @@ own text, not its number, because numbers differ between slices.
 
 - Verify success is tested, not mere presence. `[[ -f "$lib" ]] && source "$lib"` leaves the predicate undefined when the library is unparseable, and the caller then reads "no findings" where it should read "cannot run" — the same for an import that returns empty, a config that parses to nothing, or a helper that throws and is swallowed.
 - Require the failure to be fatal and distinguishable: a non-zero exit naming the missing piece, never an empty result. Check the caller's error mapping too — a code path that treats "could not load" as "nothing matched" is the fail-open.
+- **A read that decides whether to mutate treats unreadable as unknown and aborts before the mutation.** When a script reads existing state to decide whether a value changed — a Secret, a role, a config field — and a failed read is folded into an empty value, the change proceeds on a fact nobody established: it rotates a credential without updating its store, or overwrites a record it could not see. Require the read error to be distinct from absence, to fail closed before the first write or rotation, and to be tested with a failed read.
 - Require a case per failure shape: absent, unparseable, and present-but-wrong. A guard whose failing cases are untested is a claim.
 - WARNING; BLOCKER when the guard protects a gate whose wrong answer is reported as success.
 
@@ -228,6 +230,8 @@ own text, not its number, because numbers differ between slices.
 
 - Enumerate the syntax the format allows for the elements and attributes you match: quoting styles (double, single, unquoted), case-insensitivity of names, protocol-relative or relative forms, whitespace around punctuation, attribute order and optional attributes. A matcher written against the producer's spelling skips valid input without error and reports clean; require a case for each accepted spelling and for the sibling syntax that must be skipped (a link that is not an asset, a header that is not the policy).
 - Do not test only for presence of an attribute or token: parse the value and verify it against the contract it must satisfy — the algorithm and encoded length of a digest, an allowed enum value, a non-empty value, the full origin when "same-origin" is the claim (scheme, host and port, not host alone). A presence check accepts an empty or malformed value and reports success.
+- Exercise the spellings a literal can carry before the element you match: escaped delimiters inside a quoted string, credentials or userinfo before the host in a URL, a placeholder or template interpolation directly after a valid prefix (the extractor must still return that prefix), a trailing escape before the closing quote, and comment or prose forms that resemble the syntax. A parser that drops a legal spelling, or lets a placeholder leak into a literal it treats as static, reports clean on the input it exists to catch.
+- A placeholder, identifier or conditional the parser accepts inside a literal is limited to the one syntactic position the contract defines, and every branch of a conditional must be static literal text: an identifier accepted anywhere, or one dynamic branch beside a literal one, lets runtime data pass as a fixed value.
 - Require one negative case per malformed value shape and one positive case per valid form, and a case showing the parser fails on a legal spelling the generator never emits.
 - WARNING; BLOCKER when the skipped spelling or unchecked value makes a security or validation check report success on the case it exists to catch.
 
@@ -250,3 +254,96 @@ own text, not its number, because numbers differ between slices.
 - Ask what a bound, a cycle or an unreadable step yields — not only whether the loop ends. Each of those exits is a different way to land on a plausible-looking intermediate, and each needs a case asserting the caller's own value comes back.
 - A fallback or failed lookup is not a result to cache. Caching a degraded answer pins every later call for the lifetime of the cache, so a transient failure never recovers; require only a successful resolution to be stored, and the fallback path to retry next time.
 - WARNING; BLOCKER when the derived value authorises a destructive step or attributes work to an actor that did not produce it.
+
+35. **A behaviour delegated to another component's hook is verified along that component's execution path for every input class** — when the change configures an external app, plugin or middleware to perform an action on its behalf (applying a credential, registering a route, syncing a setting):
+
+- Read the pinned version's hook and trace what runs before the action. A hook that reads or throws on a precondition the change's inputs cannot satisfy — a credential the login flow does not store, a context the request type never carries — returns before calling the action, and the configuration and tests still look right.
+- Require the component's own code to perform the action for those input classes (a job or explicit call that does not depend on the unavailable context), or exclude the class deliberately and say why.
+- Test the input class that makes the precondition fail: the action must still have happened, not only that the configuration was written.
+- WARNING; BLOCKER when an input class the feature serves ends up with the action never performed.
+
+36. **A destructive cleanup protects the identities its own credentials act as, and resolves every credential's owner before removing one** — when a change deletes accounts, roles or resources it attributes by naming convention:
+
+- Enumerate the credentials the process itself uses — the configured administrator, service-account credentials, and any cached or previously minted token that is reused on later runs — and resolve the owner of each before deleting anything. Protect every resolved owner and the account the cleanup authenticates as, not only a configured name that can change while the cached credential stays behind.
+- Fail closed when an owner cannot be resolved: omitting an unresolved credential from the protected set lets the same run delete the principal that minted it, and later steps then fail against a revoked credential. An unreadable owner is "unknown", never "safe to remove".
+- Test the collision: a protected principal whose name matches the class being removed, and a cached credential minted by it, must survive; a failed owner lookup must delete nothing.
+- WARNING; BLOCKER when removing the principal revokes a credential the running service or later steps depend on.
+
+37. **A teardown revokes access before deleting the data it protects** — when a change removes an account, tenant or principal together with the resources it owns:
+
+- Order the steps by access: disable the principal's ability to authenticate before the first destructive data step, delete or destroy the data, verify its absence, and remove the identity record last. A principal left enabled until a later step can sign in between the steps and recreate through a provisioning, sign-up or first-login path what was just deleted.
+- Treat a failure between steps as leaving the principal unable to sign in rather than able to rebuild the removed data; retrying the removal is safer than keeping a live identity while its owner is gone.
+- Test the intermediate state: after the data is deleted and before the identity is removed, a sign-in attempt must fail and must not provision or recreate anything.
+- WARNING; BLOCKER when an enabled principal can recreate or regain access to data the teardown claims removed.
+
+38. **Removing the last restriction from a shared object widens it to every principal** — when a change removes one principal from an allow or applicability list on a shared resource (an external mount, an ACL, a group, a route allow-list):
+
+- Read what the API means by an empty list before removing the last entry. Many platforms treat an empty applicability or allow list as "applies to everyone", so clearing the sole user or group turns the shared object global instead of narrowing it.
+- Keep a per-principal removal only while another principal remains; when the entry was the last restriction, delete the object itself or use the API's removal path that takes the object away, never the one that empties its restriction set.
+- Test the single-principal case: other principals must not gain access and the object must not become global.
+- WARNING; BLOCKER when clearing the restriction grants other principals access to a shared resource.
+
+39. **A user-chosen name shares no namespace with control files or directories** — when a change stores control state (a request queue, a tombstone, a reservation, a marker) beside user-owned content named by the user (a slug, a repository, a project):
+
+- Reserve every control name at the allocator and refuse it again in the cleanup: no user-chosen name may equal a control directory or file. Enumerate every entry point that accepts the name (sign-up, import, rename, admin create) and every consumer that deletes by that name.
+- A colliding name lets one member create, read or remove another's control records, and a member deletion can take out the queue every pending operation depends on. Reserving the name at creation is not enough if a cleanup can still be pointed at the control path: refuse the control path in the delete as well.
+- Test the collision: a member named after a control directory is refused, and deleting a member can never touch control state.
+- WARNING; BLOCKER when a user-chosen name can shadow, expose or destroy control state.
+
+40. **A classification over an open standard enumerates the members that qualify, never the exceptions to exclude** — when a change selects the entries of a standard, schema or syntax that carry a property and feeds them into a check, aggregate or allow-list:
+
+- A subtractive rule skips only the entries the author remembered; every member the standard adds later, or the author never saw, joins the set silently. The rule reads correct on a two-entry fixture and over-includes a member that does not carry the property.
+- Enumerate the members the standard classifies as carrying the property — the closed set of source-list directives, the fields that hold an origin, the tokens that are addresses — and require the code to consume only those; stop deriving the set by excluding a named handful. If the author excluded one known exception by name, ask what other members share that trait and are not excluded.
+- Require one negative case per non-qualifying member class the standard defines.
+- WARNING; BLOCKER when the over-included member lets a security or validation check pass or misreport.
+
+41. **A matcher modelled on a published standard is verified against the engines that enforce it where the prose is ambiguous** — when the change implements or asserts a matching, parsing or validation rule from a standard and the prose leaves a case unclear or disagrees with widely deployed behaviour (a wildcard's scheme coverage, a default port, a case rule):
+
+- Do not settle the ambiguity by re-reading the prose alone. Check the canonical implementation or a conformance test suite for the behaviour the engines actually enforce (the browser engine source, a conformance dataset, the reference implementation), and state which source settles it.
+- When prose and implementation disagree, model and test the implementation's behaviour for a finding check (it predicts what the consumer sees), and record the spec tension in the test name or a comment; do not silently pick either.
+- Require a regression test for the ambiguous case, not only the cases the prose spells out.
+- WARNING; BLOCKER when the matcher's verdict admits or rejects a value the enforcing engine would decide the other way and the check guards security or correctness.
+
+42. **An identity is re-verified against its immutable subject at the point of use, not resolved again by a mutable login** — when code authorizes an operation by an immutable subject or id and a later step (or another process) looks the account up by a username, email, slug or handle to read, export or mutate its data:
+
+- Resolve the account by the immutable id and compare it with the subject carried from authorization before touching data, and fail closed on a mismatch. A login or slug can be deleted and reused; an old session or queued request naming that login would otherwise serve the replacement account's data.
+- Carry the immutable subject through every component in the pipeline — request record, result and builder — and verify it again where the data is read, rather than trusting a mutable name from the request alone.
+- Test deleting and recreating an account with the same login between authorization and the operation: the old request must be refused and the new account's data untouched.
+- WARNING; BLOCKER when data or an action crosses between identities.
+
+43. **A value passed into a constrained prop or parameter keeps its union, not a widened primitive** — when the change introduces or calls a component, function or type whose parameter is a union of literals or a named type, and the value comes from an inferred object, an array literal, a default or a widened declaration:
+
+- Trace the value from its declaration to the call site: an object or array literal declared without the target type infers a widened primitive (`icon: string` for a literal whose prop accepts a union of icon names), so a call into the narrow prop fails type-checking even though the literal at the call site looks legal. Type the intermediate value with the shared type, and export that union from its owner instead of restating it at each consumer.
+- Verify both directions: the owner exports the shared type and every consumer that builds the value (constants, arrays, map callbacks) annotates it with that type rather than passing a plain string.
+- Run the project's type-check or template compiler over the changed component: a build that does not type-check can pass while the editor and the type step fail.
+- WARNING; BLOCKER when the component cannot be composed or built under the project's type checking.
+
+44. **A changed value is searched for everywhere it is restated, in every spelling** — when the change moves a count, limit, default, ratio or other literal from one value to another (workers, timeouts, sizes, versions, thresholds):
+
+- Search the tree for the **old value** before approving — the literal digits, their quoted and spaced forms, and the spelled-out number word (`10` and `ten`, `tenth`) — and read every hit. The stale mention is rarely in the changed file: a usage line, a header comment, an example in a sibling script or a doc that names the value keeps the old figure and contradicts the new one.
+- Same for what is **derived** from the value: a fraction or label computed from the old figure goes stale with it.
+- Grep the digits alone misses the word form when code uses `10` and prose writes `ten`; search both, case-insensitively, and discard hits that are an unrelated word.
+- WARNING; BLOCKER when the stale value is one a reader acts on — a usage line, a required setting, a documented cap.
+
+45. **Every option the change advertises can complete** — when the change adds or derives a list of options a user or operator can pick (providers, methods, channels, destinations) and wires each to a handler:
+
+- Walk every advertised option to its handler and verify the path can reach its success outcome with the data available at runtime. An option whose handler always returns an error — a provider whose API never shares the field the flow requires, a mode whose prerequisite is never set — is either hidden from the list or given a working handler; advertising it converts a clean refusal into a failed attempt after the user commits.
+- Derive the list from the same condition the handler checks, so an option cannot appear when its handler cannot succeed; adding an option to two places without that shared predicate is the defect.
+- Cover the advertised list in a test: every entry can be started and, given the documented input, completes.
+- The same for a range, interval or granularity the queried store cannot serve: an option reaching further back than the store's retention, or finer than its resolution, can never return data. Clamp the options to what the store keeps, or keep them and state the limit where the option is presented — and say what the surplus options are reserved for.
+- WARNING; BLOCKER when the option's failure consumes user action or leaves state behind.
+
+46. **A reconciler points consumers at a dependency only after verifying it is complete** — when a change creates or updates a dependency in the same pass that configures the consumers which will use it (a flow, a policy, a bucket, a client):
+
+- Verify the dependency's required parts exist in their required state after the writes — read them back rather than trusting each write's exit status — and only then create or update the consumers that point at it. A reconciliation that wires consumers to a half-built flow or policy because one step failed or defaulted to disabled leaves them failing at runtime until a later pass happens to repair it.
+- A failed or incomplete dependency aborts that section with a clear warning; it does not fall through to configure the consumers. Re-run the reconciliation idempotently so a subsequent pass can finish.
+- Test the partial-failure path: one dependency write fails and the consumers must not be created or repointed.
+- WARNING; BLOCKER when the consumers are live authentication paths that silently reject every request while wired to the incomplete dependency.
+
+47. **A failure tolerated for one expected cause is identified by that cause, not absorbed** — when a change suppresses a non-zero status, an exception or an empty result because one specific condition is expected (an idempotent add that already exists, a probe that says "not there", a refusal already handled):
+
+- Name the expected cause and verify the code checks for it — the status and its message, or a precondition read before the call — before treating the failure as harmless. `|| true`, a bare `catch {}`, `2>/dev/null` with the status discarded, or an ignored return value turns every failure into the tolerated one: a refused edit, a dead command, a permission error or a missing tool all read as "already done", and the run continues as though the step succeeded.
+- Prefer the precondition to the error: a read-only check that the thing is already present before the call avoids the failure altogether and does not depend on the tool's error wording.
+- Keep the tolerated status out of the general failure path: every other non-zero status stops the run or is propagated with its output intact, never reported as success.
+- Require a case for each side — the expected condition is tolerated with no side effect, and an unexpected failure (unknown tool, invalid value, permission denied) is reported and fails the step.
+- WARNING; BLOCKER when a hidden failure lets the run report a configured or applied state that never took effect.

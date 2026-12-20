@@ -79,3 +79,9 @@ Numbered 1..11 within this file.
 - Anchor the pattern with `\z`, not `$`: `$` also matches before a trailing newline, which the
   round-trip does not catch.
 - WARNING; BLOCKER on an identifier or a permission-bearing value.
+
+12. **A parameter default hides a required input** — when a change adds a defaulted parameter (`= []`, `= null`, `= false`) to a constructor, method or function:
+
+- Check every call site: when all of them already pass the argument, the default exists only so a future caller can omit it and silently receive the empty value — require the parameter be required and placed before the optional ones, so an omission fails at the call site instead of rendering as valid data.
+- When a caller does rely on the default, name that caller and why the default is the intended behaviour there; a fallback that hides a missing input is a silent default.
+- WARNING; BLOCKER when the defaulted value is emitted to a caller (a response field, an event, a stored row) and an omission renders as valid data.
