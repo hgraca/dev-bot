@@ -7,7 +7,7 @@ description: "Review checks: writers, locks, races, atomicity and ownership."
 
 Read when the diff writes state another process can also write.
 
-Numbered 1..25 within this file. Report a finding with the check's
+Numbered 1..26 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **TOCTOU / concurrent modification** — after an external/network call, **re-read (with lock) and verify the input still matches** before persisting; never write a stale model captured before the call.
@@ -191,3 +191,11 @@ own text, not its number, because numbers differ between slices.
 - Size the cap and flush cadence against the pool's connection limit and the store's latency, and keep the refusal path observable rather than silent.
 - Test the cap: fill the queue, assert the excess is refused or reported, and assert a flush drains it in one batched write.
 - WARNING; BLOCKER when a traffic burst can exhaust memory or starve the pool.
+
+26. **A lock serialises only work run on the session that took it, against writers that take it** — when the change guards state with a database lock, a named lock or a session-scoped advisory lock:
+
+- Establish which connection runs the guarded work. A database advisory lock belongs to the session that acquired it: taking it on one client and then running the guarded statements through a pool, or through a helper that checks out its own connection, serialises nothing — the other session runs unlocked. Run the guarded statements on the same session that holds the lock, and check every helper called inside the critical section uses it rather than opening another.
+- A predicate-guarded write excludes only the writers it locked out. A `DELETE … WHERE NOT EXISTS`, a count check or a conditional insert written under a lock is raced by any writer that does not take the same lock — that writer commits between the snapshot the statement reads and the delete or insert it performs. Enumerate every writer of those rows and require each to take the same lock, or take a table or row lock (or a serializable transaction) that blocks them for the statement's duration.
+- Hold the lock across the whole sequence it protects — the read that decides, the file operations and the publication — not only the database statement in the middle. Where the lock's backing service can be absent, the path must fail closed or skip, never run its statements unlocked.
+- Test across two sessions: a caller taking the same lock must wait, and a writer that does not take it must be shown to break the invariant the lock claims.
+- WARNING; BLOCKER when the guarded action deletes, rewrites or attributes state across processes and the lock lives on another session or is not taken by a competing writer.
