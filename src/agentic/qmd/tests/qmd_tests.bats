@@ -463,12 +463,13 @@ SCRIPT
 
   run env PATH="${sandbox}/bin:$(dirname "$(command -v python3)"):/usr/bin:/bin" \
     XDG_CACHE_HOME="${sandbox}/cache" \
+    DEV_BOT_ROOT="${sandbox}/devroot" \
     QMD_CALL_LOG="$call_log" \
     STATE_FILE="$state_file" \
     bash "${MODULE_DIR}/init.sh" "${sandbox}"
 
   assert_success
-  local record="${sandbox}/.agents/logs/memory-index-branch.json"
+  local record="${sandbox}/devroot/storage/.mdctx/projects/project with spaces.record.json"
   [[ -f "${record}" ]]
   python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["project_collection_path"] == sys.argv[2]' \
     "${record}" "${sandbox}/.agents/memory/latent"

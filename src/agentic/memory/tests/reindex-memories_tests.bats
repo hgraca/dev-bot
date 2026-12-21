@@ -37,6 +37,22 @@ case "${1:-} ${2:-}" in
 esac
 SCRIPT
   chmod +x "$STUB_DIR/qmd"
+
+  # Sandbox devbot root for direct script runs: holds the shared resolver and
+  # storage, so a test never writes indexes or records into the install.
+  SANDBOX_DEVROOT="$WORK/devroot-sandbox"
+  mkdir -p "$SANDBOX_DEVROOT/src/_shared" "$SANDBOX_DEVROOT/storage/global-memories"
+  cp "$MODULE_DIR/../../_shared/memory_collections.py" \
+     "$MODULE_DIR/../../_shared/resolve_project.py" \
+     "$MODULE_DIR/../../_shared/read_jsonc.py" "$SANDBOX_DEVROOT/src/_shared/"
+  export DEV_BOT_ROOT="$SANDBOX_DEVROOT"
+}
+
+_project_record() {
+  local devroot="$1" proj="$2" provider="${3:-mdctx}"
+  local dir=".mdctx" ext="json"
+  if [[ "${provider}" == "md-search" ]]; then dir=".md-search"; ext="db"; fi
+  printf '%s/storage/%s/projects/%s.record.json' "${devroot}" "${dir}" "$(basename "${proj}")"
 }
 
 teardown() {
@@ -294,7 +310,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory/latent" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
@@ -313,8 +329,9 @@ SCRIPT
   printf '{"project_name":"configured-project"}\n' > "$proj/.devbot.project.jsonc"
   local fingerprint
   fingerprint="$(PATH="$STUB_DIR:$PATH" bash "$pass" --fingerprint "$proj/.agents/memory/latent")"
+  mkdir -p "$(dirname "$(_project_record "$SANDBOX_DEVROOT" "$proj")")"
   printf '{"branch":"","provider":"qmd","tree_sha":"","corpus":"latent","corpus_fingerprint":"%s"}\n' \
-    "$fingerprint" > "$proj/.agents/logs/memory-index-branch.json"
+    "$fingerprint" > "$(_project_record "$SANDBOX_DEVROOT" "$proj")"
   local state="$WORK/qmd-state" calls="$WORK/qmd-all-calls" build_calls="$WORK/qmd-build-calls"
   mkdir -p "$state"
   printf '%s\n' "$old_path" > "$state/configured-project"
@@ -325,7 +342,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory/latent" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --ensure --worktree "$proj"
 
   assert_success
@@ -350,14 +367,14 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory/latent" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" QMD_FAIL_TARGET_ADD=1 \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
   assert_output --partial '"status":"stale"'
   [[ "$(cat "$state/configured-project")" == "$old_path" ]]
   [[ ! -s "$build_calls" ]]
-  [[ ! -f "$proj/.agents/logs/memory-index-branch.json" ]]
+  [[ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]]
 }
 
 @test "qmd migration fails closed when an existing collection has no readable root" {
@@ -376,14 +393,14 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" QMD_OMIT_PATH=1 \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
   assert_output --partial '"status":"stale"'
   [[ "$(cat "$state/configured-project")" == "$old_path" ]]
   [[ ! -s "$build_calls" ]]
-  [[ ! -f "$proj/.agents/logs/memory-index-branch.json" ]]
+  [[ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]]
 }
 
 @test "qmd migration fails closed when a whole-memory collection survives without a latent dir" {
@@ -401,14 +418,14 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory/latent" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
   assert_output --partial '"status":"stale"'
   [[ "$(cat "$state/configured-project")" == "$proj/.agents/memory" ]]
   [[ ! -s "$build_calls" ]]
-  [[ ! -f "$proj/.agents/logs/memory-index-branch.json" ]]
+  [[ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]]
 }
 
 @test "qmd migration registers and verifies a missing collection before indexing" {
@@ -425,7 +442,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory/latent" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
@@ -450,14 +467,14 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" QMD_SHOW_FAIL=1 \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
   assert_output --partial '"status":"stale"'
   [[ "$(cat "$state/configured-project")" == "$old_path" ]]
   [[ ! -s "$build_calls" ]]
-  [[ ! -f "$proj/.agents/logs/memory-index-branch.json" ]]
+  [[ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]]
 }
 
 # ── Background job logging (audit-49 NOTE-2) ─────────────────────────────────
@@ -624,7 +641,7 @@ SCRIPT
   done
   run cat "$call_log"
   # One build per store: the project latent corpus + the global-memories index.
-  assert_line --index 0 --regexp "^build ${proj}/\.agents/memory/latent -o ${proj}/\.mdctx/context-index\.json\.tmp$"
+  assert_line --index 0 --regexp "^build ${proj}/\.agents/memory/latent -o ${devroot}/storage/\.mdctx/projects/${proj##*/}\.json\.tmp$"
   assert_line --index 1 --regexp "^build ${devroot}/storage/global-memories -o ${devroot}/storage/\.mdctx/context-index\.json\.tmp$"
 
   # Log markers (engine-agnostic memory-index.log).
@@ -693,7 +710,7 @@ SCRIPT
 EOF
 
   cd "$WORK"
-  run env -u DEV_BOT_ROOT \
+  run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
     XDG_CACHE_HOME="$WORK" \
     PATH="$STUB_DIR:$PATH" \
@@ -701,8 +718,8 @@ EOF
 
   assert_success
   # The index target is the child, not the polyrepo passed via --worktree.
-  [ -f "$child/.agents/logs/memory-index-branch.json" ]
-  [ ! -f "$sup/.agents/logs/memory-index-branch.json" ]
+  [ -f "$(_project_record "$SANDBOX_DEVROOT" "$child")" ]
+  [ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$sup")" ]
 }
 
 @test "passive script: --project takes a registered project name" {
@@ -717,15 +734,15 @@ EOF
 EOF
 
   cd "$WORK"
-  run env -u DEV_BOT_ROOT \
+  run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
     XDG_CACHE_HOME="$WORK" \
     PATH="$STUB_DIR:$PATH" \
     bash "$pass" --sync --project named-project
 
   assert_success
-  [ -f "$proj/.agents/logs/memory-index-branch.json" ]
-  [ ! -f "$sup/.agents/logs/memory-index-branch.json" ]
+  [ -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]
+  [ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$sup")" ]
 }
 
 @test "passive script: --project with an unknown name fails" {
@@ -733,7 +750,7 @@ EOF
   printf '{ "projects": [], "devbot_dir": ".agents" }\n' > "$WORK/global.jsonc"
 
   cd "$WORK"
-  run env -u DEV_BOT_ROOT \
+  run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
     PATH="$STUB_DIR:$PATH" \
     bash "$pass" --sync --project nosuchproject
@@ -754,7 +771,7 @@ EOF
   rmdir "$gone/.agents/memory/latent" "$gone/.agents/memory" "$gone/.agents" "$gone"
 
   cd "$WORK/session"
-  run env -u DEV_BOT_ROOT \
+  run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
     XDG_CACHE_HOME="$WORK" \
     PATH="$STUB_DIR:$PATH" \
@@ -762,7 +779,7 @@ EOF
 
   assert_failure 2
   assert_output --partial "not a directory"
-  [ ! -f "$WORK/session/.agents/logs/memory-index-branch.json" ]
+  [ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$gone")" ]
 }
 
 @test "passive script: --path outside any registered project falls back to --worktree" {
@@ -773,14 +790,14 @@ EOF
   printf '{ "projects": [], "devbot_dir": ".agents" }\n' > "$WORK/global.jsonc"
 
   cd "$WORK"
-  run env -u DEV_BOT_ROOT \
+  run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
     XDG_CACHE_HOME="$WORK" \
     PATH="$STUB_DIR:$PATH" \
     bash "$pass" --sync --worktree "$sup" --path "$sup/.agents/memory/latent/x.md"
 
   assert_success
-  [ -f "$sup/.agents/logs/memory-index-branch.json" ]
+  [ -f "$(_project_record "$SANDBOX_DEVROOT" "$sup")" ]
 }
 
 @test "passive script: --path inside the worktree's own project keeps the worktree" {
@@ -793,15 +810,15 @@ EOF
   printf '{ "projects": ["%s"], "devbot_dir": ".agents" }\n' "$proj" > "$WORK/global.jsonc"
 
   cd "$WORK"
-  run env -u DEV_BOT_ROOT \
+  run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
     XDG_CACHE_HOME="$WORK" \
     PATH="$STUB_DIR:$PATH" \
     bash "$pass" --sync --worktree "$wt" --path "$wt/.agents/memory/latent/x.md"
 
   assert_success
-  [ -f "$wt/.agents/logs/memory-index-branch.json" ]
-  [ ! -f "$proj/.agents/logs/memory-index-branch.json" ]
+  [ -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]
+  [ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$wt")" ]
 }
 
 # ── Configured collections ─────────────────────────────────────────────────────
@@ -815,6 +832,7 @@ _setup_configured_collections() {
   DOCS="$WORK/docs"
   mkdir -p "$DEVROOT/src/_shared" "$DEVROOT/storage/global-memories"
   cp "$MODULE_DIR/../../_shared/memory_collections.py" "$DEVROOT/src/_shared/"
+  cp "$MODULE_DIR/../../_shared/resolve_project.py" "$DEVROOT/src/_shared/"
   cp "$MODULE_DIR/../../_shared/read_jsonc.py" "$DEVROOT/src/_shared/"
   mkdir -p "$PROJ/.agents/memory/latent" "$PROJ/.agents/logs" "$DOCS"
   printf 'note\n' > "$PROJ/.agents/memory/latent/a.md"
@@ -1039,8 +1057,9 @@ SCRIPT
   mkdir -p "$proj/.agents/logs" "$old_root" "$new_root"
   printf '{"project_name":"configured-project","memory_collections":{"project":{"path":"%s"}}}\n' \
     "$new_root" > "$proj/.devbot.project.jsonc"
+  mkdir -p "$(dirname "$(_project_record "$SANDBOX_DEVROOT" "$proj")")"
   printf '{"project_collection_path":"%s"}\n' "$old_root" \
-    > "$proj/.agents/logs/memory-index-branch.json"
+    > "$(_project_record "$SANDBOX_DEVROOT" "$proj")"
   local state="$WORK/qmd-state" calls="$WORK/qmd-all-calls" build_calls="$WORK/qmd-build-calls"
   mkdir -p "$state"
   printf '%s\n' "$old_root" > "$state/configured-project"
@@ -1051,7 +1070,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$new_root" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
@@ -1066,8 +1085,9 @@ SCRIPT
   mkdir -p "$proj/.agents/memory/latent" "$proj/.agents/logs" \
     "$wt/.agents/memory/latent"
   printf '{"project_name":"configured-project"}\n' > "$proj/.devbot.project.jsonc"
+  mkdir -p "$(dirname "$(_project_record "$SANDBOX_DEVROOT" "$proj")")"
   printf '{"project_collection_path":"%s"}\n' "$proj/.agents/memory" \
-    > "$proj/.agents/logs/memory-index-branch.json"
+    > "$(_project_record "$SANDBOX_DEVROOT" "$proj")"
   local state="$WORK/qmd-state" calls="$WORK/qmd-all-calls" build_calls="$WORK/qmd-build-calls"
   mkdir -p "$state"
   printf '%s\n' "$wt/.agents/memory" > "$state/configured-project"
@@ -1078,7 +1098,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$proj/.agents/memory" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
@@ -1093,8 +1113,9 @@ SCRIPT
   mkdir -p "$proj/.agents/logs" "$old_root"
   printf '{"project_name":"configured-project","memory_collections":{"project":{"path":"%s"}}}\n' \
     "$WORK/does-not-exist" > "$proj/.devbot.project.jsonc"
+  mkdir -p "$(dirname "$(_project_record "$SANDBOX_DEVROOT" "$proj")")"
   printf '{"project_collection_path":"%s"}\n' "$old_root" \
-    > "$proj/.agents/logs/memory-index-branch.json"
+    > "$(_project_record "$SANDBOX_DEVROOT" "$proj")"
   local state="$WORK/qmd-state" calls="$WORK/qmd-all-calls" build_calls="$WORK/qmd-build-calls"
   mkdir -p "$state"
   printf '%s\n' "$old_root" > "$state/configured-project"
@@ -1105,13 +1126,13 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$WORK/does-not-exist" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
   assert_output --partial '"status":"rebuilt"'
   python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["project_collection_path"] == sys.argv[2]' \
-    "$proj/.agents/logs/memory-index-branch.json" "$old_root"
+    "$(_project_record "$SANDBOX_DEVROOT" "$proj")" "$old_root"
 }
 
 @test "qmd reindex persists repoint ownership when update fails" {
@@ -1119,8 +1140,9 @@ SCRIPT
   local proj="$WORK/custom project"
   local root_a="$WORK/vault-a" root_b="$WORK/vault-b"
   mkdir -p "$proj/.agents/logs" "$root_a" "$root_b"
+  mkdir -p "$(dirname "$(_project_record "$SANDBOX_DEVROOT" "$proj")")"
   printf '{"project_collection_path":"%s"}\n' "$root_a" \
-    > "$proj/.agents/logs/memory-index-branch.json"
+    > "$(_project_record "$SANDBOX_DEVROOT" "$proj")"
   printf '{"project_name":"configured-project","memory_collections":{"project":{"path":"%s"}}}\n' \
     "$root_b" > "$proj/.devbot.project.jsonc"
   local state="$WORK/qmd-state" calls="$WORK/qmd-all-calls" build_calls="$WORK/qmd-build-calls"
@@ -1133,21 +1155,21 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$root_b" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" QMD_UPDATE_FAIL=1 \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
   assert_output --partial '"status":"stale"'
   [[ "$(cat "$state/configured-project")" == "$root_b" ]]
   python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["project_collection_path"] == sys.argv[2]' \
-    "$proj/.agents/logs/memory-index-branch.json" "$root_b"
+    "$(_project_record "$SANDBOX_DEVROOT" "$proj")" "$root_b"
 
   printf '{"project_name":"configured-project","memory_collections":{"project":{"path":"%s"}}}\n' \
     "$root_a" > "$proj/.devbot.project.jsonc"
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$root_a" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
@@ -1162,8 +1184,9 @@ SCRIPT
   mkdir -p "$proj/.agents/logs" "$old_root" "$docs"
   printf '{"project_name":"configured-project","memory_collections":{"project":{"path":"%s"}}}\n' \
     "$docs" > "$proj/.devbot.project.jsonc"
+  mkdir -p "$(dirname "$(_project_record "$SANDBOX_DEVROOT" "$proj")")"
   printf '{"project_collection_path":"%s"}\n' "$old_root" \
-    > "$proj/.agents/logs/memory-index-branch.json"
+    > "$(_project_record "$SANDBOX_DEVROOT" "$proj")"
   local custom
   custom="dev-bot-custom-$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:12])' "$docs")"
   local state="$WORK/qmd-state" calls="$WORK/qmd-all-calls" build_calls="$WORK/qmd-build-calls"
@@ -1177,7 +1200,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$docs" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
@@ -1206,7 +1229,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$target" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
 
   assert_success
@@ -1232,7 +1255,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$memory" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --sync --worktree "$proj"
   assert_success
   local before
@@ -1242,7 +1265,7 @@ SCRIPT
   run env PATH="$STUB_DIR:$PATH" \
     QMD_STATE="$state" QMD_TARGET="$memory" \
     QMD_ALL_CALLS="$calls" QMD_CALL_LOG="$build_calls" \
-    DEV_BOT_ROOT="$TEST_DIR/../../../.." \
+    DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
     bash "$pass" --ensure --worktree "$proj"
 
   assert_success
@@ -1438,7 +1461,7 @@ SCRIPT
     sleep 0.1
   done
   run cat "$call_log"
-  assert_line --index 0 --regexp "^index ${proj}/\.agents/memory/latent --db-path ${proj}/\.md-search/index\.db$"
+  assert_line --index 0 --regexp "^index ${proj}/\.agents/memory/latent --db-path ${devroot}/storage/\.md-search/projects/${proj##*/}\.db$"
   assert_line --index 1 --regexp "^index ${devroot}/storage/global-memories --db-path ${devroot}/storage/\.md-search/index\.db$"
 
   local j
@@ -1449,7 +1472,7 @@ SCRIPT
   run cat "$index_log"
   assert_output --regexp "\[reindex-memories\] full start"
   assert_output --regexp "\[reindex-memories\] full finished project_rc=0 global_rc=0"
-  run cat "$proj/.agents/logs/memory-index-branch.json"
+  run cat "$(_project_record "$devroot" "$proj" md-search)"
   assert_output --partial '"provider": "md-search"'
 }
 
@@ -1475,7 +1498,7 @@ SCRIPT
   local proj="$WORK/project-md-search-damaged"
   _make_md_search_env "$devroot" "$proj"
   local call_log="$WORK/md-search-calls-damaged.log"
-  local index="$proj/.md-search/index.db"
+  local index="$devroot/storage/.md-search/projects/$(basename "$proj").db"
 
   cd "$proj"
   run env PATH="$STUB_DIR:$PATH" MD_SEARCH_CALL_LOG="$call_log" bash "$TOOL" --sync

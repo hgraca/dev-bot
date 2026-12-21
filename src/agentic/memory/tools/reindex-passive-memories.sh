@@ -158,17 +158,80 @@ DEVBOT_DIR="$(_devbot_get_project_dir "${WORKTREE}")"
 DEVBOT_STATE_DIR="${WORKTREE}/${DEVBOT_DIR}"
 MEMORY_DIR="${DEVBOT_STATE_DIR}/memory"
 LATENT_DIR="${MEMORY_DIR}/latent"
-LOGS_DIR="${DEVBOT_STATE_DIR}/logs"
+# The project whose config governs this checkout — a polyrepo child reads the
+# polyrepo's config, and its runtime logs live with the polyrepo.
+GOVERNING_ROOT="$(
+  python3 "${DEV_BOT_ROOT}/src/_shared/resolve_project.py" \
+    --governing "${WORKTREE}" --config "$(_devbot_global_config)" 2>/dev/null \
+    || printf '%s' "${WORKTREE}"
+)"
+[[ -n "${GOVERNING_ROOT}" ]] || GOVERNING_ROOT="${WORKTREE}"
+GOVERNING_DEVBOT_DIR="$(_devbot_get_project_dir "${GOVERNING_ROOT}")"
+LOGS_DIR="${GOVERNING_ROOT}/${GOVERNING_DEVBOT_DIR}/logs"
 GLOBAL_DIR="${DEV_BOT_ROOT}/storage/global-memories"
 if [[ "${PROVIDER}" == "md-search" ]]; then
-  PROJECT_INDEX="${WORKTREE}/.md-search/index.db"
+  PROJECT_INDEX_DIR="${DEV_BOT_ROOT}/storage/.md-search/projects"
+  PROJECT_INDEX_EXT="db"
   GLOBAL_INDEX="${DEV_BOT_ROOT}/storage/.md-search/index.db"
 else
-  PROJECT_INDEX="${WORKTREE}/.mdctx/context-index.json"
+  PROJECT_INDEX_DIR="${DEV_BOT_ROOT}/storage/.mdctx/projects"
+  PROJECT_INDEX_EXT="json"
   GLOBAL_INDEX="${DEV_BOT_ROOT}/storage/.mdctx/context-index.json"
 fi
+PROJECT_INDEX="${PROJECT_INDEX_DIR}/$(basename "${WORKTREE}").${PROJECT_INDEX_EXT}"
 LOG_FILE="${LOGS_DIR}/memory-index.log"
-BRANCH_RECORD="${LOGS_DIR}/memory-index-branch.json"
+# Beside the project index (set once the collections are resolved).
+BRANCH_RECORD=""
+
+# Identity for an install without the resolver: the same rules as
+# memory_collections.project_index_path — registered basename, path digest for
+# duplicate registered basenames, worktree-path digest for a linked worktree.
+_fallback_project_name() {
+  local worktree="$1"
+  python3 - "${worktree}" "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" \
+    "$(_devbot_global_config)" <<'PY'
+import hashlib
+import json
+import os
+import subprocess
+import sys
+
+worktree, reader_path, config_path = sys.argv[1:4]
+worktree = os.path.realpath(worktree)
+projects = []
+if os.path.isfile(reader_path) and os.path.isfile(config_path):
+    out = subprocess.run(
+        [sys.executable, reader_path, config_path, "projects"],
+        capture_output=True,
+        text=True,
+    ).stdout
+    try:
+        data = json.loads(out) if out.strip() else None
+    except ValueError:
+        data = None
+    if isinstance(data, list):
+        projects = [p for p in data if isinstance(p, str) and p]
+owner = ""
+best = -1
+for project in projects:
+    real = os.path.realpath(project)
+    if (worktree == real or worktree.startswith(real + os.sep)) and len(real) > best:
+        best, owner = len(real), real
+name = os.path.basename(owner) if owner else os.path.basename(worktree)
+if os.path.isfile(os.path.join(worktree, ".git")):
+    digest = hashlib.sha256(worktree.encode()).hexdigest()[:12]
+    print(f"{name}-{digest}")
+elif owner and sum(
+    1
+    for project in projects
+    if os.path.basename(os.path.normpath(project)) == name
+) > 1:
+    digest = hashlib.sha256(owner.encode()).hexdigest()[:12]
+    print(f"{name}-{digest}")
+else:
+    print(name)
+PY
+}
 
 # ── Configured collections ───────────────────────────────────────────────────
 # The resolver is the single source of truth shared with search-memories. A
@@ -221,6 +284,7 @@ PY
       FALLBACK_PROJECT_NAME="$(python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${WORKTREE}/.devbot.project.jsonc" project_name 2>/dev/null || true)"
     fi
     [[ -n "${FALLBACK_PROJECT_NAME}" ]] || FALLBACK_PROJECT_NAME="$(basename "${WORKTREE}")"
+    PROJECT_INDEX="${PROJECT_INDEX_DIR}/$(_fallback_project_name "${WORKTREE}").${PROJECT_INDEX_EXT}"
     COLLECTIONS_JSON="$(python3 - "${LATENT_DIR}" "${GLOBAL_DIR}" \
       "${PROJECT_INDEX}" "${GLOBAL_INDEX}" "${FALLBACK_PROJECT_NAME}" <<'PY'
 import json
@@ -349,6 +413,14 @@ for c in sorted(json.loads(sys.argv[1])["collections"], key=lambda x: x["key"]):
 print(digest.hexdigest())
 PY
   }
+
+  # The resolver's project index destination is authoritative (storage, keyed
+  # by registered basename); the record sits beside it, shared by checkouts.
+  RESOLVED_PROJECT_INDEX="$(_collection_field project index)"
+  if [[ -n "${RESOLVED_PROJECT_INDEX}" ]]; then
+    PROJECT_INDEX="${RESOLVED_PROJECT_INDEX}"
+  fi
+  BRANCH_RECORD="${PROJECT_INDEX%.*}.record.json"
 fi
 
 # A file.edited hook now fires for every markdown file. An edit outside every
@@ -706,9 +778,9 @@ _migrate_qmd_collection() {
   fi
   [[ "${current_path}" != "${LATENT_DIR}" ]] || return 0
   if [[ "${current_path}" != "${MEMORY_DIR}" ]]; then
-    # Only the whole-memory root (the previous corpus) or this checkout's last
-    # recorded root is legitimate. A nested worktree is a descendant of this
-    # checkout but has its own record, so a prefix check is not ownership.
+    # Only the whole-memory root (the previous corpus) or the root the last
+    # recorded build set is legitimate. The record is shared by every checkout
+    # of the project, so whichever checkout built last owns that root.
     if [[ "${current_path}" != "$(_previous_project_collection_path)" ]]; then
       echo "ERROR: collection ${name} is registered at ${current_path}, not this checkout's ${LATENT_DIR}; refusing to repoint (name collision)" >&2
       return 1
@@ -940,9 +1012,9 @@ MERGE_RECORD_MAP
     "${BUILD_CORPUS_FP}" "${BUILD_COLLECTIONS_FP}" "${project_path}" "${map_json}"
 }
 
-# The project collection path recorded by the last successful build. Used to
-# distinguish this project's previous (possibly external) root from another
-# checkout's registration of the same collection name.
+# The project collection path recorded by the last successful build. The record
+# is shared by every checkout of the project, so the last build's root is the
+# legitimate previous root.
 _previous_project_collection_path() {
   python3 - "${BRANCH_RECORD}" <<'PY'
 import json

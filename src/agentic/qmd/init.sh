@@ -90,12 +90,21 @@ fi
 
 # ── Register project collection ───────────────────────────────────────────────
 
+# The branch record sits beside the project's memory index in dev-bot storage.
+_memory_index_record() {
+  local index
+  index="$(_devbot_memory_collection_field "${PROJECT_DIR}" project index)"
+  [[ -n "${index}" ]] || index="${DEV_BOT_ROOT}/storage/.mdctx/projects/$(basename "${PROJECT_DIR}").json"
+  printf '%s' "${index%.*}.record.json"
+}
+
 # The last successful build records the project collection root it registered.
 # A changed external root is a legitimate migration when it matches; anything
 # else at the same name belongs to another checkout.
 _persist_project_collection_path() {
   local path="$1"
-  local record="${PROJECT_DIR}/${DEVBOT_DIR}/logs/memory-index-branch.json"
+  local record
+  record="$(_memory_index_record)"
   mkdir -p "$(dirname "${record}")" 2>/dev/null || true
   python3 - "${record}" "${path}" <<'PY'
 import json
@@ -116,7 +125,7 @@ PY
 }
 
 previous_path=""
-record="${PROJECT_DIR}/${DEVBOT_DIR}/logs/memory-index-branch.json"
+record="$(_memory_index_record)"
 if [[ -f "${record}" ]]; then
   previous_path="$(python3 - "${record}" <<'PY'
 import json
@@ -145,10 +154,9 @@ if [[ "$HAS_MEMORY" == "true" ]]; then
       exit 1
     elif [[ "${current_path}" != "${MEMORY_DIR}" ]]; then
       if [[ "${current_path}" != "${LEGACY_MEMORY_ROOT}" ]]; then
-        # Only a root recorded by this checkout's last successful build is a
-        # legitimate former override. A nested worktree is a descendant of
-        # PROJECT_DIR but has its own record, so a prefix check would let the
-        # main checkout steal the worktree's registration.
+        # Only a root recorded by the last successful build is a legitimate
+        # former override. The record is shared by every checkout of the
+        # project, so the last build's root is the one that may be repointed.
         if [[ -z "${previous_path}" || "${current_path}" != "${previous_path}" ]]; then
           _error "Collection '${PROJECT_NAME}' is registered at ${current_path}, not this checkout's ${MEMORY_DIR} (name collision); refusing to repoint"
           exit 1
