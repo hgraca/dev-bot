@@ -18,6 +18,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -196,6 +197,9 @@ def ensure_index_current(project_root: Path, provider: str) -> tuple[bool, str]:
 
     env = os.environ.copy()
     env["DEVBOT_MEMORY_SEARCH_PROVIDER"] = provider
+    # The script runs from the project being indexed; keep the session root so
+    # a polyrepo session's governance (config, log destination) still applies.
+    env.setdefault("DEV_BOT_SESSION_ROOT", os.environ.get("DEV_BOT_PROJECT_ROOT") or os.getcwd())
     try:
         proc = subprocess.Popen(
             ["bash", str(script), "--ensure"],
@@ -475,17 +479,47 @@ def resolve_mdctx_indexes(
     and the shared global-memories store are each indexed and searched.
 
     Returns [(root_dir, index_file)]:
-      - project: <project>/.agents/memory/latent + <project>/.mdctx/context-index.json
+      - project: <project>/.agents/memory/latent + storage/.mdctx/projects/<name>.json
       - global:  <DEV_BOT_ROOT>/storage/global-memories + <DEV_BOT_ROOT>/storage/.mdctx/context-index.json
     """
     devbot_dir = resolve_devbot_dir(project_root)
     memory_root = project_root / devbot_dir / "memory" / "latent"
-    project_pair = (memory_root, project_root / ".mdctx" / "context-index.json")
+    project_pair = (memory_root, project_index_path(project_root, "mdctx"))
     global_pair = (
         DEVBOT_ROOT / "storage" / "global-memories",
         DEVBOT_ROOT / "storage" / ".mdctx" / "context-index.json",
     )
     return [project_pair, global_pair]
+
+
+def project_index_path(project_root: Path, provider: str) -> Path:
+    """The storage path of a project's own memory index."""
+    resolver = _import_memory_collections()
+    if resolver is not None:
+        return Path(resolver.project_index_path(project_root, DEVBOT_ROOT, provider))
+    root = Path(project_root)
+    owner = resolve_registered_project(root)
+    name = (owner or root).name
+    identity = _import_shared("resolve_project")
+    projects = (
+        identity.load_projects(str(DEVBOT_ROOT / ".devbot.global.jsonc"))
+        if identity is not None
+        else []
+    )
+    shared = {
+        os.path.realpath(p)
+        for p in projects
+        if isinstance(p, str) and p and Path(p).name == name
+    }
+    if os.path.isfile(os.path.join(str(root), ".git")):
+        digest = hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:12]
+        name = f"{name}-{digest}"
+    elif owner is not None and len(shared) > 1:
+        digest = hashlib.sha256(os.path.realpath(owner).encode()).hexdigest()[:12]
+        name = f"{name}-{digest}"
+    if provider == "md-search":
+        return DEVBOT_ROOT / "storage" / ".md-search" / "projects" / f"{name}.db"
+    return DEVBOT_ROOT / "storage" / ".mdctx" / "projects" / f"{name}.json"
 
 
 def _index_corpus_root(project_root: Path, index_file: Path) -> Path:
@@ -498,7 +532,7 @@ def _index_corpus_root(project_root: Path, index_file: Path) -> Path:
     """
     devbot_dir = resolve_devbot_dir(project_root)
     memory = project_root / devbot_dir / "memory"
-    record = project_root / devbot_dir / "logs" / "memory-index-branch.json"
+    record = index_file.with_suffix(".record.json")
     try:
         data = json.loads(record.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -566,7 +600,7 @@ def _scoped_mdctx_pairs(
             if key in seen:
                 continue
             seen.add(key)
-            index = root / ".mdctx" / "context-index.json"
+            index = project_index_path(root, "mdctx")
             index_key = str(index.resolve())
             if selected_indexes is not None and index_key not in selected_indexes:
                 continue
@@ -792,7 +826,7 @@ def search_mdctx(
     if not pairs:
         return None, (
             "mdctx index not found — run `devbot reinit` (or mdctx init.sh) so the "
-            ".mdctx/context-index.json files are built first"
+            "storage/.mdctx index files are built first"
         )
 
     def _search_pair(
@@ -822,10 +856,10 @@ def _scoped_md_search_pairs(
     """(docs_root, index_file, kind, group, key) pairs for the md-search read set.
 
     Each corpus owns one SQLite vector index: the project vault at
-    `<project>/.md-search/index.db`, the shared global store at
-    `${DEV_BOT_ROOT}/storage/.md-search/index.db`, and each custom collection
-    under `storage/.md-search/collections/`. Projects whose index has not been
-    built yet are skipped.
+    `${DEV_BOT_ROOT}/storage/.md-search/projects/<name>.db`, the shared global
+    store at `${DEV_BOT_ROOT}/storage/.md-search/index.db`, and each custom
+    collection under `storage/.md-search/collections/`. Projects whose index
+    has not been built yet are skipped.
     """
     pairs: list[tuple[Path, Path, str, int, str]] = []
     selected_indexes = (
@@ -845,7 +879,7 @@ def _scoped_md_search_pairs(
             if key in seen:
                 continue
             seen.add(key)
-            index = root / ".md-search" / "index.db"
+            index = project_index_path(root, "md-search")
             index_key = str(index.resolve())
             if selected_indexes is not None and index_key not in selected_indexes:
                 continue
@@ -928,7 +962,7 @@ def search_md_search(
     if not pairs:
         return None, (
             "md-search index not found — run `devbot reinit` (or md-search init.sh) "
-            "so the .md-search/index.db files are built first"
+            "so the storage/.md-search index files are built first"
         )
 
     def _search_pair(
@@ -1289,11 +1323,11 @@ def _builtin_collections(project_root: Path) -> list[dict]:
     devbot_dir = resolve_devbot_dir(project_root)
     memory = project_root / devbot_dir / "memory" / "latent"
     global_dir = DEVBOT_ROOT / "storage" / "global-memories"
-    if resolve_provider() == "md-search":
-        project_index = project_root / ".md-search" / "index.db"
+    provider = resolve_provider()
+    project_index = project_index_path(project_root, provider)
+    if provider == "md-search":
         global_index = DEVBOT_ROOT / "storage" / ".md-search" / "index.db"
     else:
-        project_index = project_root / ".mdctx" / "context-index.json"
         global_index = DEVBOT_ROOT / "storage" / ".mdctx" / "context-index.json"
     return [
         {
@@ -1387,6 +1421,21 @@ def resolve_polyrepo(project_root: Path) -> bool:
     return resolver.as_text(value) == "polyrepo"
 
 
+def resolve_session_polyrepo(session_root: Path | None = None) -> Path | None:
+    """The registered polyrepo the session runs in, or None.
+
+    Read from the session root's own config (`workspace.type`), never from a
+    `--project` target: a polyrepo session's scoping holds for any project it
+    searches.
+    """
+    resolver = _import_shared("resolve_project")
+    if resolver is None:  # pragma: no cover — a partial install reads no config
+        return None
+    root = str(session_root or os.getcwd())
+    polyrepo = resolver.session_polyrepo(str(DEVBOT_ROOT / ".devbot.global.jsonc"), root)
+    return Path(polyrepo) if polyrepo else None
+
+
 def resolve_registered_project(path: Path) -> Path | None:
     """The registered project (global `projects`) containing `path`, or None."""
     resolver = _import_shared("resolve_project")
@@ -1478,7 +1527,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    project_root = Path(os.getcwd())
+    session_root = Path(os.getcwd())
+    project_root = session_root
     if args.project:
         # --project takes a directory OR a registered project name, so a sibling
         # project's vault is searchable from the session's fixed cwd.
@@ -1494,10 +1544,14 @@ def main() -> None:
     provider = resolve_provider()
 
     # A polyrepo session scopes memory to the projects the session touches
-    # (from --focus) plus itself; a normal project keeps its single vault.
-    polyrepo = resolve_polyrepo(project_root)
-    if polyrepo:
-        read_projects = polyrepo_read_projects(project_root, args.focus)
+    # (from --focus) plus itself; a normal project keeps its single vault. The
+    # session is the project the process runs in, not the --project target.
+    polyrepo_root = resolve_session_polyrepo(session_root)
+    if polyrepo_root is not None:
+        focus = list(args.focus)
+        if args.project and Path(project_root).resolve() != Path(polyrepo_root).resolve():
+            focus.append(str(project_root))
+        read_projects = polyrepo_read_projects(polyrepo_root, focus)
     else:
         read_projects = [project_root]
 

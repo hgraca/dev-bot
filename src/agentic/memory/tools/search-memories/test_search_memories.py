@@ -683,18 +683,17 @@ class TestResolveMdctxIndexes(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_returns_project_and_global_index_pairs(self):
+        project_index = self.root / "storage" / ".mdctx" / "projects" / f"{self.root.name}.json"
         with patch.object(_search_memories, "DEVBOT_ROOT", self.root):
             pairs = _search_memories.resolve_mdctx_indexes(self.root)
         files = [str(idx) for _, idx in pairs]
-        self.assertIn(str(self.root / ".mdctx" / "context-index.json"), files)
+        self.assertIn(str(project_index), files)
         self.assertIn(str(self.root / "storage" / ".mdctx" / "context-index.json"), files)
         # global pair roots at storage/global-memories
-        global_pair = next(p for p in pairs if p[1].name == "context-index.json" and "storage" in str(p[1]))
+        global_pair = next(p for p in pairs if p[1] == self.root / "storage" / ".mdctx" / "context-index.json")
         self.assertEqual(str(global_pair[0]), str(self.root / "storage" / "global-memories"))
         # project pair roots at the latent corpus, never the whole memory tree
-        project_pair = next(
-            p for p in pairs if p[1] == self.root / ".mdctx" / "context-index.json"
-        )
+        project_pair = next(p for p in pairs if p[1] == project_index)
         self.assertEqual(
             str(project_pair[0]), str(self.root / ".agents" / "memory" / "latent")
         )
@@ -719,7 +718,10 @@ class TestBuiltinCollections(unittest.TestCase):
                 entries = _search_memories._builtin_collections(root)
             project = next(e for e in entries if e["key"] == "project")
             glob = next(e for e in entries if e["key"] == "global")
-            self.assertEqual(project["index"], str(root / ".md-search" / "index.db"))
+            self.assertEqual(
+                project["index"],
+                str(root / "storage" / ".md-search" / "projects" / f"{root.name}.db"),
+            )
             self.assertEqual(
                 glob["index"], str(root / "storage" / ".md-search" / "index.db")
             )
@@ -740,9 +742,11 @@ class TestSearchMdSearch(unittest.TestCase):
         self.global_dir.mkdir(parents=True)
         (self.latent / "note.md").write_text("# Note\nbody\n")
         (self.global_dir / "global.md").write_text("# Global\nbody\n")
-        (self.root / ".md-search").mkdir()
-        (self.root / ".md-search" / "index.db").write_bytes(b"SQLite format 3\x00")
-        (self.root / "storage" / ".md-search").mkdir(parents=True)
+        self.project_index = (
+            self.root / "storage" / ".md-search" / "projects" / f"{self.root.name}.db"
+        )
+        self.project_index.parent.mkdir(parents=True)
+        self.project_index.write_bytes(b"SQLite format 3\x00")
         (self.root / "storage" / ".md-search" / "index.db").write_bytes(
             b"SQLite format 3\x00"
         )
@@ -777,10 +781,10 @@ class TestSearchMdSearch(unittest.TestCase):
         self.assertGreater(int(cmd[cmd.index("-k") + 1]), 5)
         self.assertIn("--rerank", cmd)
         self.assertIn("--db-path", cmd)
-        self.assertIn(str(self.root / ".md-search" / "index.db"), cmd)
+        self.assertIn(str(self.project_index), cmd)
 
     def test_missing_indexes_report_a_clear_error(self):
-        (self.root / ".md-search" / "index.db").unlink()
+        self.project_index.unlink()
         (self.root / "storage" / ".md-search" / "index.db").unlink()
         with patch.object(_search_memories, "DEVBOT_ROOT", self.root):
             results, err = _search_memories.search_md_search(["q"], self.root, 5)
@@ -855,15 +859,15 @@ class TestSearchMdctx(unittest.TestCase):
         self.memory = self.root / ".agents" / "memory"
         self.latent = self.memory / "latent"
         self.latent.mkdir(parents=True)
-        (self.root / ".mdctx").mkdir()
         (self.latent / "a.md").write_text("# A\n\ncontent a zorblatt-fenwick-nine")
         self.global_dir = self.root / "storage" / "global-memories"
         self.global_dir.mkdir(parents=True)
-        (self.root / "storage" / ".mdctx").mkdir(parents=True)
+        (self.root / "storage" / ".mdctx" / "projects").mkdir(parents=True)
         (self.global_dir / "g.md").write_text("# G\n\ncontent g")
-        (self.root / ".mdctx" / "context-index.json").write_text(
-            '{"entries":{"latent/a.md":{}}}'
+        self.project_index = (
+            self.root / "storage" / ".mdctx" / "projects" / f"{self.root.name}.json"
         )
+        self.project_index.write_text('{"entries":{"latent/a.md":{}}}')
         (self.root / "storage" / ".mdctx" / "context-index.json").write_text("{}")
 
     def tearDown(self):
@@ -914,7 +918,7 @@ class TestSearchMdctx(unittest.TestCase):
         self.assertEqual(mock_run.call_count, 2)  # project + global
         cmds = [c.args[0] for c in mock_run.call_args_list]
         index_flags = [cmd[cmd.index("-i") + 1] for cmd in cmds]
-        self.assertIn(str(self.root / ".mdctx" / "context-index.json"), index_flags)
+        self.assertIn(str(self.project_index), index_flags)
         self.assertIn(str(self.root / "storage" / ".mdctx" / "context-index.json"), index_flags)
 
     def test_limits_to_max_results(self):
@@ -929,7 +933,7 @@ class TestSearchMdctx(unittest.TestCase):
         self.assertEqual(len(results), 5)
 
     def test_friendly_error_when_no_index_built(self):
-        (self.root / ".mdctx" / "context-index.json").unlink()
+        self.project_index.unlink()
         (self.root / "storage" / ".mdctx" / "context-index.json").unlink()
         with patch.object(_search_memories, "DEVBOT_ROOT", self.root):
             results, err = _search_memories.search_mdctx(["q1"], self.root, 5)
@@ -1092,7 +1096,7 @@ class TestStaleAndDriftNotes(unittest.TestCase):
     def test_main_warns_when_head_moves_during_the_search(self):
         err = io.StringIO()
         with patch.object(_search_memories, "resolve_provider", return_value="mdctx"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=False), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=None), \
              patch.object(_search_memories, "ensure_index_current", return_value=(True, "")), \
              patch.object(_search_memories, "current_head", side_effect=["main", "feature"]), \
              patch.object(_search_memories, "search_mdctx", return_value=([], None)), \
@@ -1411,6 +1415,15 @@ class _SandboxTest(unittest.TestCase):
             json.dumps({"projects": [str(p) for p in projects]})
         )
 
+    def _project_index(self, project, provider="mdctx"):
+        """Write and return the project's storage index path."""
+        ext = "db" if provider == "md-search" else "json"
+        directory = self.devbot / "storage" / f".{provider}" / "projects"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{Path(project).name}.{ext}"
+        path.write_text('{"entries":{"latent/n.md":{}}}')
+        return path
+
 
 class TestResolvePolyrepo(_SandboxTest):
     def test_true_when_project_flag_true(self):
@@ -1475,15 +1488,14 @@ class TestPolyrepoReadProjects(_SandboxTest):
 
 class TestScopedMdctxPairs(_SandboxTest):
     def _scaffold(self, project):
-        (project / ".mdctx").mkdir(parents=True, exist_ok=True)
-        (project / ".mdctx" / "context-index.json").write_text('{"entries":{"latent/a.md":{}}}')
+        self._project_index(project, "mdctx")
         (project / ".agents" / "memory").mkdir(parents=True, exist_ok=True)
         return project
 
     def test_project_pairs_then_global(self):
         a = self._scaffold(self._project("a"))
         sup = self._scaffold(self._project("sup"))
-        (self.devbot / "storage" / ".mdctx").mkdir(parents=True)
+        (self.devbot / "storage" / ".mdctx").mkdir(parents=True, exist_ok=True)
         (self.devbot / "storage" / ".mdctx" / "context-index.json").write_text("{}")
         with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot):
             pairs = _search_memories._scoped_mdctx_pairs([a, sup])
@@ -1496,8 +1508,8 @@ class TestScopedMdctxPairs(_SandboxTest):
     def test_default_latent_collection_honours_a_legacy_whole_memory_record(self):
         a = self._scaffold(self._project("a"))
         (a / ".agents" / "memory" / "latent").mkdir(parents=True, exist_ok=True)
-        (a / ".agents" / "logs").mkdir(parents=True, exist_ok=True)
-        (a / ".agents" / "logs" / "memory-index-branch.json").write_text(
+        index = self._project_index(a, "mdctx")
+        index.with_suffix(".record.json").write_text(
             '{"branch":"main","provider":"mdctx","corpus":"memory"}'
         )
         collections = [
@@ -1509,7 +1521,7 @@ class TestScopedMdctxPairs(_SandboxTest):
                 "kind": "project",
                 "source": "default",
                 "exists": True,
-                "index": str(a / ".mdctx" / "context-index.json"),
+                "index": str(index),
             },
         ]
 
@@ -1527,13 +1539,13 @@ class TestScopedMdctxPairs(_SandboxTest):
     def test_selected_project_entry_limits_the_project_pairs(self):
         a = self._scaffold(self._project("a"))
         b = self._scaffold(self._project("b"))
-        (self.devbot / "storage" / ".mdctx").mkdir(parents=True)
+        (self.devbot / "storage" / ".mdctx").mkdir(parents=True, exist_ok=True)
         (self.devbot / "storage" / ".mdctx" / "context-index.json").write_text("{}")
         collections = [
             {"key": "project", "path": str(b / ".agents" / "memory"),
              "semantic": False, "physical": "b", "kind": "project",
              "source": "project", "exists": True,
-             "index": str(b / ".mdctx" / "context-index.json")},
+             "index": str(self._project_index(b, "mdctx"))},
         ]
 
         with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot):
@@ -1545,10 +1557,7 @@ class TestScopedMdctxPairs(_SandboxTest):
         project = self._project("docs-project")
         docs = project / "docs"
         docs.mkdir()
-        (project / ".mdctx").mkdir()
-        (project / ".mdctx" / "context-index.json").write_text(
-            '{"entries":{"n.md":{}}}'
-        )
+        index = self._project_index(project, "mdctx")
         (project / ".devbot.project.jsonc").write_text(
             '{"project_name":"docs-project"}'
         )
@@ -1556,13 +1565,13 @@ class TestScopedMdctxPairs(_SandboxTest):
             {"key": "project", "path": str(docs), "semantic": False,
              "physical": "docs-project", "kind": "project",
              "source": "project", "exists": True,
-             "index": str(project / ".mdctx" / "context-index.json")},
+             "index": str(index)},
             {"key": "global", "path": str(self.devbot / "storage" / "global-memories"),
              "semantic": False, "physical": "dev-bot-global", "kind": "global",
              "source": "default", "exists": True,
              "index": str(self.devbot / "storage" / ".mdctx" / "context-index.json")},
         ]
-        (self.devbot / "storage" / ".mdctx").mkdir(parents=True)
+        (self.devbot / "storage" / ".mdctx").mkdir(parents=True, exist_ok=True)
         (self.devbot / "storage" / ".mdctx" / "context-index.json").write_text("{}")
 
         with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot):
@@ -1570,6 +1579,56 @@ class TestScopedMdctxPairs(_SandboxTest):
 
         project_pair = next(p for p in pairs if p[2] == "project")
         self.assertEqual(project_pair[0], docs.resolve())
+
+
+class TestScopedMdSearchPairs(_SandboxTest):
+    """The md-search read set maps each project root to its storage index."""
+
+    def _scaffold(self, project):
+        (project / ".agents" / "memory" / "latent").mkdir(parents=True, exist_ok=True)
+        self._project_index(project, "md-search")
+        return project
+
+    def test_project_pairs_then_global(self):
+        a = self._scaffold(self._project("a"))
+        sup = self._scaffold(self._project("sup"))
+        (self.devbot / "storage" / ".md-search").mkdir(parents=True, exist_ok=True)
+        (self.devbot / "storage" / ".md-search" / "index.db").write_bytes(b"db")
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot):
+            pairs = _search_memories._scoped_md_search_pairs([a, sup])
+        self.assertEqual([p[2] for p in pairs], ["project", "project", "global"])
+        self.assertEqual([p[3] for p in pairs], [0, 1, -1])
+        self.assertEqual(
+            str(pairs[0][0]), str(a / ".agents" / "memory" / "latent")
+        )
+        self.assertEqual(
+            pairs[0][1],
+            self.devbot / "storage" / ".md-search" / "projects" / "a.db",
+        )
+
+    def test_two_projects_get_distinct_storage_indexes(self):
+        a = self._scaffold(self._project("a"))
+        b = self._scaffold(self._project("b"))
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot):
+            pairs = _search_memories._scoped_md_search_pairs([a, b])
+        self.assertEqual(len(pairs), 2)
+        self.assertNotEqual(pairs[0][1], pairs[1][1])
+
+
+class TestProjectIndexPathFallback(_SandboxTest):
+    def test_duplicate_basenames_get_distinct_fallback_paths(self):
+        one = self.root / "one" / "app"
+        two = self.root / "two" / "app"
+        one.mkdir(parents=True)
+        two.mkdir(parents=True)
+        self._write_projects([one, two])
+        with patch.object(_search_memories, "_import_memory_collections", return_value=None), \
+             patch.object(_search_memories, "DEVBOT_ROOT", self.devbot):
+            first = _search_memories.project_index_path(one, "md-search")
+            second = _search_memories.project_index_path(two, "md-search")
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.name.startswith("app-"), first.name)
+        self.assertTrue(second.name.startswith("app-"), second.name)
 
 
 class TestSearchQmdScoped(unittest.TestCase):
@@ -1623,13 +1682,10 @@ class TestSearchQmdScoped(unittest.TestCase):
 
 class TestSearchMdctxScoped(_SandboxTest):
     def _scaffold(self, project, content):
-        (project / ".mdctx").mkdir(parents=True, exist_ok=True)
         latent = project / ".agents" / "memory" / "latent"
         latent.mkdir(parents=True, exist_ok=True)
         (latent / "n.md").write_text(content)
-        (project / ".mdctx" / "context-index.json").write_text(
-            '{"entries":{"latent/n.md":{}}}'
-        )
+        self._project_index(project, "mdctx")
         return project
 
     def test_legacy_index_without_a_record_is_rooted_at_latent(self):
@@ -1680,7 +1736,7 @@ class TestSearchMdctxScoped(_SandboxTest):
     def test_merges_project_and_polyrepo_hits_before_global(self):
         a = self._scaffold(self._project("a"), "# A\n\nfile aaa")
         sup = self._scaffold(self._project("sup"), "# S\n\nfile sss")
-        (self.devbot / "storage" / ".mdctx").mkdir(parents=True)
+        (self.devbot / "storage" / ".mdctx").mkdir(parents=True, exist_ok=True)
         (self.devbot / "storage" / "global-memories").mkdir(parents=True)
         (self.devbot / "storage" / "global-memories" / "g.md").write_text("# G\n\nfile ggg")
         (self.devbot / "storage" / ".mdctx" / "context-index.json").write_text("{}")
@@ -1715,7 +1771,7 @@ class TestSearchMdctxScoped(_SandboxTest):
         # slot goes to the non-project stores (audit-03 N4).
         a = self._scaffold(self._project("tight-a"), "# A\n\nfile aaa")
         b = self._scaffold(self._project("tight-b"), "# B\n\nfile bbb")
-        (self.devbot / "storage" / ".mdctx").mkdir(parents=True)
+        (self.devbot / "storage" / ".mdctx").mkdir(parents=True, exist_ok=True)
         (self.devbot / "storage" / "global-memories").mkdir(parents=True)
         (self.devbot / "storage" / "global-memories" / "g.md").write_text("# G\n\nfile ggg")
         (self.devbot / "storage" / ".mdctx" / "context-index.json").write_text("{}")
@@ -1744,7 +1800,7 @@ class TestSearchMdctxScoped(_SandboxTest):
 
     def test_the_project_vault_keeps_a_single_slot_window(self):
         project = self._scaffold(self._project("single"), "# A\n\nfile aaa")
-        (self.devbot / "storage" / ".mdctx").mkdir(parents=True)
+        (self.devbot / "storage" / ".mdctx").mkdir(parents=True, exist_ok=True)
         (self.devbot / "storage" / "global-memories").mkdir(parents=True)
         (self.devbot / "storage" / "global-memories" / "g.md").write_text("# G")
         (self.devbot / "storage" / ".mdctx" / "context-index.json").write_text("{}")
@@ -1782,7 +1838,7 @@ class TestConfiguredCollections(_SandboxTest):
 
         with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot), \
              patch.object(_search_memories, "resolve_provider", return_value="qmd"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=False), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=None), \
              patch.object(_search_memories, "ensure_index_current", return_value=(True, "")), \
              patch.object(_search_memories, "search_qmd_scoped", side_effect=fake_scoped), \
              patch.object(_search_memories.os, "getcwd", return_value=str(project)), \
@@ -1929,7 +1985,7 @@ class TestConfiguredCollections(_SandboxTest):
 
         with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot), \
              patch.object(_search_memories, "resolve_provider", return_value="qmd"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=False), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=None), \
              patch.object(_search_memories, "ensure_index_current", return_value=(True, "")), \
              patch.object(_search_memories, "search_qmd_scoped", return_value=([], None)), \
              patch.object(_search_memories.os, "getcwd", return_value=str(project)), \
@@ -1941,11 +1997,12 @@ class TestConfiguredCollections(_SandboxTest):
 
     def test_mdctx_pairs_include_custom_collection_indexes(self):
         project = self._project("proj")
+        project_index = self._project_index(project, "mdctx")
         collections = [
             {"key": "project", "path": str(project / ".agents" / "memory"),
              "semantic": False, "physical": "proj", "kind": "project",
              "source": "project", "exists": True,
-             "index": str(project / ".mdctx" / "context-index.json")},
+             "index": str(project_index)},
             {"key": "global", "path": str(self.devbot / "storage" / "global-memories"),
              "semantic": False, "physical": "dev-bot-global", "kind": "global",
              "source": "default", "exists": True,
@@ -1955,8 +2012,6 @@ class TestConfiguredCollections(_SandboxTest):
              "source": "project", "exists": True,
              "index": str(self.devbot / "storage" / ".mdctx" / "collections" / "notes.json")},
         ]
-        (project / ".mdctx").mkdir()
-        (project / ".mdctx" / "context-index.json").write_text("{}")
         (self.devbot / "storage" / ".mdctx" / "collections").mkdir(parents=True)
         (self.devbot / "storage" / ".mdctx" / "context-index.json").write_text("{}")
         (self.devbot / "storage" / ".mdctx" / "collections" / "notes.json").write_text("{}")
@@ -1985,7 +2040,7 @@ class TestMainPolyrepoScope(_SandboxTest):
         sup = Path("/sup")
         a = Path("/a")
         with patch.object(_search_memories, "resolve_provider", return_value="mdctx"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=True), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=sup), \
              patch.object(_search_memories, "polyrepo_read_projects", return_value=[a, sup]), \
              patch.object(_search_memories, "ensure_index_current", side_effect=fake_ensure), \
              patch.object(_search_memories, "search_mdctx", side_effect=fake_search), \
@@ -1993,6 +2048,32 @@ class TestMainPolyrepoScope(_SandboxTest):
             _search_memories.main()
         self.assertEqual(ensured, ["/a", "/sup"])
         self.assertEqual(seen["projects"], ["/a", "/sup"])
+
+    def test_main_project_flag_in_a_polyrepo_session_keeps_polyrepo_scoping(self):
+        sup = self._project("sup")
+        child = self._project("child")
+        (sup / ".devbot.project.jsonc").write_text('{"workspace": {"type": "polyrepo"}}')
+        (child / ".devbot.project.jsonc").write_text('{"project_name": "child"}')
+        self._write_projects([sup, child])
+        ensured, seen = [], {}
+
+        def fake_ensure(root, provider):
+            ensured.append(str(root))
+            return True, ""
+
+        def fake_search(queries, project_root, max_results, projects=None, collections=None, fallback_latent_root=False):
+            seen["projects"] = [str(p) for p in (projects or [])]
+            return [], None
+
+        with patch.object(_search_memories, "DEVBOT_ROOT", self.devbot), \
+             patch.object(_search_memories, "resolve_provider", return_value="mdctx"), \
+             patch.object(_search_memories, "ensure_index_current", side_effect=fake_ensure), \
+             patch.object(_search_memories, "search_mdctx", side_effect=fake_search), \
+             patch.object(_search_memories.os, "getcwd", return_value=str(sup)), \
+             patch.object(sys, "argv", ["search-memories", "--query", "q", "--project", str(child)]):
+            _search_memories.main()
+        self.assertEqual(seen["projects"], [str(child), str(sup)])
+        self.assertEqual(ensured, [str(child), str(sup)])
 
     def test_main_qmd_polyrepo_uses_scoped_collections(self):
         seen = {}
@@ -2008,7 +2089,7 @@ class TestMainPolyrepoScope(_SandboxTest):
         (a / ".devbot.project.jsonc").write_text('{"project_name": "a-name"}')
         (sup / ".devbot.project.jsonc").write_text('{"project_name": "sup-name"}')
         with patch.object(_search_memories, "resolve_provider", return_value="qmd"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=True), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=sup), \
              patch.object(_search_memories, "polyrepo_read_projects", return_value=[a, sup]), \
              patch.object(_search_memories, "ensure_index_current", return_value=(True, "")), \
              patch.object(_search_memories, "search_qmd_scoped", side_effect=fake_scoped), \
@@ -2031,7 +2112,7 @@ class TestMainPolyrepoScope(_SandboxTest):
         (b / ".devbot.project.jsonc").write_text('{"project_name": "same"}')
         err = io.StringIO()
         with patch.object(_search_memories, "resolve_provider", return_value="qmd"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=True), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=a), \
              patch.object(_search_memories, "polyrepo_read_projects", return_value=[a, b]), \
              patch.object(_search_memories, "ensure_index_current", return_value=(True, "")), \
              patch.object(_search_memories, "search_qmd_scoped", side_effect=fake_scoped), \
@@ -2059,7 +2140,7 @@ class TestNonPolyrepoUnchanged(unittest.TestCase):
             return [], None
 
         with patch.object(_search_memories, "resolve_provider", return_value="mdctx"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=False), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=None), \
              patch.object(_search_memories, "ensure_index_current", side_effect=fake_ensure), \
              patch.object(_search_memories, "search_mdctx", side_effect=fake_search), \
              patch.object(sys, "argv", ["search-memories", "--query", "q", "--focus", "/somewhere/x.md"]):
@@ -2082,7 +2163,7 @@ class HyphenWideningTest(unittest.TestCase):
             return ([] if len(calls) == 1 else [{"file": "hit"}]), None
 
         with patch.object(_search_memories, "resolve_provider", return_value="mdctx"), \
-             patch.object(_search_memories, "resolve_polyrepo", return_value=False), \
+             patch.object(_search_memories, "resolve_session_polyrepo", return_value=None), \
              patch.object(_search_memories, "ensure_index_current",
                           side_effect=lambda root, provider: (True, "")), \
              patch.object(_search_memories, "search_mdctx", side_effect=fake_search), \
