@@ -49,6 +49,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from read_jsonc import load_jsonc  # noqa: E402
+import resolve_project  # noqa: E402
 
 PROJECT_KEY = "project"
 GLOBAL_KEY = "global"
@@ -98,8 +99,22 @@ def _global_config(root: Path) -> Path:
     return root / ".devbot.global.jsonc"
 
 
-def _resolve_devbot_dir(project_root: Path, root: Path) -> str:
-    for cfg in (project_root / ".devbot.project.jsonc", _global_config(root)):
+def _project_config(
+    project_root: Path, root: Path, session_root: str = ""
+) -> Path:
+    """The project config that governs `project_root` in this session: in a
+    polyrepo session a child's own config is skipped for the polyrepo's."""
+    config = str(_global_config(root))
+    governing = resolve_project.governing_project(
+        str(project_root), config, session_root
+    )
+    return Path(governing) / ".devbot.project.jsonc"
+
+
+def _resolve_devbot_dir(
+    project_root: Path, root: Path, session_root: str = ""
+) -> str:
+    for cfg in (_project_config(project_root, root, session_root), _global_config(root)):
         value = _load_config(cfg).get("devbot_dir")
         if isinstance(value, str) and value:
             return value
@@ -107,10 +122,51 @@ def _resolve_devbot_dir(project_root: Path, root: Path) -> str:
 
 
 def _project_name(project_root: Path) -> str:
+    """Identity name: the project's own `project_name`, else its basename."""
     value = _load_config(project_root / ".devbot.project.jsonc").get("project_name")
     if isinstance(value, str) and value:
         return value
     return project_root.name
+
+
+def _is_linked_worktree(project_root: Path) -> bool:
+    """A linked worktree's `.git` is a file pointing at the common git dir."""
+    return os.path.isfile(os.path.join(str(project_root), ".git"))
+
+
+def _project_basename(project_root: Path, root: Path) -> str:
+    """The registered project's basename — the stable index-file identity.
+
+    A linked worktree checks out its own vault, so it gets its own identity
+    (`<name>-<path-digest>`); two registered projects sharing a directory name
+    are disambiguated the same way.
+    """
+    config = str(_global_config(root))
+    projects = resolve_project.projects_for(config)
+    owner = resolve_project.resolve_project(str(project_root), projects)
+    if not owner:
+        if _is_linked_worktree(project_root):
+            return f"{project_root.name}-{_corpus_digest(os.path.realpath(project_root))}"
+        return project_root.name
+    name = Path(owner).name
+    if _is_linked_worktree(project_root):
+        return f"{name}-{_corpus_digest(os.path.realpath(project_root))}"
+    shared = {
+        os.path.realpath(p)
+        for p in projects
+        if isinstance(p, str) and p and Path(p).name == name
+    }
+    if len(shared) > 1:
+        return f"{name}-{_corpus_digest(os.path.realpath(owner))}"
+    return name
+
+
+def project_index_path(project_root: Path, root: Path, provider: str) -> str:
+    """Storage path of a project's own index, keyed by registered basename."""
+    name = _project_basename(Path(project_root), Path(root))
+    if provider == "md-search":
+        return str(root / "storage" / ".md-search" / "projects" / f"{name}.db")
+    return str(root / "storage" / ".mdctx" / "projects" / f"{name}.json")
 
 
 def _validate_entry(key: str, value: object, path: Path) -> tuple[str, bool]:
@@ -149,10 +205,12 @@ def _validate_entry(key: str, value: object, path: Path) -> tuple[str, bool]:
     return location, semantic
 
 
-def _project_collection_path(project_root: Path, root: Path) -> str:
+def _project_collection_path(
+    project_root: Path, root: Path, session_root: str = ""
+) -> str:
     """A project's configured collection root, honoring a `project` override."""
-    devbot_dir = _resolve_devbot_dir(project_root, root)
-    section = _section(project_root / ".devbot.project.jsonc")
+    devbot_dir = _resolve_devbot_dir(project_root, root, session_root)
+    section = _section(_project_config(project_root, root, session_root))
     location = "{project}/{devbot_dir}/memory/latent"
     entry = section.get(PROJECT_KEY)
     if isinstance(entry, dict):
@@ -222,11 +280,13 @@ def _index_for(
     resolved: str,
     provider: str,
 ) -> str:
+    # A project's own index lives in dev-bot storage, keyed by its registered
+    # basename; global and custom corpora keep the shared layout below.
+    if kind == "project":
+        return project_index_path(project_root, root, provider)
     # md-search keeps one SQLite db per corpus; the keyword engines share the
     # mdctx flat-index layout (qmd ignores this field and keeps its own store).
     if provider == "md-search":
-        if kind == "project":
-            return str(project_root / ".md-search" / "index.db")
         conventional = root / "storage" / "global-memories"
         if kind == "global" and Path(resolved).resolve() == conventional.resolve():
             return str(root / "storage" / ".md-search" / "index.db")
@@ -237,8 +297,6 @@ def _index_for(
             / "collections"
             / f"{_corpus_digest(resolved)}.db"
         )
-    if kind == "project":
-        return str(project_root / ".mdctx" / "context-index.json")
     if kind == "global":
         # The mdctx gateway serves the shipped store and its index. An
         # overridden global root gets its own index so the gateway can never
@@ -269,7 +327,7 @@ def _kind(key: str) -> str:
 
 
 def load_collections(
-    project_root: Path, root: Path | None = None
+    project_root: Path, root: Path | None = None, session_root: str = ""
 ) -> list[dict]:
     """Resolve the merged collection set for `project_root`.
 
@@ -278,7 +336,7 @@ def load_collections(
     """
     project_root = Path(project_root).resolve()
     root = Path(root).resolve() if root is not None else devbot_root()
-    project_cfg = project_root / ".devbot.project.jsonc"
+    project_cfg = _project_config(project_root, root, session_root)
     global_cfg = _global_config(root)
 
     global_section = _section(global_cfg)
@@ -292,7 +350,7 @@ def load_collections(
             f"{project_cfg}: reserved collection '{GLOBAL_KEY}' may only be set in the global config"
         )
 
-    devbot_dir = _resolve_devbot_dir(project_root, root)
+    devbot_dir = _resolve_devbot_dir(project_root, root, session_root)
 
     merged: dict[str, dict] = {
         PROJECT_KEY: {
@@ -356,7 +414,7 @@ def load_collections(
             project = Path(project_path).resolve()
             if project == current_project or not project.is_dir():
                 continue
-            project_memory = _project_collection_path(project, root)
+            project_memory = _project_collection_path(project, root, session_root)
         except Exception:  # noqa: BLE001 — a sibling's config is not ours
             continue
         foreign_project_memories[project_memory] = _project_name(project)
@@ -404,10 +462,15 @@ def main() -> None:
         default=os.getcwd(),
         help="project root holding .devbot.project.jsonc (default: cwd)",
     )
+    parser.add_argument(
+        "--session-root",
+        default="",
+        help="the directory the session runs in (default: env, then cwd)",
+    )
     args = parser.parse_args()
 
     try:
-        collections = load_collections(Path(args.project_root))
+        collections = load_collections(Path(args.project_root), session_root=args.session_root)
     except CollectionConfigError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(2)

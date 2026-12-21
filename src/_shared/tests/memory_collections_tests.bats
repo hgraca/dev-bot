@@ -242,7 +242,7 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
 @test "defaults: the built-in md-search index paths are reported" {
   resolve
   assert_success
-  assert_equal "$(field project index)" "${PROJECT_DIR}/.md-search/index.db"
+  assert_equal "$(field project index)" "${SANDBOX_DIR}/storage/.md-search/projects/$(basename "${PROJECT_DIR}").db"
   assert_equal "$(field global index)" "${SANDBOX_DIR}/storage/.md-search/index.db"
 }
 
@@ -250,8 +250,106 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
   _write_global_cfg '{ "memory_search_provider": "mdctx" }'
   resolve
   assert_success
-  assert_equal "$(field project index)" "${PROJECT_DIR}/.mdctx/context-index.json"
+  assert_equal "$(field project index)" "${SANDBOX_DIR}/storage/.mdctx/projects/$(basename "${PROJECT_DIR}").json"
   assert_equal "$(field global index)" "${SANDBOX_DIR}/storage/.mdctx/context-index.json"
+}
+
+@test "index: the project index is keyed by the registered project's basename" {
+  local proj="$SANDBOX_DIR/core"
+  mkdir -p "$proj"
+  printf '{ "project_name": "renamed" }\n' > "$proj/.devbot.project.jsonc"
+  _write_global_cfg "{\"projects\": [\"$proj\"]}"
+
+  run python3 "${RESOLVER}" --project-root "$proj"
+  assert_success
+  assert_equal "$(field project index)" "${SANDBOX_DIR}/storage/.md-search/projects/core.db"
+}
+
+@test "index: a linked worktree gets its own index, not the main checkout's" {
+  local proj="$SANDBOX_DIR/core"
+  local wt="$proj/.agents/worktrees/feat-x"
+  mkdir -p "$wt"
+  # A linked worktree's .git is a file pointing at the common git dir.
+  printf 'gitdir: %s/.git/worktrees/feat-x\n' "$proj" > "$wt/.git"
+  _write_global_cfg "{\"projects\": [\"$proj\"]}"
+
+  run python3 "${RESOLVER}" --project-root "$wt"
+  assert_success
+  local wt_index="$(field project index)"
+  [[ "$wt_index" == "${SANDBOX_DIR}/storage/.md-search/projects/core-"*.db ]] \
+    || fail "worktree index not disambiguated: $wt_index"
+
+  run python3 "${RESOLVER}" --project-root "$proj"
+  assert_success
+  assert_equal "$(field project index)" "${SANDBOX_DIR}/storage/.md-search/projects/core.db"
+  assert_not_equal "$(field project index)" "$wt_index"
+}
+
+@test "index: two registered projects sharing a basename get distinct indexes" {
+  local one="$SANDBOX_DIR/one/app" two="$SANDBOX_DIR/two/app"
+  mkdir -p "$one" "$two"
+  _write_global_cfg "{\"projects\": [\"$one\", \"$two\"]}"
+
+  run python3 "${RESOLVER}" --project-root "$one"
+  assert_success
+  local first="$(field project index)"
+  run python3 "${RESOLVER}" --project-root "$two"
+  assert_success
+  local second="$(field project index)"
+  [[ "$first" == "${SANDBOX_DIR}/storage/.md-search/projects/app-"*.db ]] \
+    || fail "duplicate basename not disambiguated: $first"
+  [[ "$second" == "${SANDBOX_DIR}/storage/.md-search/projects/app-"*.db ]] \
+    || fail "duplicate basename not disambiguated: $second"
+  assert_not_equal "$first" "$second"
+}
+
+@test "index: a linked worktree of a duplicate-basename project gets its own index" {
+  local one="$SANDBOX_DIR/one/app" two="$SANDBOX_DIR/two/app"
+  local wt="$one/.agents/worktrees/feat-x"
+  mkdir -p "$wt"
+  printf 'gitdir: %s/.git/worktrees/feat-x\n' "$one" > "$wt/.git"
+  _write_global_cfg "{\"projects\": [\"$one\", \"$two\"]}"
+
+  run python3 "${RESOLVER}" --project-root "$one"
+  assert_success
+  local main_index="$(field project index)"
+  run python3 "${RESOLVER}" --project-root "$wt"
+  assert_success
+  local wt_index="$(field project index)"
+  assert_not_equal "$main_index" "$wt_index"
+  [[ "$wt_index" == "${SANDBOX_DIR}/storage/.md-search/projects/app-"*.db ]] \
+    || fail "worktree index not disambiguated: $wt_index"
+}
+
+@test "polyrepo: a polyrepo session's child resolves its collections from the polyrepo" {
+  local poly="$SANDBOX_DIR/poly" child="$SANDBOX_DIR/child"
+  mkdir -p "$poly" "$child"
+  printf '{ "project_name": "Get-e", "workspace": { "type": "polyrepo" }, "devbot_dir": ".shared", "memory_collections": { "notes": { "path": "/poly/notes" } } }\n' \
+    > "$poly/.devbot.project.jsonc"
+  printf '{ "project_name": "child", "devbot_dir": ".child", "memory_collections": { "notes": { "path": "/child/notes" } } }\n' \
+    > "$child/.devbot.project.jsonc"
+  _write_global_cfg "{\"projects\": [\"$poly\", \"$child\"]}"
+
+  run python3 "${RESOLVER}" --project-root "$child" --session-root "$poly"
+  assert_success
+  assert_equal "$(field project path)" "${child}/.shared/memory/latent"
+  assert_equal "$(field notes path)" "/poly/notes"
+  assert_equal "$(field project index)" "${SANDBOX_DIR}/storage/.md-search/projects/child.db"
+}
+
+@test "polyrepo: a session in the child uses the child's own collections" {
+  local poly="$SANDBOX_DIR/poly" child="$SANDBOX_DIR/child"
+  mkdir -p "$poly" "$child"
+  printf '{ "project_name": "Get-e", "workspace": { "type": "polyrepo" }, "devbot_dir": ".shared", "memory_collections": { "notes": { "path": "/poly/notes" } } }\n' \
+    > "$poly/.devbot.project.jsonc"
+  printf '{ "project_name": "child", "devbot_dir": ".child", "memory_collections": { "notes": { "path": "/child/notes" } } }\n' \
+    > "$child/.devbot.project.jsonc"
+  _write_global_cfg "{\"projects\": [\"$poly\", \"$child\"]}"
+
+  run python3 "${RESOLVER}" --project-root "$child" --session-root "$child"
+  assert_success
+  assert_equal "$(field project path)" "${child}/.child/memory/latent"
+  assert_equal "$(field notes path)" "/child/notes"
 }
 
 @test "provider mdctx: custom and overridden-global collections keep the mdctx index layout" {
