@@ -47,6 +47,7 @@ own text, not its number, because numbers differ between slices.
 - Check the value against what the computation assumes, not only its type: a tolerance is non-negative, a ratio stays within bounds, a count is positive, a unit is one the code handles. A type test (`is_numeric`, an integer cast, an enum from string) admits values the arithmetic cannot survive.
 - Verify an out-of-domain value fails loudly and attributably, naming the key and the value, instead of falling back to a default or quietly distorting every result it touches.
 - Ask what a wrong-but-valid value does to results already stored, and whether the value is recorded alongside them so a later reader can tell what each record was computed with.
+- A duration handed to a client, watchdog or lock-guarded operation is positive: many clients read a zero timeout as "no timeout", so clamp an environment-supplied `timeout`/`connect_timeout` to a positive minimum and pin the outgoing options in a test. A zero value passes every type check and turns the bound the change just added — including a row lock held across the call — into an unbounded wait.
 - WARNING; BLOCKER when the value silently changes every computed result.
 
 9. **A layered configuration keeps the derived value authoritative and an explicit empty value is an override** — when the change derives a value from an input (an account id, a host, a tenant, a resource path) and also accepts that same key from configuration:
