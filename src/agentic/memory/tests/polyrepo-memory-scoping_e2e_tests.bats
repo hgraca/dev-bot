@@ -36,16 +36,17 @@ setup() {
   printf '{ "project_name": "sup", "workspace": { "type": "polyrepo" }, "devbot_dir": ".agents" }\n' >"$SUP/.devbot.project.jsonc"
   printf '{ "project_name": "child-a", "devbot_dir": ".agents" }\n' >"$CHILD/.devbot.project.jsonc"
   printf '{ "project_name": "child-b", "devbot_dir": ".agents" }\n' >"$OTHER/.devbot.project.jsonc"
-  printf '{ "projects": ["%s"], "devbot_dir": ".agents" }\n' "$CHILD" >"$DEVROOT/.devbot.global.jsonc"
+  printf '{ "projects": ["%s", "%s"], "devbot_dir": ".agents" }\n' "$SUP" "$CHILD" >"$DEVROOT/.devbot.global.jsonc"
 
   printf '# Child A\n\nThe alphaspecial marker.\n' >"$CHILD/.agents/memory/latent/a.md"
   printf '# Child B\n\nThe betaspecial marker.\n' >"$OTHER/.agents/memory/latent/b.md"
   printf '# Polyrepo\n\nThe sierraspecial marker.\n' >"$SUP/.agents/memory/latent/s.md"
   printf '# Global\n\nThe globalspecial marker.\n' >"$DEVROOT/storage/global-memories/g.md"
 
-  mdctx build "$SUP/.agents/memory/latent" -o "$SUP/.mdctx/context-index.json" >/dev/null 2>&1
-  mdctx build "$CHILD/.agents/memory/latent" -o "$CHILD/.mdctx/context-index.json" >/dev/null 2>&1
-  mdctx build "$OTHER/.agents/memory/latent" -o "$OTHER/.mdctx/context-index.json" >/dev/null 2>&1
+  mkdir -p "$DEVROOT/storage/.mdctx/projects"
+  mdctx build "$SUP/.agents/memory/latent" -o "$DEVROOT/storage/.mdctx/projects/sup.json" >/dev/null 2>&1
+  mdctx build "$CHILD/.agents/memory/latent" -o "$DEVROOT/storage/.mdctx/projects/child-a.json" >/dev/null 2>&1
+  mdctx build "$OTHER/.agents/memory/latent" -o "$DEVROOT/storage/.mdctx/projects/child-b.json" >/dev/null 2>&1
   mdctx build "$DEVROOT/storage/global-memories" -o "$DEVROOT/storage/.mdctx/context-index.json" >/dev/null 2>&1
 }
 

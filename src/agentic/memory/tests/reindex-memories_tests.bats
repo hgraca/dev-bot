@@ -577,7 +577,7 @@ _make_mdctx_env() {
   local devroot="$1"
   local proj="$2"
   mkdir -p "$devroot/storage/global-memories" "$devroot/storage/.mdctx"
-  mkdir -p "$proj/.agents/memory/latent" "$proj/.agents/logs" "$proj/.mdctx"
+  mkdir -p "$proj/.agents/memory/latent" "$proj/.agents/logs"
   export DEV_BOT_ROOT="$devroot"
   export DEVBOT_MEMORY_SEARCH_PROVIDER=mdctx
   _write_mdctx_stub
@@ -704,7 +704,7 @@ SCRIPT
 @test "passive script: --path resolves the owning project over --worktree" {
   local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
   local child="$WORK/child" sup="$WORK/sup"
-  mkdir -p "$child/.agents/memory/latent" "$child/.mdctx" "$sup/.agents/logs"
+  mkdir -p "$child/.agents/memory/latent" "$sup/.agents/logs"
   cat > "$WORK/global.jsonc" <<EOF
 { "projects": ["$child"], "devbot_dir": ".agents" }
 EOF
@@ -727,7 +727,7 @@ EOF
   # reindex a sibling project without a path.
   local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
   local proj="$WORK/projects/named-project" sup="$WORK/sup"
-  mkdir -p "$proj/.agents/memory/latent" "$proj/.mdctx" "$sup/.agents/logs"
+  mkdir -p "$proj/.agents/memory/latent" "$sup/.agents/logs"
   printf 'x\n' > "$proj/.agents/memory/latent/x.md"
   cat > "$WORK/global.jsonc" <<EOF
 { "projects": ["$proj"], "devbot_dir": ".agents" }
@@ -782,6 +782,28 @@ EOF
   [ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$gone")" ]
 }
 
+@test "passive script: a child's reindex log is written under the governing polyrepo" {
+  local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
+  local sup="$WORK/sup" child="$WORK/child"
+  mkdir -p "$sup/.agents/memory/latent" "$child/.agents/memory/latent"
+  printf '{ "workspace": { "type": "polyrepo" } }\n' > "$sup/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"], "devbot_dir": ".agents" }\n' "$sup" "$child" \
+    > "$WORK/global.jsonc"
+  printf 'x\n' > "$child/.agents/memory/latent/x.md"
+
+  # The session runs in the polyrepo; --worktree names the child it touches.
+  cd "$sup"
+  run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
+    DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
+    XDG_CACHE_HOME="$WORK" \
+    PATH="$STUB_DIR:$PATH" \
+    bash "$pass" --sync --worktree "$child"
+
+  assert_success
+  [ -f "$sup/.agents/logs/memory-index.log" ] || fail "no log under the governing polyrepo"
+  [ ! -f "$child/.agents/logs/memory-index.log" ] || fail "log written into the child"
+}
+
 @test "passive script: --path outside any registered project falls back to --worktree" {
   local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
   local sup="$WORK/sup"
@@ -807,7 +829,10 @@ EOF
   local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
   local proj="$WORK/proj" wt="$WORK/proj/.agents/worktrees/feat-x"
   mkdir -p "$wt/.agents/memory/latent" "$proj/.agents/logs"
+  printf 'gitdir: %s/.git/worktrees/feat-x\n' "$proj" > "$wt/.git"
   printf '{ "projects": ["%s"], "devbot_dir": ".agents" }\n' "$proj" > "$WORK/global.jsonc"
+  local digest
+  digest="$(python3 -c 'import hashlib,os,sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12])' "$wt")"
 
   cd "$WORK"
   run env DEV_BOT_ROOT="$SANDBOX_DEVROOT" \
@@ -817,8 +842,34 @@ EOF
     bash "$pass" --sync --worktree "$wt" --path "$wt/.agents/memory/latent/x.md"
 
   assert_success
-  [ -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]
-  [ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$wt")" ]
+  # The worktree keeps its own index/record; the main checkout's is untouched.
+  [ -f "$SANDBOX_DEVROOT/storage/.mdctx/projects/proj-${digest}.record.json" ]
+  [ ! -f "$(_project_record "$SANDBOX_DEVROOT" "$proj")" ]
+}
+
+@test "passive script: the resolver-less fallback disambiguates duplicate basenames" {
+  local pass="$MODULE_DIR/tools/reindex-passive-memories.sh"
+  local devroot="$WORK/devroot-fallback"
+  local one="$WORK/one/app" two="$WORK/two/app"
+  mkdir -p "$devroot/storage/global-memories" "$devroot/src/_shared" \
+    "$one/.agents/memory/latent" "$two/.agents/memory/latent"
+  cp "$MODULE_DIR/../../_shared/read_jsonc.py" "$devroot/src/_shared/"
+  printf 'x\n' > "$one/.agents/memory/latent/x.md"
+  printf '{ "projects": ["%s", "%s"], "devbot_dir": ".agents" }\n' "$one" "$two" \
+    > "$WORK/global.jsonc"
+  local digest
+  digest="$(python3 -c 'import hashlib,os,sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12])' "$one")"
+
+  cd "$WORK"
+  run env DEV_BOT_ROOT="$devroot" \
+    DEV_BOT_GLOBAL_CONFIG="$WORK/global.jsonc" \
+    XDG_CACHE_HOME="$WORK" \
+    PATH="$STUB_DIR:$PATH" \
+    bash "$pass" --sync --worktree "$one"
+
+  assert_success
+  [ -f "$devroot/storage/.mdctx/projects/app-${digest}.record.json" ] \
+    || fail "fallback index identity not disambiguated: $(ls "$devroot/storage/.mdctx/projects" 2>/dev/null)"
 }
 
 # ── Configured collections ─────────────────────────────────────────────────────
@@ -1389,7 +1440,7 @@ _make_md_search_env() {
   local devroot="$1"
   local proj="$2"
   mkdir -p "$devroot/storage/global-memories" "$devroot/storage/.md-search"
-  mkdir -p "$proj/.agents/memory/latent" "$proj/.agents/logs" "$proj/.md-search"
+  mkdir -p "$proj/.agents/memory/latent" "$proj/.agents/logs"
   export DEV_BOT_ROOT="$devroot"
   export DEVBOT_MEMORY_SEARCH_PROVIDER=md-search
   _write_md_search_stub

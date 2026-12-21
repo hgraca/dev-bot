@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 # Tests for branch-aware memory indexing.
 #
-# The reindex engine records the indexed {branch, provider, tree_sha} to
-# <project>/<devbot-dir>/logs/memory-index-branch.json and, with --ensure,
-# rebuilds only when the record no longer matches the current checkout. These
-# tests pin that contract at the engine boundary (the query path delegates to
-# it); the record format is part of the interface.
+# The reindex engine records the indexed {branch, provider, tree_sha} beside
+# the project's storage index (storage/.md{search,ctx}/projects/<project>.*)
+# and, with --ensure, rebuilds only when the record no longer matches the
+# current checkout. These tests pin that contract at the engine boundary (the
+# query path delegates to it); the record format is part of the interface.
 
 setup() {
   bats_load_library bats-support
@@ -26,7 +26,8 @@ setup() {
   # the real install. It deliberately has no src/ — provider/project-dir
   # resolution falls back to defaults, exactly like a minimal install.
   export DEV_BOT_ROOT="$WORK/devroot"
-  mkdir -p "$DEV_BOT_ROOT/storage/global-memories"
+  mkdir -p "$DEV_BOT_ROOT/storage/global-memories" \
+           "$DEV_BOT_ROOT/storage/.mdctx/projects"
 
   # Fake mdctx that records its argv so a test can tell whether a build ran.
   STUB_DIR="$WORK/bin"
@@ -97,16 +98,17 @@ _make_git_project() {
   git -C "$proj" commit -qm "init vault"
 }
 
-_record_path() { echo "$1/.agents/logs/memory-index-branch.json"; }
+_record_path() { echo "$DEV_BOT_ROOT/storage/.mdctx/projects/$(basename "$1").record.json"; }
+_project_index() { echo "$DEV_BOT_ROOT/storage/.mdctx/projects/$(basename "$1").json"; }
 
 # A complete index for every row the sandbox builds — the state a completed
 # build leaves, which is what the record's fast path assumes. The engine refuses
 # to call a row current when its index is missing, truncated or rooted elsewhere.
 _seed_indices() {
   local proj="$1"
-  mkdir -p "$proj/.mdctx" "$DEV_BOT_ROOT/storage/.mdctx"
-  printf '{"version":1,"root":"../.agents/memory/latent","entries":{}}\n' \
-    > "$proj/.mdctx/context-index.json"
+  mkdir -p "$DEV_BOT_ROOT/storage/.mdctx/projects"
+  printf '{"version":1,"root":"%s","entries":{}}\n' \
+    "$proj/.agents/memory/latent" > "$(_project_index "$proj")"
   printf '{"version":1,"root":"../global-memories","entries":{}}\n' \
     > "$DEV_BOT_ROOT/storage/.mdctx/context-index.json"
 }
@@ -136,13 +138,17 @@ def add(value):
 project_memory = sys.argv[1]
 global_root = sys.argv[2]
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(project_memory)))
+devbot_root = os.path.dirname(os.path.dirname(global_root))
 for key, path, physical, index_path in sorted(
     [
         (
             "project",
             project_memory,
             os.path.basename(project_root),
-            os.path.join(project_root, ".mdctx", "context-index.json"),
+            os.path.join(
+                devbot_root, "storage", ".mdctx", "projects",
+                os.path.basename(project_root) + ".json",
+            ),
         ),
         (
             "global",
@@ -177,8 +183,8 @@ PY
 }
 
 _write_record() {
-  local proj fingerprint collections_fp latent global map_json shared global_fp
-  proj="$(dirname "$(dirname "$(dirname "$1")")")"
+  local record="$1" proj="$2" branch="$3" provider="$4" tree_sha="$5"
+  local fingerprint collections_fp latent global map_json shared global_fp
   latent="${proj}/.agents/memory/latent"
   global="${DEV_BOT_ROOT}/storage/global-memories"
   shared="$(cd "${MODULE_DIR}/../../_shared" && pwd)"
@@ -197,10 +203,11 @@ import memory_collections as m
 
 proj = Path(sys.argv[2]).resolve()
 root = Path(sys.argv[3]).resolve()
+project_index = m.project_index_path(proj, root, "mdctx")
 print(
     json.dumps(
         {
-            "%s|%s" % (m._project_name(proj), proj / ".mdctx" / "context-index.json"): sys.argv[4],
+            "%s|%s" % (m._project_name(proj), project_index): sys.argv[4],
             "%s|%s" % (m.GLOBAL_COLLECTION, root / "storage" / ".mdctx" / "context-index.json"): sys.argv[5],
         }
     )
@@ -222,7 +229,7 @@ json.dump(
     },
     open(sys.argv[1], "w"),
 )
-' "$1" "$2" "$3" "$4" "$fingerprint" "$collections_fp" "${map_json}"
+' "$record" "$branch" "$provider" "$tree_sha" "$fingerprint" "$collections_fp" "${map_json}"
 }
 
 # ── AC1: missing record → build + record ─────────────────────────────────────
@@ -251,7 +258,7 @@ json.dump(
   local proj="$WORK/project-current"
   _make_git_project "$proj"
   _seed_indices "$proj"
-  _write_record "$(_record_path "$proj")" main mdctx "$(_vault_tree_sha "$proj")"
+  _write_record "$(_record_path "$proj")" "$proj" main mdctx "$(_vault_tree_sha "$proj")"
 
   cd "$proj"
   run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --ensure
@@ -267,7 +274,7 @@ json.dump(
 @test "--ensure: rebuilds and rewrites the record when the branch changed" {
   local proj="$WORK/project-branch"
   _make_git_project "$proj"
-  _write_record "$(_record_path "$proj")" main mdctx "$(_vault_tree_sha "$proj")"
+  _write_record "$(_record_path "$proj")" "$proj" main mdctx "$(_vault_tree_sha "$proj")"
 
   git -C "$proj" checkout -q -b feature/other
   cd "$proj"
@@ -284,7 +291,7 @@ json.dump(
 @test "--ensure: rebuilds when the vault tree sha changed on the same branch" {
   local proj="$WORK/project-tree"
   _make_git_project "$proj"
-  _write_record "$(_record_path "$proj")" main mdctx "$(_vault_tree_sha "$proj")"
+  _write_record "$(_record_path "$proj")" "$proj" main mdctx "$(_vault_tree_sha "$proj")"
 
   printf 'another note\n' > "$proj/.agents/memory/latent/another.md"
   git -C "$proj" add -A
@@ -328,7 +335,7 @@ json.dump(
 @test "--ensure: rebuilds when a note moves on disk without a commit" {
   local proj="$WORK/project-moved-note"
   _make_git_project "$proj"
-  _write_record "$(_record_path "$proj")" main mdctx "$(_vault_tree_sha "$proj")"
+  _write_record "$(_record_path "$proj")" "$proj" main mdctx "$(_vault_tree_sha "$proj")"
 
   mv "$proj/.agents/memory/latent/note.md" "$proj/.agents/memory/latent/moved.md"
 
@@ -346,7 +353,7 @@ json.dump(
   local proj="$WORK/project-unrelated"
   _make_git_project "$proj"
   _seed_indices "$proj"
-  _write_record "$(_record_path "$proj")" main mdctx "$(_vault_tree_sha "$proj")"
+  _write_record "$(_record_path "$proj")" "$proj" main mdctx "$(_vault_tree_sha "$proj")"
 
   printf 'readme\n' > "$proj/README.md"
   git -C "$proj" add README.md
@@ -366,7 +373,7 @@ json.dump(
   local proj="$WORK/project-provider"
   _make_git_project "$proj"
   # Recorded engine is qmd; current engine is mdctx → the mdctx index is absent.
-  _write_record "$(_record_path "$proj")" main qmd "$(_vault_tree_sha "$proj")"
+  _write_record "$(_record_path "$proj")" "$proj" main qmd "$(_vault_tree_sha "$proj")"
 
   cd "$proj"
   run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --ensure
@@ -431,15 +438,20 @@ SCRIPT
 
 # ── AC8: the record is state, not a session log ──────────────────────────────
 
-@test "branch record survives session log rotation" {
+@test "the branch record lives beside the storage index, outside the project logs" {
   local proj="$WORK/project-rotate"
   _make_git_project "$proj"
-  _write_record "$(_record_path "$proj")" main mdctx deadbeef
 
-  # Rotation moves *.log into rotated/; the JSON record must stay put.
-  bash -c 'source "'"$MODULE_DIR"'/functions.sh"; _devbot_rotate_session_logs "'"$proj"'"'
+  cd "$proj"
+  run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
+  cd "$WORK"
 
-  [ -f "$(_record_path "$proj")" ] || fail "rotation moved the branch record away"
+  assert_success
+  [ -f "$(_record_path "$proj")" ] || fail "no branch record written"
+  [ ! -e "$proj/.agents/logs/memory-index-branch.json" ] \
+    || fail "record still written into the project logs"
+  [[ "$(_record_path "$proj")" == "$DEV_BOT_ROOT/storage/"* ]] \
+    || fail "record not under dev-bot storage: $(_record_path "$proj")"
 }
 
 # ── Parser robustness ────────────────────────────────────────────────────────
@@ -564,9 +576,9 @@ SCRIPT
 @test "--sync: a build killed mid-write leaves the published index intact" {
   local proj="$WORK/project-interrupted"
   _make_git_project "$proj"
-  local index="$proj/.mdctx/context-index.json"
+  local index="$(_project_index "$proj")"
   local previous='{"version":1,"root":"../.agents/memory/latent","entries":{"note.md":{}}}'
-  mkdir -p "$proj/.mdctx"
+  mkdir -p "$(dirname "$index")"
   printf '%s\n' "$previous" > "$index"
 
   # Truncate the output, write a partial payload, then die the way a killed
@@ -604,8 +616,8 @@ SCRIPT
 @test "--sync: a failing build discards its sibling index and keeps the old one" {
   local proj="$WORK/project-failed-build"
   _make_git_project "$proj"
-  local index="$proj/.mdctx/context-index.json"
-  mkdir -p "$proj/.mdctx"
+  local index="$(_project_index "$proj")"
+  mkdir -p "$(dirname "$index")"
   printf '{"version":1,"root":"x","entries":{"note.md":{}}}\n' > "$index"
 
   cat > "$STUB_DIR/mdctx" <<'SCRIPT'
@@ -636,7 +648,7 @@ SCRIPT
 @test "--sync: a successful build publishes the sibling index it wrote" {
   local proj="$WORK/project-published"
   _make_git_project "$proj"
-  local index="$proj/.mdctx/context-index.json"
+  local index="$(_project_index "$proj")"
   local call_log="$MDCTX_CALL_LOG"
 
   cd "$proj"
@@ -655,7 +667,7 @@ SCRIPT
 @test "--ensure: a damaged index is rebuilt even though the record still matches" {
   local proj="$WORK/project-damaged-index"
   _make_git_project "$proj"
-  local index="$proj/.mdctx/context-index.json"
+  local index="$(_project_index "$proj")"
 
   cd "$proj"
   run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
@@ -682,7 +694,7 @@ SCRIPT
 @test "--ensure: an index rewritten to the wrong corpus root is rebuilt" {
   local proj="$WORK/project-empty-rewrite"
   _make_git_project "$proj"
-  local index="$proj/.mdctx/context-index.json"
+  local index="$(_project_index "$proj")"
 
   cd "$proj"
   run env PATH="$STUB_DIR:$PATH" bash "$TOOL" --sync
@@ -708,7 +720,7 @@ import json, sys
 data = json.load(open(sys.argv[1]))
 print(data["root"])
 ' "$index"
-  assert_output "../.agents/memory/latent"
+  assert_output "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$proj/.agents/memory/latent" "$(dirname "$index")")"
 }
 
 
