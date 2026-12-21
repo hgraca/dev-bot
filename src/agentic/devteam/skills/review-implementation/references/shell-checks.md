@@ -7,7 +7,7 @@ description: "Review checks: exit codes, pipelines, argv, timeouts and portabili
 
 Read when the diff touches scripts, CLIs, a Makefile or workflows.
 
-Numbered 1..27 within this file. Report a finding with the check's
+Numbered 1..28 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A documented command runs under the shell mode it will run in** — when the change ships a shell recipe in a document, runbook or skill:
@@ -199,3 +199,9 @@ own text, not its number, because numbers differ between slices.
 - Enumerate the service's next read and write and confirm both still succeed — a helper that writes the record but leaves it unreadable has not completed the step. Test as the service's user, or assert the resulting owner and mode.
 - Do not solve it by widening the mode either: keep the narrowest permissions both parties need.
 - WARNING; BLOCKER when the service can no longer read or update its own state, or the helper exposes it to an unrelated user.
+
+28. **A workflow forwards the version it pins to the action that installs it** — when a change pins a tool or runtime version in a workflow (a matrix `php-version`, an `env:` value, a job-level default) and a step installs it through a composite or third-party action:
+
+- Confirm the step's `with:` passes that value through (`php-version: ${{ matrix.php-version }}`). An action falls back to its own default when the input is absent, so a matrix value never forwarded leaves the step installing a floating version while its label claims the pin.
+- Follow every other caller of the same action in the repository: a second workflow invoking it without the input keeps its floating default too. Pass the pin to every caller, or change the action's default itself.
+- WARNING; BLOCKER when the unpinned path determines what a security pin or release build installs.
