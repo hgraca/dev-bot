@@ -149,6 +149,15 @@ Holds the settings that describe how a workspace behaves. The global config carr
 defaults; a project config carries only the keys it overrides. Each key resolves project-first, then
 global, then the default above.
 
+In a session running in a registered polyrepo (`workspace.type: "polyrepo"`), every other registered
+project the session works in is a **child**: its own `.devbot.project.jsonc` is skipped and settings
+resolve from the polyrepo's config. A session launched in any other project — a child, or an
+unregistered directory — uses the target's own config. The session root is `--session-root`, else
+`DEV_BOT_PROJECT_ROOT` / `DEV_BOT_SESSION_ROOT`, else the process working directory: the directory
+the session was launched in. `workspace.type` and the identity `project_name` (which names the
+project's qmd collection) stay the target's own; the child's `AGENTS.md` and
+`<devbot_dir>/memory/active` still govern work in that child.
+
 | Key                | Type                                                  | Selects                                                                |
 | ------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------- |
 | `type`             | `repo` \| `polyrepo`                                  | whether the project is an ordinary project or a container for siblings |
@@ -166,8 +175,10 @@ resolved from the files the session touches**. Working on a file under project `
 `devbot:memory-management`).
 
 A polyrepo lives anywhere — physical nesting of the managed projects is irrelevant; the global
-`projects` registry is the source of truth. Sessions launched _inside_ a managed project are
-unaffected: they keep searching their own vault + the global store, never the polyrepo's.
+`projects` registry is the source of truth. A session launched _inside_ the polyrepo governs every
+child it touches (the child's `.devbot.project.jsonc` is skipped — see the precedence paragraph
+above); a session launched inside a managed project uses that project's own config and searches its
+own vault + the global store, never the polyrepo's vault.
 
 `repo` (the default) is an ordinary project.
 
@@ -454,7 +465,7 @@ key explicitly to choose the engine — `"md-search"` for semantic search,
 
 **Flip:** after changing the key, run `devbot reinit` so the newly selected
 engine's skill is registered, the losing engines' entries are pruned, and its
-index is built (`md-search index` into `.md-search/index.db` per corpus, `mdctx
+index is built (`md-search index` into `storage/.md-search/` per corpus, `mdctx
 build` of the project vault + global store, or qmd collection registration).
 
 **Behaviour on disable** matches `codebase_index_provider` above: disabling a
@@ -518,9 +529,8 @@ satisfied.
 
 In a polyrepo project, the `project` collections follow the `--focus` read
 set, while the `global` and custom collections are always searched. Custom
-collections resolve from the session project's config plus the global config;
-a focused child's own project-level custom collections are not pulled into the
-polyrepo's search (a session started inside that child searches them).
+collections and the `project` override resolve from the polyrepo's config (the
+governing config of every child) plus the global config.
 
 ---
 

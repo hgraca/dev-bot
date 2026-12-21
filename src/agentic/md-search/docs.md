@@ -40,12 +40,15 @@ Indexes are written to gitignored locations:
 
 | Corpus                                   | Docs root                                 | Index file                                                      |
 | ---------------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
-| Project latent corpus (per project)      | `<project>/.agents/memory/latent`         | `<project>/.md-search/index.db`                                 |
+| Project latent corpus (per project)      | `<project>/.agents/memory/latent`         | `${DEV_BOT_ROOT}/storage/.md-search/projects/<project>.db`      |
 | Shared global store (one, under dev-bot) | `${DEV_BOT_ROOT}/storage/global-memories` | `${DEV_BOT_ROOT}/storage/.md-search/index.db`                   |
 | Custom collection (per corpus path)      | the configured `path`                     | `${DEV_BOT_ROOT}/storage/.md-search/collections/<path-hash>.db` |
 
-An overridden `memory_collections.global.path` gets its own index under
-`collections/`.
+`<project>` is the registered project's directory name — with a path digest
+appended when two registered projects share that name, and for a linked
+worktree, whose own vault checkout gets its own index. An overridden
+`memory_collections.global.path` gets its own index under `collections/`. An
+older install's in-checkout `<project>/.md-search` is removed by init.
 
 ## Selecting the engine
 

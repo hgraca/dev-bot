@@ -19,7 +19,8 @@
 #   - search-memories.py (at query time)      → --ensure (blocking; no-op when fresh)
 #
 # Branch awareness: after a successful project-index build the indexed checkout
-# is recorded in <project>/<devbot-dir>/logs/memory-index-branch.json as
+# is recorded beside the project's storage index
+# (storage/.md-search/projects/<project>.record.json) as
 # {branch, provider, tree_sha, recorded_at}. `--ensure` compares that record
 # against the current checkout and rebuilds only when it no longer matches —
 # so a search after a branch switch (or a vault-changing pull) never reads a

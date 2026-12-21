@@ -37,12 +37,12 @@ registered in `.devbot.global.jsonc::projects`. Memory is scoped by the files
 the session touches: `search-memories --focus <path>` searches the touched
 projects' vaults + the polyrepo's vault + the shared global store + any
 configured custom collection, and a finding routes back to the project it
-concerns. Only each child's own
-`commit_memory` gates its vault notes; `commit-memories` publishes them from a
-temporary worktree as that child's standing memory pull request, while global
-lessons go to the dev-bot store's repository (see `devbot:commit-memories`). A
-session launched inside a child is unchanged — it searches the child + global,
-never the polyrepo.
+concerns. The polyrepo's `commit_memory` governs every child's vault notes;
+`commit-memories` publishes them from a temporary worktree as that child's
+standing memory pull request, while global lessons go to the dev-bot store's
+repository (see `devbot:commit-memories`). A session launched inside a child
+uses the child's own config and searches the child + global, never the
+polyrepo's vault.
 
 ## Collections
 

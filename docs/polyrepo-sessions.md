@@ -19,8 +19,11 @@ action:
 
 1. **Resolve the owning project** from the files the action concerns — never
    from the session's working directory.
-2. **Read that project's config**, project-first then global
-   (`commit_memory`, `workflow`, `devbot_dir`, `datasources`, `modules`).
+2. **Read that project's config** — in this polyrepo session a child is
+   governed by the polyrepo's `.devbot.project.jsonc` (`commit_memory`,
+   `workflow`, `devbot_dir`, `datasources`, `modules`, …); only `project_name`
+   and `workspace.type` stay the child's own. That is the **governing config**;
+   the rest resolves global-fallback as usual.
 3. **Load that project's memory** before the first read or edit of the project's
    own files — resolution and config reads are exempt — once per project per
    session: `devbot tool project-memory <owner>` (see [Loading a child's active

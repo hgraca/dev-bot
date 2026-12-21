@@ -40,12 +40,16 @@ so each real corpus gets its own index):
 
 | Corpus                                   | Docs root                                 | Index file                                                    |
 | ---------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| Project latent corpus (per project)      | `<project>/.agents/memory/latent`         | `<project>/.mdctx/context-index.json`                         |
+| Project latent corpus (per project)      | `<project>/.agents/memory/latent`         | `${DEV_BOT_ROOT}/storage/.mdctx/projects/<project>.json`      |
 | Shared global store (one, under dev-bot) | `${DEV_BOT_ROOT}/storage/global-memories` | `${DEV_BOT_ROOT}/storage/.mdctx/context-index.json`           |
 | Custom collection (per corpus path)      | the configured `path`                     | `${DEV_BOT_ROOT}/storage/.mdctx/collections/<path-hash>.json` |
 
-An overridden `memory_collections.global.path` gets its own index under
-`collections/`; the gateway still serves the shipped global store.
+`<project>` is the registered project's directory name — with a path digest
+appended when two registered projects share that name, and for a linked
+worktree, whose own vault checkout gets its own index. An overridden
+`memory_collections.global.path` gets its own index under `collections/`; the
+gateway still serves the shipped global store. An older install's in-checkout
+`<project>/.mdctx` is removed by init.
 
 ## Selecting the engine
 

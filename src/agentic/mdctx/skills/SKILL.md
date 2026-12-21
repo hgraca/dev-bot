@@ -47,11 +47,11 @@ mdctx search "<query>" [-i <index.json>] [-n <limit>] [--json]
 
 ### Key commands
 
-| Command                                | Description                                                          | Example                                                          |
-| -------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `mdctx build <dir> -o <index>`         | Build/refresh a keyword index for a markdown root                    | `mdctx build .agents/memory/latent -o .mdctx/context-index.json` |
-| `mdctx search "<q>" -i <index> --json` | Ranked files relevant to the query (JSON)                            | `mdctx search "auth flow" --json -n 5`                           |
-| `mdctx-mcp` (MCP server)               | Native MCP tools `search_context` / `refresh_index` / `list_context` | env `MDCTX_ROOT` + `MDCTX_INDEX`                                 |
+| Command                                | Description                                                          | Example                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `mdctx build <dir> -o <index>`         | Build/refresh a keyword index for a markdown root                    | `mdctx build .agents/memory/latent -o storage/.mdctx/projects/<project>.json` |
+| `mdctx search "<q>" -i <index> --json` | Ranked files relevant to the query (JSON)                            | `mdctx search "auth flow" --json -n 5`                                        |
+| `mdctx-mcp` (MCP server)               | Native MCP tools `search_context` / `refresh_index` / `list_context` | env `MDCTX_ROOT` + `MDCTX_INDEX`                                              |
 
 ### Index locations (dev-bot conventions)
 
@@ -59,9 +59,12 @@ mdctx search "<query>" [-i <index.json>] [-n <limit>] [--json]
 
 | Corpus                                   | Docs root                                 | Index file                                                    |
 | ---------------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| Project latent corpus (per project)      | `<project>/<devbot-dir>/memory/latent`    | `<project>/.mdctx/context-index.json`                         |
+| Project latent corpus (per project)      | `<project>/<devbot-dir>/memory/latent`    | `${DEV_BOT_ROOT}/storage/.mdctx/projects/<project>.json`      |
 | Shared global store (one, under dev-bot) | `${DEV_BOT_ROOT}/storage/global-memories` | `${DEV_BOT_ROOT}/storage/.mdctx/context-index.json`           |
 | Custom collection (per corpus path)      | the configured `path`                     | `${DEV_BOT_ROOT}/storage/.mdctx/collections/<path-hash>.json` |
+
+`<project>` is the registered project's directory name; a linked worktree and
+a duplicate registered basename each get a path-digest suffix.
 
 The project index is built by the mdctx module's `init.sh` on `devbot reinit`;
 the global index by the memory module's `init.sh`. `search-memories` searches
@@ -72,7 +75,14 @@ both. `reindex-memories` refreshes them.
 `mdctx search --json` returns:
 
 ```json
-[{ "path": "sub/note.md", "title": "Note Title", "score": 1.3, "matchedKeywords": ["auth", "flow"] }]
+[
+  {
+    "path": "sub/note.md",
+    "title": "Note Title",
+    "score": 1.3,
+    "matchedKeywords": ["auth", "flow"]
+  }
+]
 ```
 
 `path` is **relative to the indexed root** — resolve it against the root to

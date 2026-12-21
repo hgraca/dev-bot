@@ -80,12 +80,14 @@ setup() {
   assert_success
 }
 
-@test "init.sh builds via the shared builder and excludes .md-search from git" {
+@test "init.sh builds via the shared builder and sweeps a legacy .md-search" {
   run grep -q '_devbot_md_search_build' "${MODULE_DIR}/init.sh"
   assert_success
   run grep -q '\.md-search' "${MODULE_DIR}/init.sh"
   assert_success
   run grep -q 'DEVBOT - md-search' "${MODULE_DIR}/init.sh"
+  assert_success
+  run grep -q '_remove_gitignore_section' "${MODULE_DIR}/init.sh"
   assert_success
 }
 
@@ -112,6 +114,8 @@ PY
   assert_success
   run grep -q 'default' "${skill}"
   assert_success
-  run grep -q '\.md-search/index\.db' "${skill}"
+  run grep -q 'storage/\.md-search/projects/<project>\.db' "${skill}"
+  assert_success
+  run grep -q 'storage/\.md-search/index\.db' "${skill}"
   assert_success
 }

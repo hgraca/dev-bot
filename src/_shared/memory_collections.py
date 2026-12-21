@@ -26,7 +26,8 @@ Output (stdout, JSON):
   {"collections": [
     {"key": "project", "path": "/abs/memory", "semantic": false,
      "physical": "my-project", "kind": "project", "source": "default",
-     "exists": true, "index": "/abs/.mdctx/context-index.json"},
+     "exists": true,
+     "index": "<root>/storage/.md-search/projects/my-project.db"},
     ...
   ]}
 

@@ -42,9 +42,12 @@ Each corpus gets its own SQLite index (md-search does not follow symlinks):
 
 | Corpus                                   | Docs root                                 | Index file                                                      |
 | ---------------------------------------- | ----------------------------------------- | --------------------------------------------------------------- |
-| Project latent corpus (per project)      | `<project>/<devbot-dir>/memory/latent`    | `<project>/.md-search/index.db`                                 |
+| Project latent corpus (per project)      | `<project>/<devbot-dir>/memory/latent`    | `${DEV_BOT_ROOT}/storage/.md-search/projects/<project>.db`      |
 | Shared global store (one, under dev-bot) | `${DEV_BOT_ROOT}/storage/global-memories` | `${DEV_BOT_ROOT}/storage/.md-search/index.db`                   |
 | Custom collection (per corpus path)      | the configured `path`                     | `${DEV_BOT_ROOT}/storage/.md-search/collections/<path-hash>.db` |
+
+`<project>` is the registered project's directory name; a linked worktree and
+a duplicate registered basename each get a path-digest suffix.
 
 An overridden `memory_collections.global.path` gets its own index under
 `collections/`. All index homes are gitignored.
