@@ -176,7 +176,7 @@ make.md 3
 packaging-checks.md 24
 php.md 12
 shell-checks.md 28
-storage-checks.md 28
+storage-checks.md 29
 test-checks.md 31
 ui-checks.md 14
 INVENTORY

@@ -7,7 +7,7 @@ description: "Review checks: schema, serialized shapes, records, caches and quer
 
 Read when the diff changes what is persisted or how it is read back.
 
-Numbered 1..28 within this file. Report a finding with the check's
+Numbered 1..29 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **Migration correctness** — `down()` must restore the **exact prior schema** (including nullability/index changes); run precondition checks **before destructive operations** (MySQL DDL commits per statement); document intentional asymmetry.
@@ -208,3 +208,10 @@ own text, not its number, because numbers differ between slices.
 - Refresh every field the expiry predicate reads on each write that claims the row — or have the sweep decide from the references that keep it alive rather than from age — and keep the opposite case working: a row nothing references is still expired.
 - Test the reuse path: an old row re-claimed by a new operation survives the next sweep while its reference is live.
 - WARNING; BLOCKER when the sweep deletes a record protecting live data or state.
+
+29. **A join or membership test against a distributed table uses the store's global form** — when a query joins two distributed tables or filters a distributed table by a set drawn from another:
+
+- Check how the store executes the join: a plain join of two distributed tables is pushed down per shard (or rejected as a double-distributed join), so rows whose join key lives on another shard never meet and the result silently undercounts — while a single-shard or single-node setup returns the right answer, which is why testing there never sees it. Use the store's cross-shard form (`GLOBAL IN (SELECT ...)`, a `GLOBAL` join) and match the pattern the store's existing queries already use rather than relying on key co-location.
+- A shard added later turns a co-located join into a wrong answer with no change to the query, so verify against the store's real topology rather than the test fixtures alone.
+- Filter the lookup subquery by the same leading discriminators as the main query (partition, tenant or environment column), so the distributed lookup is pruned instead of scanned in full.
+- WARNING; BLOCKER when the silently missed rows change a count, a list or a decision.
