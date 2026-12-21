@@ -823,6 +823,47 @@ LOG
   assert_success
 }
 
+# ── _remove_gitignore_section ────────────────────────────────────────────────
+
+@test "_remove_gitignore_section removes the marked section and keeps the rest" {
+  local f="${TEST_TEMP}/exclude"
+  printf 'keep-me\n# >>> T\none/\n# <<< T\nalso-keep\n' > "${f}"
+
+  _remove_gitignore_section "${f}" "# >>> T" "# <<< T"
+
+  assert_equal "$(cat "${f}")" $'keep-me\nalso-keep'
+}
+
+@test "_remove_gitignore_section returns 1 when the section or file is absent" {
+  local f="${TEST_TEMP}/exclude"
+  run _remove_gitignore_section "${f}" "# >>> T" "# <<< T"
+  assert_failure
+  printf 'other\n' > "${f}"
+  run _remove_gitignore_section "${f}" "# >>> T" "# <<< T"
+  assert_failure
+  assert_equal "$(cat "${f}")" "other"
+}
+
+@test "_remove_gitignore_section leaves an unbalanced section alone" {
+  local f="${TEST_TEMP}/exclude"
+  printf 'keep\n# >>> T\none/\n*.swp\n' > "${f}"
+
+  run _remove_gitignore_section "${f}" "# >>> T" "# <<< T"
+
+  assert_failure
+  assert_equal "$(cat "${f}")" $'keep\n# >>> T\none/\n*.swp'
+}
+
+@test "_remove_gitignore_section keeps the rest after a duplicate start marker" {
+  local f="${TEST_TEMP}/exclude"
+  printf 'keep\n# >>> T\none/\n# <<< T\ntail\n# >>> T\nafter-orphan\n' > "${f}"
+
+  run _remove_gitignore_section "${f}" "# >>> T" "# <<< T"
+
+  assert_success
+  assert_equal "$(cat "${f}")" $'keep\ntail\n# >>> T\nafter-orphan'
+}
+
 @test "_devbot_governing_project resolves a child to its polyrepo in a polyrepo session" {
   local sb="${TEST_TEMP}/governing"
   local poly="${sb}/poly" child="${sb}/child"

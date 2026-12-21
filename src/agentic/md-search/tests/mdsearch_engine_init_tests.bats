@@ -2,7 +2,7 @@
 # =============================================================================
 # src/agentic/md-search/tests/mdsearch_engine_init_tests.bats
 # Tests for the md-search engine's init paths with a stub binary:
-#   - md-search/init.sh builds the project index and excludes .md-search
+#   - md-search/init.sh builds the project index into storage, sweeps legacy
 #   - memory/init.sh builds the shared global index when md-search is selected
 # =============================================================================
 
@@ -90,7 +90,8 @@ teardown() {
 # Every init warms the embedding model (index) and reranker (search --rerank)
 # before the project/global index call — lines 0 and 1.
 _project_build_line() {
-  printf 'index %s --db-path %s' "$PROJECT/.agents/memory/latent" "$PROJECT/.md-search/index.db"
+  printf 'index %s --db-path %s' "$PROJECT/.agents/memory/latent" \
+    "$DEV_ROOT/storage/.md-search/projects/$(basename "$PROJECT").db"
 }
 
 @test "md-search init.sh warms the models and builds the project index" {
@@ -98,13 +99,43 @@ _project_build_line() {
   run bash "${MODULE_DIR}/init.sh" "$PROJECT"
   assert_success
   assert_output --partial "md-search project index written"
-  [[ -f "$PROJECT/.md-search/index.db" ]] || fail "project index not written"
+  [[ -f "$DEV_ROOT/storage/.md-search/projects/$(basename "$PROJECT").db" ]] \
+    || fail "project index not written"
   run cat "$CALL_LOG"
   [[ "$(wc -l < "$CALL_LOG" | tr -d ' ')" -eq 3 ]] || fail "expected embedding + reranker warm-up + project build calls"
   assert_line --index 1 --partial "search model warm-up --rerank"
   assert_line --index 2 "$(_project_build_line)"
+  [ ! -d "$PROJECT/.md-search" ] || fail "wrote a .md-search dir into the checkout"
   run grep -q '^\.md-search$' "$PROJECT/.git/info/exclude"
+  assert_failure
+}
+
+@test "md-search init.sh removes a legacy in-checkout .md-search index" {
+  git -C "$PROJECT" init -q
+  mkdir -p "$PROJECT/.md-search"
+  printf 'stale\n' > "$PROJECT/.md-search/index.db"
+  printf '%s\n' '# >>> DEVBOT - md-search' '.md-search' '# <<< DEVBOT - md-search' \
+    >> "$PROJECT/.git/info/exclude"
+
+  run bash "${MODULE_DIR}/init.sh" "$PROJECT"
   assert_success
+  assert_output --partial "Removed legacy"
+  [ ! -e "$PROJECT/.md-search/index.db" ] || fail "legacy index survived"
+  [ ! -d "$PROJECT/.md-search" ] || fail "empty legacy .md-search dir survived"
+  run grep -q '# >>> DEVBOT - md-search' "$PROJECT/.git/info/exclude"
+  assert_failure
+}
+
+@test "md-search init.sh keeps unrelated files in a legacy .md-search dir" {
+  git -C "$PROJECT" init -q
+  mkdir -p "$PROJECT/.md-search"
+  printf 'stale\n' > "$PROJECT/.md-search/index.db"
+  printf 'mine\n' > "$PROJECT/.md-search/notes.txt"
+
+  run bash "${MODULE_DIR}/init.sh" "$PROJECT"
+  assert_success
+  [ ! -e "$PROJECT/.md-search/index.db" ] || fail "legacy index survived"
+  [ -f "$PROJECT/.md-search/notes.txt" ] || fail "unrelated file was deleted"
 }
 
 @test "md-search init.sh fails loudly when the model cannot be prepared" {

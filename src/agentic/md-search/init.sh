@@ -7,9 +7,8 @@
 # over a SQLite vector index). This init script:
 #   1. Checks the md-search CLI is installed
 #   2. Builds an incremental index over <devbot-dir>/memory/latent, written to
-#      <project>/.md-search/index.db
-#   3. Excludes the project's .md-search/ dir from git (.git/info/exclude) so
-#      the generated SQLite index is never committed
+#      ${DEV_BOT_ROOT}/storage/.md-search/projects/<project>.db
+#   3. Removes a legacy in-checkout <project>/.md-search index and its exclude
 #
 # The shared global store (DEV_BOT_ROOT/storage/global-memories) is indexed by
 # the memory module's init.sh (it owns that store); this script covers only the
@@ -58,7 +57,7 @@ CONVENTIONAL_MEMORY="${PROJECT_DIR}/${DEVBOT_DIR}/memory/latent"
 MEMORY_DIR="$(_devbot_memory_collection_field "${PROJECT_DIR}" project path)"
 [[ -n "${MEMORY_DIR}" ]] || MEMORY_DIR="${CONVENTIONAL_MEMORY}"
 INDEX_FILE="$(_devbot_memory_collection_field "${PROJECT_DIR}" project index)"
-[[ -n "${INDEX_FILE}" ]] || INDEX_FILE="${PROJECT_DIR}/.md-search/index.db"
+[[ -n "${INDEX_FILE}" ]] || INDEX_FILE="${DEV_BOT_ROOT}/storage/.md-search/projects/$(basename "${PROJECT_DIR}").db"
 
 if [[ ! -d "${MEMORY_DIR}" ]]; then
   if [[ "${MEMORY_DIR}" == "${CONVENTIONAL_MEMORY}" ]]; then
@@ -75,6 +74,8 @@ else
 fi
 
 # ── Build project index ───────────────────────────────────────────────────────
+
+mkdir -p "$(dirname "${INDEX_FILE}")"
 
 _header_3 "Building md-search project index"
 
@@ -94,20 +95,30 @@ else
   fi
 fi
 
-# ── Exclude .md-search from git ───────────────────────────────────────────────
+# ── Remove a legacy in-checkout index ─────────────────────────────────────────
 
-# The index DB is a generated artifact — exclude it from the repo via the
-# local (non-committed) .git/info/exclude, same pattern as the memory module's
-# vault exclusion. Only meaningful when the project is a git repo.
-if [[ -e "${PROJECT_DIR}/.git" ]] || git -C "${PROJECT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
-  if _upsert_gitignore_section "$(_devbot_git_exclude_path "${PROJECT_DIR}")" \
-    "# >>> DEVBOT - md-search" \
-    "# <<< DEVBOT - md-search" \
-    ".md-search"
-  then
-    _ok ".git/info/exclude updated (.md-search)"
+# The index lives in dev-bot storage now, so an older install's
+# <project>/.md-search/index.db is stale. Only the generated file is ours to
+# remove; the directory goes only when that leaves it empty.
+if [[ -f "${PROJECT_DIR}/.md-search/index.db" ]]; then
+  if rm -f "${PROJECT_DIR}/.md-search/index.db" 2>/dev/null; then
+    _ok "Removed legacy ${PROJECT_DIR}/.md-search/index.db"
   else
-    _skip ".git/info/exclude upsert failed"
+    _warn "Could not remove legacy ${PROJECT_DIR}/.md-search/index.db"
+  fi
+fi
+if [[ -d "${PROJECT_DIR}/.md-search" && -z "$(ls -A "${PROJECT_DIR}/.md-search" 2>/dev/null)" ]]; then
+  rmdir "${PROJECT_DIR}/.md-search" 2>/dev/null && _ok "Removed empty ${PROJECT_DIR}/.md-search"
+fi
+
+if [[ -e "${PROJECT_DIR}/.git" ]] || git -C "${PROJECT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
+  if _remove_gitignore_section "$(_devbot_git_exclude_path "${PROJECT_DIR}")" \
+    "# >>> DEVBOT - md-search" \
+    "# <<< DEVBOT - md-search"
+  then
+    _ok ".git/info/exclude updated (.md-search section removed)"
+  else
+    _skip ".git/info/exclude has no .md-search section"
   fi
 fi
 

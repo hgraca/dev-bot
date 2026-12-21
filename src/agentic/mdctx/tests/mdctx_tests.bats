@@ -213,6 +213,8 @@ _setup_sandbox() {
     esac
   done
   export PATH="${MOCKBIN}:${dirs#:}"
+  # Sandbox devbot root: the project index is built into its storage.
+  export DEV_BOT_ROOT="${SANDBOX}/devroot"
 }
 
 _mock_npm() {
@@ -371,10 +373,45 @@ MOCK
 
   assert_success
   run cat "${MDCTX_ARGS_FILE}"
-  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json\.tmp$'
-  [ -d "${PROJECT_DIR}/.mdctx" ]
+  assert_output --regexp "^build .*/.agents/memory/latent -o ${DEV_BOT_ROOT}/storage/\.mdctx/projects/$(basename "${PROJECT_DIR}")\.json\.tmp$"
+  [ -f "${DEV_BOT_ROOT}/storage/.mdctx/projects/$(basename "${PROJECT_DIR}").json" ]
+  [ ! -d "${PROJECT_DIR}/.mdctx" ] || fail "wrote a .mdctx dir into the checkout"
   run grep -q '^\.mdctx$' "${PROJECT_DIR}/.git/info/exclude"
+  assert_failure
+}
+
+@test "init.sh: removes a legacy in-checkout .mdctx index" {
+  _setup_sandbox
+  _mock_mdctx_cli
+  _setup_project
+  mkdir -p "${PROJECT_DIR}/.mdctx" "${PROJECT_DIR}/.git/info"
+  printf 'stale\n' > "${PROJECT_DIR}/.mdctx/context-index.json"
+  printf '%s\n' '# >>> DEVBOT - mdctx' '.mdctx' '# <<< DEVBOT - mdctx' \
+    >> "${PROJECT_DIR}/.git/info/exclude"
+
+  run bash "$MODULE_DIR/init.sh" "${PROJECT_DIR}"
+
   assert_success
+  assert_output --partial "Removed legacy"
+  [ ! -e "${PROJECT_DIR}/.mdctx/context-index.json" ] || fail "legacy index survived"
+  [ ! -d "${PROJECT_DIR}/.mdctx" ] || fail "empty legacy .mdctx dir survived"
+  run grep -q '# >>> DEVBOT - mdctx' "${PROJECT_DIR}/.git/info/exclude"
+  assert_failure
+}
+
+@test "init.sh: keeps unrelated files in a legacy .mdctx dir" {
+  _setup_sandbox
+  _mock_mdctx_cli
+  _setup_project
+  mkdir -p "${PROJECT_DIR}/.mdctx"
+  printf 'stale\n' > "${PROJECT_DIR}/.mdctx/context-index.json"
+  printf 'mine\n' > "${PROJECT_DIR}/.mdctx/notes.txt"
+
+  run bash "$MODULE_DIR/init.sh" "${PROJECT_DIR}"
+
+  assert_success
+  [ ! -e "${PROJECT_DIR}/.mdctx/context-index.json" ] || fail "legacy index survived"
+  [ -f "${PROJECT_DIR}/.mdctx/notes.txt" ] || fail "unrelated file was deleted"
 }
 
 @test "init.sh: skips the build while another process holds the index lock" {
@@ -416,8 +453,8 @@ HOLD
   assert_success
   [ -d "${PROJECT_DIR}/.agents/memory/latent" ]
   run cat "${MDCTX_ARGS_FILE}"
-  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json\.tmp$'
-  [ -d "${PROJECT_DIR}/.mdctx" ]
+  assert_output --regexp "^build .*/.agents/memory/latent -o ${DEV_BOT_ROOT}/storage/\.mdctx/projects/$(basename "${PROJECT_DIR}")\.json\.tmp$"
+  [ -f "${DEV_BOT_ROOT}/storage/.mdctx/projects/$(basename "${PROJECT_DIR}").json" ]
 }
 
 @test "init.sh: installs mdctx when the CLI is missing" {
@@ -453,7 +490,7 @@ MOCK
   run cat "${NPM_ARGS_FILE}"
   assert_output --regexp '^install -g mdctx$'
   run cat "${MDCTX_ARGS_FILE}"
-  assert_output --regexp '^build .*/.agents/memory/latent -o .*/\.mdctx/context-index\.json\.tmp$'
+  assert_output --regexp "^build .*/.agents/memory/latent -o ${DEV_BOT_ROOT}/storage/\.mdctx/projects/$(basename "${PROJECT_DIR}")\.json\.tmp$"
 }
 
 @test "init.sh: fails loudly when mdctx cannot be installed" {

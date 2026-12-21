@@ -7,10 +7,9 @@
 # markdown files. This init script:
 #   1. Checks the mdctx CLI is installed
 #   2. Builds an incremental index over <devbot-dir>/memory/latent, written to
-#      <project>/.mdctx/context-index.json (explicit -o — the index must never
-#      pollute the latent corpus it indexes)
-#   3. Excludes the project's .mdctx/ dir from git (.git/info/exclude) so the
-#      generated index JSON is never committed
+#      ${DEV_BOT_ROOT}/storage/.mdctx/projects/<project>.json (explicit -o — the
+#      index must never pollute the latent corpus it indexes)
+#   3. Removes a legacy in-checkout <project>/.mdctx index and its exclude
 #
 # The shared global store (DEV_BOT_ROOT/storage/global-memories) is indexed by
 # the memory module's init.sh (it owns that store); this script covers only the
@@ -51,7 +50,7 @@ CONVENTIONAL_MEMORY="${PROJECT_DIR}/${DEVBOT_DIR}/memory/latent"
 MEMORY_DIR="$(_devbot_memory_collection_field "${PROJECT_DIR}" project path)"
 [[ -n "${MEMORY_DIR}" ]] || MEMORY_DIR="${CONVENTIONAL_MEMORY}"
 INDEX_FILE="$(_devbot_memory_collection_field "${PROJECT_DIR}" project index)"
-[[ -n "${INDEX_FILE}" ]] || INDEX_FILE="${PROJECT_DIR}/.mdctx/context-index.json"
+[[ -n "${INDEX_FILE}" ]] || INDEX_FILE="${DEV_BOT_ROOT}/storage/.mdctx/projects/$(basename "${PROJECT_DIR}").json"
 
 if [[ ! -d "${MEMORY_DIR}" ]]; then
   if [[ "${MEMORY_DIR}" == "${CONVENTIONAL_MEMORY}" ]]; then
@@ -91,20 +90,30 @@ else
   fi
 fi
 
-# ── Exclude .mdctx from git ───────────────────────────────────────────────────
+# ── Remove a legacy in-checkout index ─────────────────────────────────────────
 
-# The index JSON is a generated artifact — exclude it from the repo via the
-# local (non-committed) .git/info/exclude, same pattern as the memory module's
-# vault exclusion. Only meaningful when the project is a git repo.
-if [[ -e "${PROJECT_DIR}/.git" ]] || git -C "${PROJECT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
-  if _upsert_gitignore_section "$(_devbot_git_exclude_path "${PROJECT_DIR}")" \
-    "# >>> DEVBOT - mdctx" \
-    "# <<< DEVBOT - mdctx" \
-    ".mdctx"
-  then
-    _ok ".git/info/exclude updated (.mdctx)"
+# The index lives in dev-bot storage now, so an older install's
+# <project>/.mdctx/context-index.json is stale. Only the generated file is ours
+# to remove; the directory goes only when that leaves it empty.
+if [[ -f "${PROJECT_DIR}/.mdctx/context-index.json" ]]; then
+  if rm -f "${PROJECT_DIR}/.mdctx/context-index.json" 2>/dev/null; then
+    _ok "Removed legacy ${PROJECT_DIR}/.mdctx/context-index.json"
   else
-    _skip ".git/info/exclude upsert failed"
+    _warn "Could not remove legacy ${PROJECT_DIR}/.mdctx/context-index.json"
+  fi
+fi
+if [[ -d "${PROJECT_DIR}/.mdctx" && -z "$(ls -A "${PROJECT_DIR}/.mdctx" 2>/dev/null)" ]]; then
+  rmdir "${PROJECT_DIR}/.mdctx" 2>/dev/null && _ok "Removed empty ${PROJECT_DIR}/.mdctx"
+fi
+
+if [[ -e "${PROJECT_DIR}/.git" ]] || git -C "${PROJECT_DIR}" rev-parse --git-dir >/dev/null 2>&1; then
+  if _remove_gitignore_section "$(_devbot_git_exclude_path "${PROJECT_DIR}")" \
+    "# >>> DEVBOT - mdctx" \
+    "# <<< DEVBOT - mdctx"
+  then
+    _ok ".git/info/exclude updated (.mdctx section removed)"
+  else
+    _skip ".git/info/exclude has no .mdctx section"
   fi
 fi
 

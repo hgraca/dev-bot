@@ -3931,6 +3931,43 @@ _upsert_section_impl() {
   mv "${tmpfile}" "${file}"
 }
 
+# ── gitignore/exclude section removal ─────────────────────────────────────────
+#
+# Usage:  _remove_gitignore_section <file> <start_marker> <end_marker>
+# Removes the marked section (markers included) when present; returns 1 when
+# the file or the section is absent so the caller need not stitch a condition.
+
+_remove_gitignore_section() {
+  local file="$1"
+  local marker_start="$2"
+  local marker_end="$3"
+
+  [[ -f "${file}" ]] || return 1
+  grep -Fxq "${marker_start}" "${file}" || return 1
+  # Only the first balanced section is removed: a hand-edited file with a
+  # duplicate or orphan marker keeps everything outside that pair.
+  local start_line end_line
+  start_line="$(grep -nFx "${marker_start}" "${file}" | head -1 | cut -d: -f1)"
+  end_line="$(grep -nFx "${marker_end}" "${file}" | awk -F: -v s="${start_line}" '$1 > s { print $1; exit }')"
+  [[ -n "${end_line}" ]] || return 1
+
+  local tmpfile line_no=0
+  tmpfile="$(mktemp "${TMPDIR:-/tmp}/devbot.XXXXXX")"
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line_no=$((line_no + 1))
+    if [[ ${line_no} -ge ${start_line} && ${line_no} -le ${end_line} ]]; then
+      continue
+    fi
+    echo "${line}" >> "${tmpfile}"
+  done < "${file}"
+
+  local mode
+  mode="$(stat -c %a "${file}" 2>/dev/null || stat -f %Lp "${file}" 2>/dev/null || true)"
+  [[ -n "${mode}" ]] && chmod "${mode}" "${tmpfile}" 2>/dev/null || true
+
+  mv "${tmpfile}" "${file}"
+}
+
 # Repo-local exclude file; resolved through git so a
 # linked worktree writes the shared info/exclude.
 # A nested dir resolves to the enclosing repo's exclude — the file git reads —
