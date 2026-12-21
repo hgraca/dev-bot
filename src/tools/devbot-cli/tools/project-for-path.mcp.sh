@@ -129,7 +129,6 @@ WORKSPACE_DEFAULTS = {
     "allow_force_push": "false",
 }
 
-PROJECT_CONFIG = os.path.join(owner, ".devbot.project.jsonc")
 
 
 def _get(config_file, name):
@@ -154,7 +153,11 @@ def resolve_scalar(name):
     serves _devbot_get_config and the devbot-cli / memory Python tools.
     """
     return resolve_project.resolve_setting(
-        config_path, owner, name, DEFAULTS.get(name, "")
+        config_path,
+        owner,
+        name,
+        DEFAULTS.get(name, ""),
+        session_root=session_root,
     )
 
 
@@ -166,8 +169,15 @@ def resolve_workspace(name):
         name,
         WORKSPACE_DEFAULTS.get(name, ""),
         section="workspace",
+        session_root=session_root,
     )
     return as_text(value)
+
+
+def governing_config():
+    """The project config that governs the owner — a child reads the polyrepo's."""
+    governing = resolve_project.governing_project(owner, config_path, session_root)
+    return os.path.join(governing, ".devbot.project.jsonc")
 
 
 def resolve_datasources():
@@ -177,14 +187,14 @@ def resolve_datasources():
     (see docs/configuration.md), so it must never stand in for the project's
     list.
     """
-    value = _get(PROJECT_CONFIG, "datasources")
+    value = _get(governing_config(), "datasources")
     return value if isinstance(value, list) else []
 
 
 def resolve_modules():
     """Per-key merge, the project value winning (matches _devbot_get_disabled_modules)."""
     merged = {}
-    for candidate in (config_path, PROJECT_CONFIG):
+    for candidate in (config_path, governing_config()):
         value = _get(candidate, "modules")
         if isinstance(value, dict):
             merged.update(value)

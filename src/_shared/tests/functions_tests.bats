@@ -823,6 +823,45 @@ LOG
   assert_success
 }
 
+@test "_devbot_governing_project resolves a child to its polyrepo in a polyrepo session" {
+  local sb="${TEST_TEMP}/governing"
+  local poly="${sb}/poly" child="${sb}/child"
+  mkdir -p "${poly}" "${child}"
+  printf '{ "workspace": { "type": "polyrepo" } }\n' > "${poly}/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "${poly}" "${child}" > "${sb}/global.jsonc"
+
+  run env DEV_BOT_GLOBAL_CONFIG="${sb}/global.jsonc" bash -c \
+    "cd '${poly}' && source '${PROJECT_ROOT}/src/_shared/functions.sh' && _devbot_governing_project '${child}'"
+  assert_success
+  assert_output "${poly}"
+
+  run env DEV_BOT_GLOBAL_CONFIG="${sb}/global.jsonc" bash -c \
+    "cd '${child}' && source '${PROJECT_ROOT}/src/_shared/functions.sh' && _devbot_governing_project '${child}'"
+  assert_success
+  assert_output "${child}"
+}
+
+@test "_devbot_prune_memories_detached writes its marker under the governing polyrepo" {
+  local sb="${TEST_TEMP}/prune"
+  local poly="${sb}/poly" child="${sb}/child"
+  mkdir -p "${poly}" "${child}/.agents/memory/latent" "${sb}/bin"
+  printf '{ "workspace": { "type": "polyrepo" } }\n' > "${poly}/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "${poly}" "${child}" > "${sb}/global.jsonc"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${sb}/bin/md-search"
+  chmod +x "${sb}/bin/md-search"
+
+  run env PATH="${sb}/bin:${PATH}" \
+    DEV_BOT_ROOT="${sb}/devroot" \
+    DEV_BOT_GLOBAL_CONFIG="${sb}/global.jsonc" \
+    DEVBOT_MEMORY_SEARCH_PROVIDER=md-search \
+    bash -c "cd '${poly}' && source '${PROJECT_ROOT}/src/_shared/functions.sh' && _devbot_prune_memories_detached '${child}' 'test'"
+
+  assert_success
+  [ -f "${poly}/.agents/logs/memory-index.log" ] || fail "no marker under the governing polyrepo"
+  grep -q 'reindex-memories-prune-start' "${poly}/.agents/logs/memory-index.log"
+  [ ! -e "${child}/.agents/logs/memory-index.log" ] || fail "marker written into the child"
+}
+
 @test "_devbot_rotate_session_logs caps an oversized tools-grades.csv" {
   local proj="${TEST_TEMP}/proj-grades"
   mkdir -p "${proj}/.agents/logs"

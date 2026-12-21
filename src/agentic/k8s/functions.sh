@@ -12,10 +12,11 @@ source "$MODULE_DIR/../../_shared/functions.sh"
 # k8s module also matches it against cluster names to pick a default context, so
 # it is read raw here — quoting and folding belong to the slug below.
 #
-# Reads PROJECT_DIR, PROJECT_CONFIG and READER from the caller.
+# Reads PROJECT_DIR, IDENTITY_CONFIG and READER from the caller. Identity stays
+# the project's own config even when a polyrepo governs its settings.
 _project_name() {
   local name
-  name="$(python3 "${READER}" "${PROJECT_CONFIG}" project_name 2>/dev/null || true)"
+  name="$(python3 "${READER}" "${IDENTITY_CONFIG}" project_name 2>/dev/null || true)"
   if [[ -z "${name}" || "${name}" == "null" ]]; then
     name="$(basename "${PROJECT_DIR}")"
   fi
@@ -23,8 +24,8 @@ _project_name() {
 }
 
 # The generated kubeconfig's filename, shared by init.sh (which writes it) and
-# kctl.sh (which resolves it). Reads PROJECT_DIR, PROJECT_CONFIG and READER from
-# the caller — both set those before calling.
+# kctl.sh (which resolves it). Reads PROJECT_DIR, IDENTITY_CONFIG and READER
+# from the caller — both set those before calling.
 #
 # The project name becomes a filename, so anything outside the kubeconfig-safe
 # alphabet is folded to '-' rather than rejected: the slug labels a generated

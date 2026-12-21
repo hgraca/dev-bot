@@ -369,6 +369,28 @@ _devbot_get_config() {
     --config "$(_devbot_global_config)" 2>/dev/null || true
 }
 
+# _devbot_governing_project <project_dir>
+#   The project whose config governs <project_dir>: a registered child of a
+#   polyrepo resolves to the polyrepo, anything else to itself.
+_devbot_governing_project() {
+  local project_dir="${1:-$(pwd)}"
+  local shared_dir governing=""
+  shared_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  governing="$(python3 "${shared_dir}/resolve_project.py" --governing "${project_dir}" \
+    --config "$(_devbot_global_config)" 2>/dev/null || true)"
+  [[ -n "${governing}" ]] || governing="${project_dir}"
+  printf '%s' "${governing}"
+}
+
+# _devbot_project_config_path <project_dir>
+#   The project config that governs <project_dir>: a registered child of a
+#   polyrepo reads the polyrepo's config. Prints the path whether or not it
+#   exists, so callers keep their own `-f` tests.
+_devbot_project_config_path() {
+  local project_dir="${1:-$(pwd)}"
+  printf '%s/.devbot.project.jsonc' "$(_devbot_governing_project "${project_dir}")"
+}
+
 # _devbot_get_workspace_config <key> [project_dir]
 #   Effective value of `workspace.<key>`, with the same project-first,
 #   global-fallback precedence as _devbot_get_config. The global config carries
@@ -1464,8 +1486,8 @@ _devbot_check_session_logs() {
 #       30s connect budget for the two heaviest servers (audit-35 FAIL).
 #   The prune tool (reindex-memories.mcp.sh prune) backgrounds + disowns the
 #   engine itself; this helper additionally detaches the invocation from
-#   start.sh and writes a marker line so audits can cross-check
-#   `.agents/logs/memory-index.log` (engine-agnostic name — qmd and mdctx).
+#   start.sh and writes a marker line so audits can cross-check the governing
+#   project's `<devbot-dir>/logs/memory-index.log` (engine-agnostic name).
 #   Fail-open and silent: no engine binary, no memory vault, or a disabled
 #   memory module means "no prune needed here" — it never blocks or fails the
 #   harness launch.
@@ -1504,7 +1526,11 @@ _devbot_prune_memories_detached() {
   tool="${shared_dir}/../agentic/memory/tools/reindex-memories/reindex-memories.mcp.sh"
   [[ -f "${tool}" ]] || return 0
 
-  local logs_dir="${project_dir}/.agents/logs"
+  # Runtime state belongs to the governing project (a polyrepo child logs under
+  # the polyrepo), matching the reindex engine's own log destination.
+  local governing logs_dir
+  governing="$(_devbot_governing_project "${project_dir}")"
+  logs_dir="${governing}/$(_devbot_get_project_dir "${governing}")/logs"
   mkdir -p "${logs_dir}" 2>/dev/null || return 0
 
   # Marker line (synchronous) so a session can prove the prune fired; the
@@ -2317,8 +2343,12 @@ _devbot_module_flag() {
   if [[ -n "${explicit}" ]]; then
     value="$(python3 "${reader}" "${explicit}" modules "${name}" 2>/dev/null || true)"
   else
-    if [[ -n "${project_dir}" && -f "${project_dir}/.devbot.project.jsonc" ]]; then
-      value="$(python3 "${reader}" "${project_dir}/.devbot.project.jsonc" modules "${name}" 2>/dev/null || true)"
+    if [[ -n "${project_dir}" ]]; then
+      local project_config
+      project_config="$(_devbot_project_config_path "${project_dir}")"
+      if [[ -f "${project_config}" ]]; then
+        value="$(python3 "${reader}" "${project_config}" modules "${name}" 2>/dev/null || true)"
+      fi
     fi
     if [[ -z "${value}" ]]; then
       value="$(python3 "${reader}" "$(_devbot_global_config)" modules "${name}" 2>/dev/null || true)"

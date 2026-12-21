@@ -82,6 +82,25 @@ _runtime_modules() {
   assert_success
 }
 
+@test "a polyrepo session's child reads its module flags from the polyrepo config" {
+  local poly="${SANDBOX}/poly" child="${SANDBOX}/child"
+  mkdir -p "${poly}" "${child}"
+  printf '{"workspace": {"type": "polyrepo"}, "modules": {"herdr": true}}\n' \
+    > "${poly}/.devbot.project.jsonc"
+  printf '{"modules": {"herdr": false}}\n' > "${child}/.devbot.project.jsonc"
+  printf '{"projects": ["%s", "%s"]}\n' "${poly}" "${child}" > "${DEV_BOT_GLOBAL_CONFIG}"
+
+  cd "${poly}"
+  run _devbot_module_flag herdr "${child}"
+  assert_success
+  assert_output "true"
+
+  cd "${child}"
+  run _devbot_module_flag herdr "${child}"
+  assert_success
+  assert_output "false"
+}
+
 @test "the gate needs no jq" {
   # jq is not a prerequisite; a missing parser must not read as "enabled".
   _runtime_modules '"herdr": false'

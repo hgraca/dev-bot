@@ -24,7 +24,7 @@ setup() {
   UNREGISTERED="${SANDBOX}/outside"
   GLOBAL="${SANDBOX}/global.jsonc"
 
-  mkdir -p "${A}/.agents/memory/active/sub" "${B}/.devbot-memory/memory/active" "${C}" "${D}/.agents/memory/active" "${S}/.agents/memory/active" "${UNREGISTERED}"
+  mkdir -p "${A}/.agents/memory/active/sub" "${B}/.devbot-memory/memory/active" "${B}/.agents/memory/active" "${C}" "${D}/.agents/memory/active" "${S}/.agents/memory/active" "${UNREGISTERED}"
 
   printf '# Proj A rules\n' > "${A}/AGENTS.md"
   printf '# A claude rules\n' > "${A}/CLAUDE.md"
@@ -40,6 +40,7 @@ setup() {
   printf '{ "devbot_dir": 42 }\n' > "${D}/.devbot.project.jsonc"
 
   printf '# B claude rules\n' > "${B}/CLAUDE.md"
+  printf '# B governed rule\n' > "${B}/.agents/memory/active/governed.md"
   printf '# B project facts\n' > "${B}/.devbot-memory/memory/active/project.md"
   printf '{ "devbot_dir": ".devbot-memory" }\n' > "${B}/.devbot.project.jsonc"
 
@@ -122,8 +123,31 @@ line_of() {
   assert_output --partial "**Path:** ${B}"
 }
 
-@test "project-memory: reads the owner's custom devbot_dir" {
+@test "project-memory: a polyrepo session's child ignores its own devbot_dir" {
+  cd "${S}" || return 1
   run_tool "${B}/src/file.ts"
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_output --partial "### CLAUDE.md"
+  refute_output --partial "### .devbot-memory/memory/active/"
+}
+
+@test "project-memory: a child's active memory is read under the governing devbot_dir" {
+  cd "${S}" || return 1
+  run_tool "${B}/src/file.ts"
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_output --partial "### .agents/memory/active/governed.md"
+  assert_output --partial "# B governed rule"
+}
+
+@test "project-memory: reads the owner's custom devbot_dir when no polyrepo is registered" {
+  local cfg="${SANDBOX}/no-polyrepo.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "${A}" "${B}" > "${cfg}"
+
+  run bash "${TOOL}" "${B}/src/file.ts" --global-config "${cfg}"
 
   assert_success
   assert_output --partial "### .devbot-memory/memory/active/project.md"
@@ -132,7 +156,10 @@ line_of() {
 }
 
 @test "project-memory: falls back to .agents when devbot_dir is not a string" {
-  run_tool "${D}/file.ts"
+  local cfg="${SANDBOX}/no-polyrepo.jsonc"
+  printf '{ "projects": ["%s"] }\n' "${D}" > "${cfg}"
+
+  run bash "${TOOL}" "${D}/file.ts" --global-config "${cfg}"
 
   assert_success
   assert_output --partial "## Active memory for malformed-dir"

@@ -69,14 +69,39 @@ teardown() {
   assert_output "$A"
 }
 
-@test "a child's own workspace settings win over the polyrepo's" {
-  mkdir -p "$BASE/sup" "$BASE/child"
-  printf '{ "workspace": { "type": "polyrepo", "commit_memory": true, "workflow": "worktrees" } }\n' >"$BASE/sup/.devbot.project.jsonc"
+@test "an unregistered project's own workspace settings win" {
+  mkdir -p "$BASE/child"
   printf '{ "workspace": { "commit_memory": false, "workflow": "trunk" } }\n' >"$BASE/child/.devbot.project.jsonc"
   printf '{ "workspace": { "type": "repo", "commit_memory": true, "workflow": "worktrees" } }\n' >"$BASE/global.jsonc"
 
   run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
     "source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_get_workspace_config commit_memory '$BASE/child' && _devbot_get_workflow '$BASE/child'"
+  assert_success
+  assert_line --index 0 "false"
+  assert_line --index 1 "trunk"
+}
+
+@test "a polyrepo session's child ignores its own config and reads the polyrepo's" {
+  mkdir -p "$BASE/sup" "$BASE/child"
+  printf '{ "workspace": { "type": "polyrepo", "commit_memory": true, "workflow": "worktrees" } }\n' >"$BASE/sup/.devbot.project.jsonc"
+  printf '{ "workspace": { "commit_memory": false, "workflow": "trunk" } }\n' >"$BASE/child/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "$BASE/sup" "$BASE/child" >"$BASE/global.jsonc"
+
+  run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
+    "cd '$BASE/sup' && source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_get_workspace_config commit_memory '$BASE/child' && _devbot_get_workflow '$BASE/child'"
+  assert_success
+  assert_line --index 0 "true"
+  assert_line --index 1 "worktrees"
+}
+
+@test "a session in the child keeps its own config" {
+  mkdir -p "$BASE/sup" "$BASE/child"
+  printf '{ "workspace": { "type": "polyrepo", "commit_memory": true, "workflow": "worktrees" } }\n' >"$BASE/sup/.devbot.project.jsonc"
+  printf '{ "workspace": { "commit_memory": false, "workflow": "trunk" } }\n' >"$BASE/child/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "$BASE/sup" "$BASE/child" >"$BASE/global.jsonc"
+
+  run env -u DEV_BOT_ROOT DEV_BOT_GLOBAL_CONFIG="$BASE/global.jsonc" bash -c \
+    "cd '$BASE/child' && source '$PROJECT_ROOT/src/_shared/functions.sh' && _devbot_get_workspace_config commit_memory '$BASE/child' && _devbot_get_workflow '$BASE/child'"
   assert_success
   assert_line --index 0 "false"
   assert_line --index 1 "trunk"

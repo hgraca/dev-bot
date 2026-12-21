@@ -34,7 +34,9 @@ export DEV_BOT_ROOT
 source "${MODULE_DIR}/functions.sh"
 
 PROJECT_DIR="$(cd "${1:-$(pwd)}" && pwd)"
-PROJECT_CONFIG="${PROJECT_DIR}/.devbot.project.jsonc"
+PROJECT_CONFIG="$(_devbot_project_config_path "${PROJECT_DIR}")"
+# shellcheck disable=SC2034  # read by _project_name in k8s/functions.sh
+IDENTITY_CONFIG="${PROJECT_DIR}/.devbot.project.jsonc"
 READER="${MODULE_DIR}/../../_shared/read_jsonc.py"
 
 # `kubectl.clusters` in the global config is the catalogue; each project names

@@ -39,7 +39,8 @@ KAFKA_RUNTIME_DIR="${KAFKA_RUNTIME_DIR:-${DEV_BOT_ROOT}/storage/kafka}"
 
 # The connection names this project opted into (a JSON array in its config).
 _kafka_selected() {
-  local config="${1:-$(pwd)}/.devbot.project.jsonc"
+  local project_dir="${1:-$(pwd)}" config
+  config="$(_devbot_project_config_path "${project_dir}")"
   [[ -f "${config}" ]] || return 0
   python3 "${MODULE_DIR}/../../_shared/read_jsonc.py" "${config}" kafka_connections 2>/dev/null |
     python3 -c '

@@ -30,7 +30,7 @@ source "${MODULE_DIR}/functions.sh"
 
 PROJECT_DIR="$(cd "${1:-$(pwd)}" && pwd)"
 GLOBAL_CONFIG="${DEV_BOT_ROOT}/.devbot.global.jsonc"
-PROJECT_CONFIG="${PROJECT_DIR}/.devbot.project.jsonc"
+PROJECT_CONFIG="$(_devbot_project_config_path "${PROJECT_DIR}")"
 READER="${MODULE_DIR}/../../_shared/read_jsonc.py"
 
 PREFIX="amplitude"

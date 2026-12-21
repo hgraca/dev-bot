@@ -341,6 +341,203 @@ class ResolveSettingTest(unittest.TestCase):
         self.assertEqual(resolve_project.as_text(["a"]), '["a"]')
         self.assertEqual(resolve_project.as_text(None), "")
 
+    def _write_child_polyrepo(self, child_body):
+        poly = os.path.join(self.base, "poly")
+        child = os.path.join(self.base, "child")
+        os.makedirs(poly, exist_ok=True)
+        os.makedirs(child, exist_ok=True)
+        self._write(
+            os.path.join(poly, ".devbot.project.jsonc"),
+            '{"project_name": "Get-e", "devbot_dir": ".state", '
+            '"workspace": {"type": "polyrepo", "workflow": "trunk"}}',
+        )
+        self._write(os.path.join(child, ".devbot.project.jsonc"), child_body)
+        self._write(self.global_config, json.dumps({"projects": [poly, child]}))
+        return poly, child
+
+    def test_child_settings_come_from_the_polyrepo_in_a_polyrepo_session(self):
+        poly, child = self._write_child_polyrepo(
+            '{"workspace": {"workflow": "worktrees"}, "devbot_dir": ".child"}'
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "workflow", "", "workspace", poly
+            ),
+            "trunk",
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=poly
+            ),
+            ".state",
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "type", "repo", "workspace", poly
+            ),
+            "repo",
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, poly, "type", "repo", "workspace", poly
+            ),
+            "polyrepo",
+        )
+
+    def test_child_identity_keys_stay_the_targets_own(self):
+        poly, child = self._write_child_polyrepo(
+            '{"project_name": "child-name", "devbot_dir": ".child"}'
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "project_name", session_root=poly
+            ),
+            "child-name",
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "project_name", session_root=child
+            ),
+            "child-name",
+        )
+
+    def test_a_session_outside_the_polyrepo_keeps_the_childs_own_config(self):
+        poly, child = self._write_child_polyrepo('{"devbot_dir": ".child"}')
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=child
+            ),
+            ".child",
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=self.base
+            ),
+            ".child",
+        )
+
+    def test_child_under_a_worktree_path_is_governed_too(self):
+        poly, child = self._write_child_polyrepo('{"devbot_dir": ".child"}')
+        worktree = os.path.join(child, ".agents", "worktrees", "feat-x")
+        os.makedirs(worktree, exist_ok=True)
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, worktree, "devbot_dir", ".agents", session_root=poly
+            ),
+            ".state",
+        )
+
+    def test_unregistered_project_keeps_its_own_config(self):
+        self._write_child_polyrepo('{"devbot_dir": ".child"}')
+        loose = os.path.join(self.base, "loose")
+        os.makedirs(loose, exist_ok=True)
+        self._write(os.path.join(loose, ".devbot.project.jsonc"), '{"devbot_dir": ".loose"}')
+        self.assertEqual(
+            resolve_project.resolve_setting(self.global_config, loose, "devbot_dir"),
+            ".loose",
+        )
+
+    def test_two_polyrepos_leave_the_other_polyrepo_its_own_config(self):
+        poly, child = self._write_child_polyrepo('{"devbot_dir": ".child"}')
+        other = os.path.join(self.base, "poly2")
+        os.makedirs(other, exist_ok=True)
+        self._write(
+            os.path.join(other, ".devbot.project.jsonc"),
+            '{"workspace": {"type": "polyrepo"}, "devbot_dir": ".other"}',
+        )
+        self._write(
+            self.global_config, json.dumps({"projects": [poly, child, other]})
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, other, "devbot_dir", session_root=poly
+            ),
+            ".other",
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=poly
+            ),
+            ".state",
+        )
+
+    def test_a_config_edit_is_noticed_behind_the_cache(self):
+        poly, child = self._write_child_polyrepo('{"devbot_dir": ".child"}')
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=poly
+            ),
+            ".state",
+        )
+        self._write(
+            os.path.join(poly, ".devbot.project.jsonc"),
+            '{"devbot_dir": ".other", "workspace": {"type": "polyrepo"}}',
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=poly
+            ),
+            ".other",
+        )
+
+    def test_a_new_polyrepo_is_noticed_after_an_earlier_lookup(self):
+        poly = os.path.join(self.base, "poly")
+        child = os.path.join(self.base, "child")
+        os.makedirs(poly, exist_ok=True)
+        os.makedirs(child, exist_ok=True)
+        self._write(os.path.join(child, ".devbot.project.jsonc"), '{"devbot_dir": ".child"}')
+        self._write(
+            os.path.join(poly, ".devbot.project.jsonc"),
+            '{"devbot_dir": ".shared", "workspace": {"type": "polyrepo"}}',
+        )
+        self._write(self.global_config, json.dumps({"projects": [child]}))
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=poly
+            ),
+            ".child",
+        )
+        self._write(self.global_config, json.dumps({"projects": [child, poly]}))
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "devbot_dir", session_root=poly
+            ),
+            ".shared",
+        )
+
+    def test_cli_governing_prints_the_polyrepo_for_a_child(self):
+        poly, child = self._write_child_polyrepo('{"devbot_dir": ".child"}')
+        for path, expected in ((child, poly), (poly, poly), (self.project, self.project)):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                resolve_project.main(
+                    [
+                        "--governing",
+                        path,
+                        "--session-root",
+                        poly,
+                        "--config",
+                        self.global_config,
+                    ]
+                )
+            self.assertEqual(buf.getvalue().strip(), expected)
+
+    def test_cli_governing_outside_a_polyrepo_session_keeps_the_target(self):
+        _, child = self._write_child_polyrepo('{"devbot_dir": ".child"}')
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            resolve_project.main(
+                [
+                    "--governing",
+                    child,
+                    "--session-root",
+                    child,
+                    "--config",
+                    self.global_config,
+                ]
+            )
+        self.assertEqual(buf.getvalue().strip(), child)
+
     def test_cli_setting_mode_prints_the_value(self):
         self._write(self.project_config, '{"devbot_dir": ".state"}')
         buf = io.StringIO()

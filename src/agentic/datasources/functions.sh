@@ -107,7 +107,8 @@ _announce_missing_toolbox_image() {
 # reader for every script that needs it: init wires a manifest per name, reload
 # uses them to tell a source it cannot serve from one it simply does not serve.
 _datasources_selected() {
-  local project_dir="$1" config="${1}/.devbot.project.jsonc"
+  local project_dir="$1" config
+  config="$(_devbot_project_config_path "${project_dir}")"
   [[ -f "${config}" ]] || return 0
   python3 "${MODULE_DIR}/../../_shared/read_jsonc.py" "${config}" datasources 2>/dev/null |
     python3 -c '

@@ -94,6 +94,40 @@ run_tool() {
   assert_output "[]"
 }
 
+@test "project-for-path: a polyrepo session's child reads modules and datasources from the polyrepo" {
+  local poly="${SANDBOX}/poly"
+  local cfg="${SANDBOX}/poly-global.jsonc"
+  mkdir -p "${poly}"
+  printf '{ "workspace": { "type": "polyrepo" }, "datasources": ["db-poly"], "modules": { "signoz": true } }\n' \
+    > "${poly}/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "${poly}" "${A}" > "${cfg}"
+  printf '{ "datasources": ["db-child"], "modules": { "signoz": false } }\n' \
+    > "${A}/.devbot.project.jsonc"
+
+  run bash "${TOOL}" "${A}/src/file.ts" --json --global-config "${cfg}" --session-root "${poly}"
+
+  assert_success
+  assert_equal "$(jq -r '.config.datasources[0]' <<< "${output}")" "db-poly"
+  assert_equal "$(jq -r '.config.modules.signoz' <<< "${output}")" "true"
+}
+
+@test "project-for-path: a session outside the polyrepo keeps the child's own config" {
+  local poly="${SANDBOX}/poly"
+  local cfg="${SANDBOX}/poly-global.jsonc"
+  mkdir -p "${poly}"
+  printf '{ "workspace": { "type": "polyrepo" }, "datasources": ["db-poly"], "modules": { "signoz": true } }\n' \
+    > "${poly}/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "${poly}" "${A}" > "${cfg}"
+  printf '{ "datasources": ["db-child"], "modules": { "signoz": false } }\n' \
+    > "${A}/.devbot.project.jsonc"
+
+  run bash "${TOOL}" "${A}/src/file.ts" --json --global-config "${cfg}" --session-root "${A}"
+
+  assert_success
+  assert_equal "$(jq -r '.config.datasources[0]' <<< "${output}")" "db-child"
+  assert_equal "$(jq -r '.config.modules.signoz' <<< "${output}")" "false"
+}
+
 @test "project-for-path: --key prints one resolved value" {
   run_tool "${B}/src/file.ts" --key workflow
   assert_success

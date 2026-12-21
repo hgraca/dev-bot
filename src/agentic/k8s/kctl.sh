@@ -43,7 +43,7 @@ EOF
 }
 
 # Resolve the generated files for a project. Sets PROJECT_DIR, PROJECT_CONFIG,
-# READER, SPEC, SELECTION, KUBECONFIG_PATH and ENV_PATH.
+# IDENTITY_CONFIG, READER, SPEC, SELECTION, KUBECONFIG_PATH and ENV_PATH.
 _resolve() {
   local dir="${1:-.}" slug selection
   if [[ ! -d "${dir}" ]]; then
@@ -51,7 +51,9 @@ _resolve() {
     return 1
   fi
   PROJECT_DIR="$(cd "${dir}" && pwd)"
-  PROJECT_CONFIG="${PROJECT_DIR}/.devbot.project.jsonc"
+  PROJECT_CONFIG="$(_devbot_project_config_path "${PROJECT_DIR}")"
+  # shellcheck disable=SC2034  # read by _project_name in k8s/functions.sh
+  IDENTITY_CONFIG="${PROJECT_DIR}/.devbot.project.jsonc"
   READER="${MODULE_DIR}/../../_shared/read_jsonc.py"
 
   if [[ ! -f "${PROJECT_CONFIG}" ]]; then

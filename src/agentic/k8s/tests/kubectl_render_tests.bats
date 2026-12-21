@@ -32,6 +32,30 @@ setup() {
   refute [ -e "$HOME/.kube/devbot/exec-credential.sh" ]
 }
 
+@test "a polyrepo session's child keeps its own project identity" {
+  write_config
+  local poly="$BATS_TEST_TMPDIR/poly"
+  mkdir -p "$poly"
+  printf '{ "project_name": "poly", "workspace": { "type": "polyrepo" }, "kubectl": ["k8s-prod", "k8s-stg"] }\n' \
+    > "$poly/.devbot.project.jsonc"
+  python3 - "$DEV_BOT_GLOBAL_CONFIG" "$poly" "$BATS_TEST_TMPDIR/project" <<'PY'
+import json
+import sys
+
+path, poly, child = sys.argv[1:4]
+data = json.load(open(path))
+data["projects"] = [poly, child]
+json.dump(data, open(path, "w"))
+PY
+
+  run bash -c "cd '$poly' && bash '$INIT' '$BATS_TEST_TMPDIR/project'"
+  resolve_paths
+
+  assert_success
+  [[ "$(basename "$KUBECONFIG_FILE")" == demo-*.yaml ]] \
+    || fail "kubeconfig named after the governed config, not the child: $KUBECONFIG_FILE"
+}
+
 @test "generates both contexts and never writes a credential" {
   write_config
 

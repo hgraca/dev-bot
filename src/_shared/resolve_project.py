@@ -16,14 +16,21 @@ With --setting it instead prints one effective config value: the project's
 .devbot.project.jsonc first, then the global config, then --default. This is
 the single implementation of that precedence — `_devbot_get_config` in
 functions.sh calls this script, and the Python readers (project-for-path,
-project-memory, search-memories) import `resolve_setting` directly.
+project-memory, search-memories) import `resolve_setting` directly. In a
+session running in a registered polyrepo, a child project's own config is
+skipped and the polyrepo's config answers instead (`workspace.type` excepted);
+the session root is `--session-root`, else `DEV_BOT_PROJECT_ROOT` /
+`DEV_BOT_SESSION_ROOT`, else the current directory. `--governing` prints the
+project whose config governs a path.
 
 Usage:
   resolve_project.py <path> [--config <global.jsonc>] [--default <dir>]
   resolve_project.py --dir-or-name <dir|name> [--config <global.jsonc>]
+  resolve_project.py --governing <path> [--session-root <dir>]
+                     [--config <global.jsonc>]
   resolve_project.py --setting <name> [--section <block>]
-                     [--project-root <dir>] [--config <global.jsonc>]
-                     [--default <value>]
+                     [--project-root <dir>] [--session-root <dir>]
+                     [--config <global.jsonc>] [--default <value>]
 
 --dir-or-name is the inverse lookup: a tool's path flag is fed here so it takes
 either a directory or the last component of a registered project path. Exit 0
@@ -34,6 +41,7 @@ Exit codes: 0 normally (a missing/unreadable config fails open to --default);
 """
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -163,6 +171,30 @@ def load_projects(config_path: str) -> list[str]:
     return projects if isinstance(projects, list) else []
 
 
+def _config_state(path: str):
+    """(mtime_ns, size) of a config file — the cache key that notices an edit."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+@functools.lru_cache(maxsize=64)
+def _cached_projects(config_path: str, state) -> tuple:
+    return tuple(load_projects(config_path))
+
+
+def projects_for(config_path: str) -> list[str]:
+    """`load_projects` memoised per config-file state.
+
+    The governing-project lookup reads the registry on every settings read, and
+    every registry entry's config once per process; without the cache a
+    memory resolve is quadratic in the registry size.
+    """
+    return list(_cached_projects(config_path, _config_state(config_path)))
+
+
 def _read_key(config_path: str, name: str, section: str = ""):
     """One raw value from a config, or None when absent/unreadable.
 
@@ -184,12 +216,82 @@ def _read_key(config_path: str, name: str, section: str = ""):
     return data[name]
 
 
+@functools.lru_cache(maxsize=512)
+def _declares_polyrepo_cached(project_path: str, state) -> bool:
+    value = _read_key(
+        os.path.join(project_path, ".devbot.project.jsonc"), "type", "workspace"
+    )
+    return value == "polyrepo"
+
+
+def _declares_polyrepo(project_path: str) -> bool:
+    """Whether a project's OWN config declares `workspace.type: polyrepo`."""
+    config = os.path.join(project_path, ".devbot.project.jsonc")
+    return _declares_polyrepo_cached(project_path, _config_state(config))
+
+
+def _session_root(explicit: str = "") -> str:
+    """The directory the session runs in: explicit, then env, then cwd."""
+    if explicit:
+        return explicit
+    for key in ("DEV_BOT_PROJECT_ROOT", "DEV_BOT_SESSION_ROOT"):
+        value = os.environ.get(key)
+        if value:
+            return value
+    return os.getcwd()
+
+
+def session_polyrepo(config_path: str, session_root: str = "") -> str:
+    """The registered polyrepo the session runs in, or "" when it is not one."""
+    if not config_path:
+        return ""
+    projects = projects_for(config_path)
+    if not projects:
+        return ""
+    owner = resolve_project(_session_root(session_root), projects)
+    if owner and _declares_polyrepo(owner):
+        return owner
+    return ""
+
+
+def polyrepo_for_child(
+    project_root: str, config_path: str, session_root: str = ""
+) -> str:
+    """The polyrepo whose config governs `project_root` in this session, or "".
+
+    Only a session running in a registered polyrepo governs children: every
+    other registered project it works in loses its own `.devbot.project.jsonc`
+    to the polyrepo's. A session launched in any other project — or outside
+    every registered project — uses the target's own config.
+    """
+    if not project_root or not config_path:
+        return ""
+    polyrepo = session_polyrepo(config_path, session_root)
+    if not polyrepo:
+        return ""
+    projects = projects_for(config_path)
+    owner = resolve_project(project_root, projects)
+    if not owner or _declares_polyrepo(owner):
+        return ""
+    if os.path.realpath(owner) == os.path.realpath(polyrepo):
+        return ""
+    return polyrepo
+
+
+def governing_project(
+    project_root: str, config_path: str, session_root: str = ""
+) -> str:
+    """The project whose config governs `project_root` in this session."""
+    return polyrepo_for_child(project_root, config_path, session_root) or project_root
+
+
 def resolve_setting(
     config_path: str,
     project_root: str,
     name: str,
     default=None,
     section: str = "",
+    session_root: str = "",
 ):
     """Effective value of a config key: project first, then global, then `default`.
 
@@ -202,10 +304,21 @@ def resolve_setting(
     matching the `-z` test the bash getter always used. `false` and `0` do NOT
     fall through: an explicit project `false` beating a global `true` is the
     commit_memory bug this precedence exists for.
+
+    In a session running in a registered polyrepo, a child project's own config
+    is skipped and the polyrepo's config answers instead — except
+    `workspace.type` and the identity `project_name`, which stay the project's
+    own.
     """
     candidates = []
     if project_root:
-        candidates.append(os.path.join(project_root, ".devbot.project.jsonc"))
+        source = project_root
+        own_key = (section == "workspace" and name == "type") or (
+            not section and name == "project_name"
+        )
+        if not own_key:
+            source = governing_project(project_root, config_path, session_root)
+        candidates.append(os.path.join(source, ".devbot.project.jsonc"))
     if config_path:
         candidates.append(config_path)
     for candidate in candidates:
@@ -254,6 +367,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--governing",
+        default="",
+        metavar="PATH",
+        help="Print the project whose config governs PATH (the polyrepo for a child)",
+    )
+    parser.add_argument(
         "--setting",
         default="",
         metavar="NAME",
@@ -269,9 +388,18 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="With --setting: the project whose .devbot.project.jsonc wins",
     )
+    parser.add_argument(
+        "--session-root",
+        default="",
+        help="The directory the session runs in (default: env, then cwd)",
+    )
     args = parser.parse_args(argv)
 
     config_path = args.config or _default_config()
+
+    if args.governing:
+        print(governing_project(args.governing, config_path, args.session_root))
+        return 0
 
     if args.dir_or_name:
         if args.path:
@@ -315,6 +443,7 @@ def main(argv: list[str] | None = None) -> int:
             args.setting,
             args.default,
             args.section,
+            args.session_root,
         )
         print(as_text(value))
         return 0
