@@ -348,6 +348,51 @@ SHIM
   assert_success
 }
 
+@test "a polyrepo session's governing switch agrees with project-for-path" {
+  POLY="$TMP/poly"
+  mkdir -p "$POLY"
+  printf '{ "workspace": { "type": "polyrepo", "allow_force_push": true } }\n' \
+    >"$POLY/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "$POLY" "$REPO" >"$GLOBAL"
+  _allow false
+  _rewrite
+  local pfp="$MODULE_DIR/../../tools/devbot-cli/tools/project-for-path.mcp.sh"
+
+  run bash "$pfp" "$REPO/file.txt" --key allow-force-push \
+    --global-config "$GLOBAL" --session-root "$POLY"
+  assert_success
+  assert_output "true"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/x --expect "$(_expect)" \
+    --session-root "$POLY"
+  assert_success
+  assert_equal "$(_remote_head feat/x)" "$(git -C "$REPO" rev-parse HEAD)"
+}
+
+@test "outside the polyrepo the child's own switch governs both tools" {
+  POLY="$TMP/poly"
+  mkdir -p "$POLY"
+  printf '{ "workspace": { "type": "polyrepo", "allow_force_push": true } }\n' \
+    >"$POLY/.devbot.project.jsonc"
+  printf '{ "projects": ["%s", "%s"] }\n' "$POLY" "$REPO" >"$GLOBAL"
+  _allow false
+  local remote_before pfp
+  remote_before="$(_remote_head feat/x)"
+  _rewrite
+  pfp="$MODULE_DIR/../../tools/devbot-cli/tools/project-for-path.mcp.sh"
+
+  run bash "$pfp" "$REPO/file.txt" --key allow-force-push \
+    --global-config "$GLOBAL" --session-root "$REPO"
+  assert_success
+  assert_output "false"
+
+  run bash "$TOOL" --cwd "$REPO" --branch feat/x --expect "$remote_before" \
+    --session-root "$REPO"
+  assert_failure 3
+  assert_output --partial "allow_force_push"
+  assert_equal "$(_remote_head feat/x)" "$remote_before"
+}
+
 @test "the lease is required, so a bare force can never run" {
   _allow true
   _rewrite

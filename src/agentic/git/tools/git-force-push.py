@@ -4,7 +4,8 @@
 Two gates, both independent of the caller's intent:
 
 1. The owning project must set `workspace.allow_force_push: true` (project
-   config first, then the global one). Absent or false refuses.
+   config first, then the global one, honouring the polyrepo's governing
+   config in a polyrepo session). Absent or false refuses.
 2. The target can never be the repository's default branch. It is refused by
    name for `main` / `master`, and otherwise read from the push destination
    itself with `ls-remote --symref` — the resolved push URL, so a
@@ -34,6 +35,7 @@ Usage:
     git-force-push.py --cwd /path/to/worktree --expect <remote-head-sha>
     git-force-push.py --cwd <repo> --branch feat/x --expect <sha> --remote origin
     git-force-push.py --cwd <repo> --branch feat/x --expect <sha> --silent
+    git-force-push.py --cwd <child> --session-root <polyrepo> --expect <sha>
 """
 
 from __future__ import annotations
@@ -76,11 +78,6 @@ def git(args: list[str], cwd: str) -> tuple[str, int, str]:
         return "", 1, "git timed out"
 
 
-def global_config() -> str:
-    """The machine-wide config: an explicit override, else the dev-bot default."""
-    return os.environ.get("DEV_BOT_GLOBAL_CONFIG") or resolve_project._default_config()
-
-
 def common_dir(cwd: str) -> str:
     out, rc, _ = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd)
     if rc != 0 or not out:
@@ -102,7 +99,7 @@ def project_root(cwd: str) -> str:
     it. Only an unregistered checkout falls back to its git root.
     """
     owner = resolve_project.resolve_project(
-        cwd, resolve_project.load_projects(global_config())
+        cwd, resolve_project.load_projects(resolve_project.default_config())
     )
     if owner:
         return os.path.realpath(owner)
@@ -113,10 +110,15 @@ def project_root(cwd: str) -> str:
     return top if rc == 0 and top else os.path.abspath(cwd)
 
 
-def allow_force_push(root: str):
+def allow_force_push(root: str, session_root: str = ""):
     """The raw config value, so a refusal can show what was actually read."""
     return resolve_project.resolve_setting(
-        global_config(), root, "allow_force_push", False, section="workspace"
+        resolve_project.default_config(),
+        root,
+        "allow_force_push",
+        False,
+        section="workspace",
+        session_root=session_root,
     )
 
 
@@ -252,6 +254,11 @@ def main(argv: list[str]) -> int:
         help="the remote head this push is leased to (git rev-parse <remote>/<branch>), or '' when not pushed yet",
     )
     parser.add_argument(
+        "--session-root",
+        default="",
+        help="the checkout the session runs in (default: env, then cwd)",
+    )
+    parser.add_argument(
         "--silent",
         action="store_true",
         help="print nothing when the push succeeds",
@@ -262,6 +269,12 @@ def main(argv: list[str]) -> int:
 
     if not os.path.isdir(args.cwd):
         print(f"ERROR: not a directory: {args.cwd}", file=sys.stderr)
+        return EXIT_USAGE
+    if args.session_root and not os.path.isdir(args.session_root):
+        print(
+            f"ERROR: --session-root is not a directory: {args.session_root}",
+            file=sys.stderr,
+        )
         return EXIT_USAGE
 
     _, rc, err = git(["rev-parse", "--git-dir"], args.cwd)
@@ -278,7 +291,7 @@ def main(argv: list[str]) -> int:
         return EXIT_USAGE
 
     root = project_root(args.cwd)
-    allowed = allow_force_push(root)
+    allowed = allow_force_push(root, args.session_root)
     if allowed is not True:
         print(
             f"ERROR: force push is disabled for {root} — set "

@@ -12,6 +12,7 @@
 # Usage:
 #   project-memory.mcp.sh <path>                    # active memory of the owner
 #   project-memory.mcp.sh <path> --global-config F  # non-default registry
+#   project-memory.mcp.sh <path> --session-root P   # polyrepo session root
 #
 # Exit codes: 0 printed (including "no active memory"), 2 usage error,
 #             3 no registered project contains <path>.
@@ -22,7 +23,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"project-memory","description":"Print the always-on memory of the registered devbot project that owns <path>: its AGENTS.md and CLAUDE.md when present, plus <devbot_dir>/memory/active/**/*.md. Each file is labelled and the output is scoped to that project. Run it once before the first read or edit in a project during a polyrepo session.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path> [--global-config <file>]"}},"required":["args"]}}
+{"name":"project-memory","description":"Print the always-on memory of the registered devbot project that owns <path>: its AGENTS.md and CLAUDE.md when present, plus <devbot_dir>/memory/active/**/*.md. Each file is labelled and the output is scoped to that project. Run it once before the first read or edit in a project during a polyrepo session; add --session-root <workspace root> in a polyrepo session so the polyrepo's governing devbot_dir applies.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path> [--session-root <dir>] [--global-config <file>]"}},"required":["args"]}}
 JSON
     exit 0
     ;;
@@ -44,6 +45,7 @@ SHARED_DIR="${DEV_BOT_ROOT}/src/_shared"
 CONFIG_FILE="${DEV_BOT_GLOBAL_CONFIG:-${DEV_BOT_ROOT}/.devbot.global.jsonc}"
 
 TARGET=""
+SESSION_ROOT="${DEV_BOT_PROJECT_ROOT:-}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --global-config)
@@ -51,6 +53,11 @@ while [[ $# -gt 0 ]]; do
       CONFIG_FILE="$2"; shift 2
       ;;
     --global-config=*) CONFIG_FILE="${1#--global-config=}"; shift ;;
+    --session-root)
+      [[ $# -ge 2 ]] || { echo "ERROR: --session-root requires a directory" >&2; exit 2; }
+      SESSION_ROOT="$2"; shift 2
+      ;;
+    --session-root=*) SESSION_ROOT="${1#--session-root=}"; shift ;;
     -*) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
     *)
       [[ -z "${TARGET}" ]] || { echo "ERROR: unexpected argument: $1" >&2; exit 2; }
@@ -64,14 +71,18 @@ if [[ -z "${TARGET}" ]]; then
   exit 2
 fi
 
-python3 - "${SHARED_DIR}" "${TARGET}" "${CONFIG_FILE}" <<'PY'
+python3 - "${SHARED_DIR}" "${TARGET}" "${CONFIG_FILE}" "${SESSION_ROOT}" <<'PY'
 import os
 import sys
 
-shared, target, config_path = sys.argv[1:4]
+shared, target, config_path, session_root = sys.argv[1:5]
 sys.path.insert(0, shared)
 
 import resolve_project  # noqa: E402
+
+if session_root and not os.path.isdir(session_root):
+    print(f"ERROR: --session-root is not a directory: {session_root}", file=sys.stderr)
+    sys.exit(2)
 
 projects = resolve_project.load_projects(config_path)
 owner = resolve_project.resolve_project(target, projects)
@@ -86,7 +97,11 @@ if not owner:
 owner = os.path.realpath(owner)
 
 devbot_dir = resolve_project.resolve_setting(
-    config_path, owner, "devbot_dir", resolve_project.DEFAULT_DEVBOT_DIR
+    config_path,
+    owner,
+    "devbot_dir",
+    resolve_project.DEFAULT_DEVBOT_DIR,
+    session_root=session_root,
 )
 # devbot_dir is a path scalar: a non-string (a stray `false`) falls back to the
 # default rather than being stringified into a directory name.

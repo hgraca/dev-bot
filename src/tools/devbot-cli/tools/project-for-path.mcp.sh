@@ -131,27 +131,8 @@ WORKSPACE_DEFAULTS = {
 
 
 
-def _get(config_file, name):
-    try:
-        data = load_jsonc(config_file)
-    except FileNotFoundError:
-        return None
-    except Exception as exc:
-        # A malformed config must not read as "key absent" — report it to the
-        # MCP log so a parse error is distinguishable from a missing key.
-        print(f"WARNING: {config_file}: {exc}", file=sys.stderr)
-        return None
-    if not isinstance(data, dict) or name not in data:
-        return None
-    return data[name]
-
-
 def resolve_scalar(name):
-    """Scalar: project value, then global value, then the built-in default.
-
-    One precedence for every reader — resolve_project.resolve_setting also
-    serves _devbot_get_config and the devbot-cli / memory Python tools.
-    """
+    """Scalar: the shared resolver with this report's built-in default."""
     return resolve_project.resolve_setting(
         config_path,
         owner,
@@ -162,7 +143,7 @@ def resolve_scalar(name):
 
 
 def resolve_workspace(name):
-    """`workspace.<name>`: project value, then global value, then the default."""
+    """`workspace.<name>`: the shared resolver with the report's default."""
     value = resolve_project.resolve_setting(
         config_path,
         owner,
@@ -172,33 +153,6 @@ def resolve_workspace(name):
         session_root=session_root,
     )
     return as_text(value)
-
-
-def governing_config():
-    """The project config that governs the owner — a child reads the polyrepo's."""
-    governing = resolve_project.governing_project(owner, config_path, session_root)
-    return os.path.join(governing, ".devbot.project.jsonc")
-
-
-def resolve_datasources():
-    """The owner's opt-in selection.
-
-    The global `datasources` key is the machine-wide catalogue, not a selection
-    (see docs/configuration.md), so it must never stand in for the project's
-    list.
-    """
-    value = _get(governing_config(), "datasources")
-    return value if isinstance(value, list) else []
-
-
-def resolve_modules():
-    """Per-key merge, the project value winning (matches _devbot_get_disabled_modules)."""
-    merged = {}
-    for candidate in (config_path, governing_config()):
-        value = _get(candidate, "modules")
-        if isinstance(value, dict):
-            merged.update(value)
-    return merged
 
 
 def as_text(value):
@@ -408,8 +362,12 @@ resolved = {
     "type": resolve_workspace("type"),
     "allow_force_push": resolve_workspace("allow_force_push"),
     "devbot_dir": as_text(resolve_scalar("devbot_dir")),
-    "datasources": resolve_datasources(),
-    "modules": resolve_modules(),
+    "datasources": resolve_project.resolve_setting(
+        config_path, owner, "datasources", [], session_root=session_root
+    ),
+    "modules": resolve_project.resolve_setting(
+        config_path, owner, "modules", {}, session_root=session_root
+    ),
     "mcps": mcps_state,
     "atlassian_server": resolve_atlassian_server(mcps_state, mcps_urls),
     "mcps_sources": mcps_sources,

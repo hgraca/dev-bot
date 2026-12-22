@@ -143,6 +143,23 @@ line_of() {
   assert_output --partial "# B governed rule"
 }
 
+@test "project-memory: --session-root governs a child when the cwd is not the polyrepo" {
+  cd "${SANDBOX}" || return 1
+  run_tool "${B}/src/file.ts" --session-root "${S}"
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_output --partial "### .agents/memory/active/governed.md"
+  refute_output --partial "### .devbot-memory/memory/active/"
+}
+
+@test "project-memory: a --session-root that is not a directory fails" {
+  run_tool "${B}/src/file.ts" --session-root "${SANDBOX}/missing"
+
+  assert_failure 2
+  assert_output --partial "not a directory"
+}
+
 @test "project-memory: reads the owner's custom devbot_dir when no polyrepo is registered" {
   local cfg="${SANDBOX}/no-polyrepo.jsonc"
   printf '{ "projects": ["%s", "%s"] }\n' "${A}" "${B}" > "${cfg}"
