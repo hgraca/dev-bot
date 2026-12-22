@@ -5,7 +5,7 @@ keywords: ["datasources", "mcp-toolbox", "mongodb", "timeout", "uri"]
 
 # Bound a mongodb datasource through its URI — and the pathless-URI trap
 
-The mcp-toolbox `mongodb` source has **no timeout field**: both `timeout` and `dialTimeout` are rejected as unknown, exactly as they are for `redis`. Its driver's default server selection is **30s**, so an unreachable host neither becomes ready inside the canary budget nor exits — the same unattributable hang `mysql` had, and the reason a mongo datasource pointing at a down server could stall a whole render. The only lever is the connection string: `connectTimeoutMS` + `serverSelectionTimeoutMS` (2000 each, matching the SQL engines' 2s dial bound) make the driver fail in ~2s and name the source.
+The mcp-toolbox `mongodb` source has **no timeout field**: both `timeout` and `dialTimeout` are rejected as unknown, exactly as they are for `redis`. Its driver's default server selection is **30s**, so an unreachable host neither becomes ready inside the canary budget nor exits — the same unattributable hang `mysql` had, and the reason a mongo datasource pointing at a down server could stall a whole render. The only lever is the connection string: `connectTimeoutMS` 2000 (matching the SQL engines' 2s dial bound) and `serverSelectionTimeoutMS` 5000 make the driver fail within a few seconds and name the source. Selection is 5s, not 2s, because Atlas topology discovery over the VPN takes ~2s — a 2s selection bound dropped the source at 2.005s.
 
 Two traps, both hit for real:
 
