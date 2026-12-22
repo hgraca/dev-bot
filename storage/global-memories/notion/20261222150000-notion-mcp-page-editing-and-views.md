@@ -1,0 +1,10 @@
+---
+date: 2026-12-22
+keywords: ["notion", "notion-mcp", "databases", "view-dsl", "replace_content"]
+aliases: ["notion hub page", "notion view configure", "notion database reset"]
+trigger-on: ["notion-mcp-page-editing", "notion-database-view"]
+---
+
+## Editing Notion pages through the MCP: special blocks, views and dates
+
+Lessons from building a documentation hub page with inline databases and child pages through the Notion MCP. A table with selectable, colour-coded labels must be an inline database — its rows are pages in Notion, which is unavoidable. Configure the label as a SELECT with option colours; a plain table block carries no select pills or view sorting. Row background colours do not exist in database tables: colour comes only from the select pill and coloured group headings (GROUP BY on the select property, with ORDER for group order), and Notion may render groups collapsed — keep a flat sorted view as the first tab. View settings go through notion-update-view with a view:// id and a configure DSL string (SORT BY, WRAP CELLS, SHOW, WIDTH, FREEZE COLUMNS, GROUP BY, CLEAR GROUP BY); there is no tool to reorder or delete views, so swap names and configure strings to change which view is first. replace_content with several interleaved `<page url>`/`<database url>` tags can place the preserved special blocks out of order — refetch to verify and restore a layout whose special blocks keep their previous relative order; omitting a child-page tag fails validation, and allow_deleting_content sends the page to Trash, so use notion-move-pages to relocate a subpage instead (its URL stays valid and its block leaves the old parent). A database block's title in the tag is its heading — a markdown heading with the same text duplicates it; description text belongs below the table. notion-fetch's "as of" time is the fetch time, not the page's edit time; use the page_last_edited_at field for real dates. Create rows under the data source id with expanded date keys ("date:When:start", "date:When:is_datetime": 1) for a datetime field.
