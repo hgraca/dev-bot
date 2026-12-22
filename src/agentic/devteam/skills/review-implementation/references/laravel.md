@@ -7,7 +7,7 @@ description: "Review checks: Read when the diff touches a Laravel application."
 
 Read when the diff touches a Laravel application.
 
-Numbered 1..14 within this file.
+Numbered 1..16 within this file.
 
 1. **Async/distributed command correctness** — for commands dispatched async (message-bus/queue):
 
@@ -96,3 +96,10 @@ Numbered 1..14 within this file.
 - Keep "absent" and "clear" apart. Dropping absent keys with `array_filter(..., fn ($v) => $v !== null)` applies a _gap-fill_ policy silently: a value the source omits then keeps whatever the row already had. Where the policy is "overwrite", write the defaults and filter nothing; where it is "gap-fill", say so — the two must never be one unstated filter.
 - Require a test that starts the row with a different value in every column the change writes, so a cleared column and an inherited one cannot both pass.
 - WARNING; BLOCKER when the column is read later as present — a currency, a rate, a status, an attribution — where one of the two values is wrong rather than merely different.
+
+16. **A constraint stated only in the HTTP request is not a rule** — when a change adds validation to a FormRequest for a value the command persists:
+
+- Enumerate every request rule that bounds a persisted value (`min:`/`max:`, `numeric`, `required_if`, `prohibited`, `distinct`, enum) and check the use-case validator — or the domain — rejects the same input. A command dispatched from the CLI, a job, the scheduler or another handler never runs the FormRequest, so a rule that lives only there is enforced on the HTTP caller and bypassed by every other one.
+- The command validator is the boundary that holds for every delivery mechanism; the request may repeat it for a fast 422, never replace it. Flag any constraint present in one and absent in the other.
+- Require a test that drives the command directly with the rejected value (negative amount, duplicate item, forbidden combination) and asserts the validation error — a request test stays green while the command path is open.
+- WARNING; BLOCKER when the unbounded value is money, an authorisation scope or reaches a destructive step.

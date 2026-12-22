@@ -171,7 +171,7 @@ doc-checks.md 11
 generic-checks.md 52
 io-checks.md 31
 kubernetes.md 20
-laravel.md 15
+laravel.md 16
 make.md 3
 packaging-checks.md 24
 php.md 12
