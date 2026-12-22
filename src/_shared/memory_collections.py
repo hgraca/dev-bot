@@ -115,11 +115,14 @@ def _project_config(
 def _resolve_devbot_dir(
     project_root: Path, root: Path, session_root: str = ""
 ) -> str:
-    for cfg in (_project_config(project_root, root, session_root), _global_config(root)):
-        value = _load_config(cfg).get("devbot_dir")
-        if isinstance(value, str) and value:
-            return value
-    return ".agents"
+    value = resolve_project.resolve_setting(
+        str(_global_config(root)),
+        str(project_root),
+        "devbot_dir",
+        ".agents",
+        session_root=session_root,
+    )
+    return value if isinstance(value, str) and value else ".agents"
 
 
 def _project_name(project_root: Path) -> str:
