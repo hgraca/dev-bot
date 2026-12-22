@@ -384,3 +384,10 @@ own text, not its number, because numbers differ between slices.
 - Walk the expected kinds from the set the producer derives them from — the enum of kinds, the declared categories — not from the records that happen to exist. Records the stored state already has are the wrong source for what should be there.
 - Require a case for "only the older kind is stored, the newer kind now applies" and for "a stored record of one kind covers only part of the new input" — a per-kind comparison passes while a sibling kind appeared or grew.
 - WARNING; BLOCKER when the predicate gates a value shown as fresh, a billing decision or an optimistic-write skip.
+
+53. **A resolver documented to return a missing target for a removed entry is checked for existence by every caller that reports success** — when a change makes a shared resolver or lookup fall back to the stored path of an entry that no longer exists, and callers consume the result:
+
+- Read the resolver's contract: "resolves to the missing path so the caller's own check fails loudly" is an obligation on each caller, not a guarantee of failure. Walk every caller the change adds or touches and confirm each validates existence — a directory or file check — before reporting, printing or writing from the returned value.
+- A caller that synthesises output from a missing target — an empty listing, default configuration, "nothing found" — turns a deleted or stale registration into a silent success; refuse with the resolver's own missing-target error instead.
+- Test the removed-entry case with an entry registered in configuration whose path no longer exists.
+- WARNING; BLOCKER when the caller reports a successful result for a target that does not exist.
