@@ -7,7 +7,7 @@ description: "Review checks: guards, ordering, quantifiers and refusal paths."
 
 Always read: these hold for any diff.
 
-Numbered 1..47 within this file. Report a finding with the check's
+Numbered 1..52 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A lookup that returns the first match is verified against a document holding several** — when the change adds a helper that locates a section, entry, row or span in a text or markup file, and a guard or check is then built on it:
@@ -377,3 +377,10 @@ own text, not its number, because numbers differ between slices.
 - A zero-item segment can legitimately own the boundary when the rule is defined on the boundary rather than on the items; define the owner as the segment whose range covers the boundary and assert it carries the flag while a zero-item or overlapping sibling does not.
 - Test both directions: the owner carries the rule, and a sibling with no items carries none.
 - WARNING; BLOCKER when the flag prices or attributes work to the wrong segment.
+
+52. **A comparison of stored state against current state covers a kind the change adds** — when the change introduces a new kind of row, verdict, rule or category and an existing predicate compares stored records with what a recompute would now write (staleness, completeness, a summary, an "already computed" check):
+
+- Enumerate the predicates that decide "does the stored state match the current input?" and walk each one against the new kind. A key that already holds a record of an older kind satisfies "has rows", while the expected record of the new kind is missing, so the predicate reports fresh while a recompute would add a row.
+- Walk the expected kinds from the set the producer derives them from — the enum of kinds, the declared categories — not from the records that happen to exist. Records the stored state already has are the wrong source for what should be there.
+- Require a case for "only the older kind is stored, the newer kind now applies" and for "a stored record of one kind covers only part of the new input" — a per-kind comparison passes while a sibling kind appeared or grew.
+- WARNING; BLOCKER when the predicate gates a value shown as fresh, a billing decision or an optimistic-write skip.
