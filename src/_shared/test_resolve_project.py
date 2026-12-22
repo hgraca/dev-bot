@@ -127,6 +127,18 @@ class ResolveDirOrNameTest(unittest.TestCase):
     def test_unknown_name_is_not_found(self):
         self.assertEqual(resolve_project.resolve_dir_or_name("nope", self.projects), ("", []))
 
+    def test_trailing_separator_name_resolves(self):
+        self.assertEqual(
+            resolve_project.resolve_dir_or_name("kosmos/", self.projects),
+            (self.kosmos, []),
+        )
+
+    def test_trailing_separator_missing_path_not_name_matched(self):
+        self.assertEqual(
+            resolve_project.resolve_dir_or_name("/nonexistent/kosmos/", self.projects),
+            ("", []),
+        )
+
     def test_missing_path_never_name_matches(self):
         # A value with a separator is a path: /nonexistent/kosmos must not be
         # answered with the registered project whose basename is "kosmos".
@@ -153,10 +165,20 @@ class ResolveDirOrNameTest(unittest.TestCase):
         self.assertEqual(resolve_project.resolve_dir_arg(self.other, cfg), self.other)
         self.assertEqual(resolve_project.resolve_dir_arg("kosmos", cfg), self.kosmos)
 
+    def test_dir_arg_takes_trailing_separator_name(self):
+        cfg = self._write_config(self.projects)
+        self.assertEqual(resolve_project.resolve_dir_arg("kosmos/", cfg), self.kosmos)
+
     def test_dir_arg_raises_on_unknown_name(self):
         cfg = self._write_config(self.projects)
         with self.assertRaises(ValueError) as ctx:
             resolve_project.resolve_dir_arg("nope", cfg)
+        self.assertIn("no registered project name", str(ctx.exception))
+
+    def test_dir_arg_unknown_trailing_separator_name_is_a_name_error(self):
+        cfg = self._write_config(self.projects)
+        with self.assertRaises(ValueError) as ctx:
+            resolve_project.resolve_dir_arg("nope/", cfg)
         self.assertIn("no registered project name", str(ctx.exception))
 
     def test_dir_arg_raises_on_ambiguous_name(self):
@@ -180,6 +202,12 @@ class ResolveDirOrNameTest(unittest.TestCase):
         cfg = self._write_config(self.projects)
         self.assertEqual(
             resolve_project.resolve_name_if_needed("kosmos", "--cwd", cfg), self.kosmos
+        )
+
+    def test_resolve_name_if_needed_resolves_a_trailing_separator_name(self):
+        cfg = self._write_config(self.projects)
+        self.assertEqual(
+            resolve_project.resolve_name_if_needed("kosmos/", "--cwd", cfg), self.kosmos
         )
 
     def test_resolve_flag_exits_2_with_the_flag_name(self):
@@ -215,6 +243,12 @@ class ResolveDirOrNameTest(unittest.TestCase):
         rc, out, err = self._main(["--dir-or-name", "nope", "--config", cfg])
         self.assertEqual(rc, 3)
         self.assertEqual(out, "")
+        self.assertIn("no registered project name", err)
+
+    def test_cli_unknown_trailing_separator_name_is_a_name_error(self):
+        cfg = self._write_config(self.projects)
+        rc, _, err = self._main(["--dir-or-name", "nope/", "--config", cfg])
+        self.assertEqual(rc, 3)
         self.assertIn("no registered project name", err)
 
     def test_cli_missing_path_reports_missing_directory(self):

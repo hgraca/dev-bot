@@ -82,6 +82,14 @@ def resolve_project(target: str, projects: list) -> str:
     return best
 
 
+def name_candidate(value: str) -> str:
+    """The bare name a value spells, or "" when the value is a path."""
+    trimmed = value.rstrip(os.sep + (os.altsep or ""))
+    if not trimmed or os.sep in trimmed or (os.altsep and os.altsep in trimmed):
+        return ""
+    return trimmed
+
+
 def resolve_dir_or_name(value: str, projects: list) -> tuple[str, list[str]]:
     """A directory's absolute path, or the registered project whose last
     component matches `value`. Returns `(resolved, candidates)`; several
@@ -93,16 +101,15 @@ def resolve_dir_or_name(value: str, projects: list) -> tuple[str, list[str]]:
         # Abspath, not realpath: the caller's own path (through a symlink)
         # keeps naming the same checkout, and reports back as they passed it.
         return os.path.abspath(expanded), []
-    # A value with a separator is a path, not a name: a missing directory must
-    # fail as a missing directory, never match a registered project's basename.
-    if os.sep in value or (os.altsep and os.altsep in value):
+    name = name_candidate(value)
+    if not name:
         return "", []
     matches = []
     seen = set()
     for project in projects:
         if not isinstance(project, str) or not project:
             continue
-        if os.path.basename(os.path.normpath(project)) != value:
+        if os.path.basename(os.path.normpath(project)) != name:
             continue
         absolute = os.path.abspath(os.path.expanduser(project))
         real = os.path.realpath(absolute)
@@ -130,7 +137,7 @@ def resolve_dir_arg(value: str, config_path: str = "") -> str:
             f"{len(candidates)} registered projects match:\n"
             + "\n".join(f"  {candidate}" for candidate in candidates)
         )
-    if os.sep in value or (os.altsep and os.altsep in value):
+    if value and not name_candidate(value):
         raise ValueError(f"no such project directory: {value}")
     raise ValueError(f"no such directory and no registered project name: '{value}'")
 
@@ -151,11 +158,7 @@ def resolve_name_if_needed(value: str, flag: str = "", config_path: str = "") ->
     if not value:
         return value
     expanded = os.path.expanduser(value)
-    if (
-        os.path.isdir(expanded)
-        or os.sep in value
-        or (os.altsep and os.altsep in value)
-    ):
+    if os.path.isdir(expanded) or not name_candidate(value):
         return value
     return resolve_flag(value, flag, config_path)
 
@@ -447,9 +450,7 @@ def main(argv: list[str] | None = None) -> int:
             for candidate in candidates:
                 print(f"  {candidate}", file=sys.stderr)
             return 4
-        if os.sep in args.dir_or_name or (
-            os.altsep and os.altsep in args.dir_or_name
-        ):
+        if args.dir_or_name and not name_candidate(args.dir_or_name):
             print(
                 f"ERROR: no such project directory: {args.dir_or_name}",
                 file=sys.stderr,

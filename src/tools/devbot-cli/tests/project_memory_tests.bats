@@ -249,6 +249,15 @@ line_of() {
   refute_output --partial "## Active memory"
 }
 
+@test "project-memory: resolves a registered project name with a trailing separator" {
+  cd "${S}" || return 1
+  run_tool "nested-b/"
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_output --partial "## Active memory for nested-b"
+}
+
 @test "project-memory: fails loudly on an unknown project name" {
   cd "${S}" || return 1
   run_tool "not-registered"

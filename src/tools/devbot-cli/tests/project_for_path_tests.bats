@@ -76,6 +76,15 @@ run_tool() {
   assert_equal "$(jq -r .path <<< "${output}")" "${B}"
 }
 
+@test "project-for-path: resolves a registered project name with a trailing separator" {
+  cd "${B}" || return 1
+  run_tool "proj-a/" --json
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_equal "$(jq -r .path <<< "${output}")" "${A}"
+}
+
 @test "project-for-path: fails loudly on an unknown project name" {
   cd "${B}" || return 1
   run_tool "not-registered" --json
