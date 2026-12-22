@@ -12,6 +12,7 @@
 # Usage:
 #   where.mcp.sh                 # the current directory
 #   where.mcp.sh /path/to/child  # resolve another path
+#   where.mcp.sh child           # resolve a registered project name
 #
 # Exit: 0 resolved, 1 the resolver failed, 2 usage.
 #
@@ -23,7 +24,7 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"where","description":"Resolve the project context in one call: owning project name and path, type and registration, the workflow in force, commit_memory, devbot_dir, datasources, the memory directory and the active memory files.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [path]."}},"required":["args"]}}
+{"name":"where","description":"Resolve the project context in one call — for a path or a registered project name: owning project name and path, type and registration, the workflow in force, commit_memory, devbot_dir, datasources, the memory directory and the active memory files.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI arguments: [path|name]."}},"required":["args"]}}
 JSON
     exit 0
     ;;

@@ -12,6 +12,7 @@ Exit codes: 0 resolved, 1 the resolver failed, 2 usage.
 Usage:
     where.py                 # the current directory
     where.py /path/to/child  # resolve another path
+    where.py child           # resolve a registered project name
 """
 
 from __future__ import annotations
@@ -22,6 +23,9 @@ import os
 import pathlib
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "_shared"))
+from resolve_project import name_candidate  # noqa: E402
 
 EXIT_OK = 0
 EXIT_FAIL = 1
@@ -65,10 +69,12 @@ def resolve(path: str) -> dict:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Resolve the project context in one call")
-    parser.add_argument("path", nargs="?", default=".", help="path to resolve (default: .)")
+    parser.add_argument(
+        "path", nargs="?", default=".", help="path or registered project name (default: .)"
+    )
     args = parser.parse_args(argv)
 
-    if not os.path.exists(args.path):
+    if not os.path.exists(args.path) and not name_candidate(args.path):
         print(f"ERROR: path does not exist: {args.path}", file=sys.stderr)
         return EXIT_USAGE
 

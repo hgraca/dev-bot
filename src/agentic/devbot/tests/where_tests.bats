@@ -25,7 +25,7 @@ setup() {
     cat >"$RESOLVER" <<STUB
 #!/usr/bin/env bash
 case "\$1" in
-  "$PROJECT")
+  "$PROJECT"|child|"child/")
     cat <<JSON
 {"name":"child-project","path":"$PROJECT","registered":true,"type":"repo",
  "config":{"commit_memory":"true","workflow":"worktrees","devbot_dir":".agents",
@@ -71,4 +71,16 @@ STUB
     run bash "$TOOL" "$BATS_TEST_TMPDIR/nope"
     assert_equal "$status" 2
     assert_output --partial "does not exist"
+}
+
+@test "a registered project name is passed to the resolver" {
+    run bash "$TOOL" child
+    assert_success
+    assert_output --partial '"project": "child-project"'
+}
+
+@test "a registered project name with a trailing separator is passed to the resolver" {
+    run bash "$TOOL" "child/"
+    assert_success
+    assert_output --partial '"project": "child-project"'
 }
