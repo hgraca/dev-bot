@@ -1,0 +1,9 @@
+---
+date: 2026-12-21
+keywords: ["polyrepo", "config", "session", "resolve-project", "workspace"]
+see: ["ADRs/20261217220000-polyrepo-root-is-locally-declared.md", "ADRs/20261009084426-polyrepo-memory-scope-resolution.md"]
+---
+
+## Configs come from the path where the session runs
+
+The devbot config that governs a project is decided by the **session root** — `--session-root`, else `DEV_BOT_PROJECT_ROOT` / `DEV_BOT_SESSION_ROOT`, else the process working directory — never by the target path alone and never by a `--project` flag. In a session whose root belongs to a registered project declaring `workspace.type: "polyrepo"`, every other registered project the session touches is a child: its own `.devbot.project.jsonc` is skipped and the polyrepo's config answers for it (`devbot_dir`, `workspace.*`, `modules`, `datasources`, `kubectl`, module selections, `memory_collections`), while the child's `AGENTS.md` and `<devbot_dir>/memory/active` still govern work there. A session launched in any other project — a child, or an unregistered directory — uses the target's own config. `workspace.type` and the identity `project_name` always stay the target's own; k8s keeps the child's own config (`IDENTITY_CONFIG`) for kubeconfig/context naming while its `kubectl` selection is governed. A registry-wide rule (any registered project is a child whenever a registered polyrepo exists) was rejected because it made a session in `dev-bot` itself read the polyrepo's config. `resolve_project.governing_project` / `session_polyrepo` is the single derivation; `_devbot_governing_project` and `_devbot_project_config_path` expose it to bash, `memory_collections.py` and `project-for-path` carry `--session-root`, and `search-memories` detects a polyrepo session from the session root so `--project <child>` keeps the polyrepo read set.
