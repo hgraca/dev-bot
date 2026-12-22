@@ -130,6 +130,7 @@ install, whose ticks poll and can start agent runs.
 
 - Labels record the outcome as well as the trigger; a finished ticket is never re-picked.
 - One tick runs at a time (a `mkdir` mutex), so a slow run delays the next minute rather than stacking.
+- At most `max_agent_runs_per_tick` agent runs start per tick — the smallest value across the live projects, default 1; the rest wait for the next tick.
 - Runs need an OpenCode harness; a `claudecode` project is refused per ticket.
 - Follow-ups are at-least-once: the item is recorded before the agent runs and promoted only on
   success, with a three-attempt cap that comments on the ticket instead of looping.

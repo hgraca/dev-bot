@@ -83,6 +83,31 @@ describe("parseJirabotConfig", () => {
         );
     });
 
+    test("reads the per-tick agent-run cap, unset when not given", () => {
+        expect(
+            parse({
+                ...CONN,
+                jira_assignees: [],
+                max_agent_runs_per_tick: 2,
+            })?.maxAgentRunsPerTick,
+        ).toBe(2);
+        expect(
+            parse({ ...CONN, jira_assignees: [] })?.maxAgentRunsPerTick,
+        ).toBeUndefined();
+    });
+
+    test("refuses a per-tick agent-run cap that is not a positive integer", () => {
+        for (const bad of [0, -1, 1.5, "1"]) {
+            expect(() =>
+                parse({
+                    ...CONN,
+                    jira_assignees: [],
+                    max_agent_runs_per_tick: bad,
+                }),
+            ).toThrow("max_agent_runs_per_tick");
+        }
+    });
+
     test("resolves a profile declared in the global config", () => {
         const profiles = parseJirabotProfiles({
             jirabot: { gete: { poll_jira: true, ...CONN, jira_assignees: [] } },

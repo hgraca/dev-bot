@@ -23,14 +23,17 @@ const project = (
     },
 });
 
-const ticket = (key: string): JiraPollItem => ({
+const ticket = (
+    key: string,
+    state: JiraPollItem["state"] = null,
+): JiraPollItem => ({
     key,
     summary: "",
     status: "",
     assigneeId: "bot",
     pendingComments: [],
     reporterId: "reporter",
-    state: null,
+    state,
 });
 
 function fakeDeps(overrides: Partial<TickDeps> = {}) {
@@ -73,7 +76,18 @@ describe("mergeConfigs", () => {
             pollJira: false,
             pollGithub: false,
             jiraAssignees: [],
+            maxAgentRunsPerTick: 1,
         });
+    });
+
+    test("takes the smallest per-tick agent-run cap of the live projects", () => {
+        expect(
+            mergeConfigs([
+                project("a", { maxAgentRunsPerTick: 3 }),
+                project("b", { maxAgentRunsPerTick: 2 }),
+                project("c"),
+            ]).maxAgentRunsPerTick,
+        ).toBe(1);
     });
 });
 
@@ -164,5 +178,106 @@ describe("runTick", () => {
         });
         await expect(runTick(deps)).rejects.toThrow("boom");
         expect(wasReleased()).toBe(true);
+    });
+
+    test("runs at most one agent action per tick by default and defers the rest", async () => {
+        const { deps, calls } = fakeDeps({
+            projects: [project("a", { pollJira: true })],
+            pollJira: async () => {
+                calls.push("pollJira");
+                return [ticket("ARC-1"), ticket("ARC-2"), ticket("ARC-3")];
+            },
+        });
+        const report = await runTick(deps);
+        expect(calls).toEqual(["pollJira", "execute:start", "release"]);
+        expect(report.actions.map((action) => action.performed)).toEqual([
+            true,
+            false,
+            false,
+        ]);
+        expect(report.actions[1]?.reason).toContain("cap");
+    });
+
+    test("honours a configured per-tick agent-run cap", async () => {
+        const { deps, calls } = fakeDeps({
+            projects: [
+                project("a", { pollJira: true, maxAgentRunsPerTick: 2 }),
+            ],
+            pollJira: async () => {
+                calls.push("pollJira");
+                return [ticket("ARC-1"), ticket("ARC-2"), ticket("ARC-3")];
+            },
+        });
+        const report = await runTick(deps);
+        expect(calls).toEqual([
+            "pollJira",
+            "execute:start",
+            "execute:start",
+            "release",
+        ]);
+        expect(report.actions.map((action) => action.performed)).toEqual([
+            true,
+            true,
+            false,
+        ]);
+    });
+
+    test("does not count non-agent actions against the cap", async () => {
+        const foreign = {
+            instance: "other@host",
+            project: "a",
+            session: "ses_1",
+        };
+        const { deps, calls } = fakeDeps({
+            projects: [project("a", { pollJira: true })],
+            pollJira: async () => {
+                calls.push("pollJira");
+                return [
+                    ticket("ARC-1"),
+                    ticket("ARC-2", foreign),
+                    ticket("ARC-3"),
+                ];
+            },
+        });
+        const report = await runTick(deps);
+        expect(calls).toEqual([
+            "pollJira",
+            "execute:start",
+            "execute:reconcile",
+            "release",
+        ]);
+        expect(
+            report.actions.map(
+                (action) => `${action.kind}:${action.performed}`,
+            ),
+        ).toEqual(["start:true", "reconcile:true", "start:false"]);
+    });
+
+    test("a failed agent action does not spend the cap", async () => {
+        const { deps, calls } = fakeDeps({
+            projects: [project("a", { pollJira: true })],
+            pollJira: async () => {
+                calls.push("pollJira");
+                return [ticket("ARC-1"), ticket("ARC-2")];
+            },
+            execute: async (action) => {
+                calls.push(`execute:${action.ticket.key}`);
+                return {
+                    kind: action.kind,
+                    performed: action.ticket.key !== "ARC-1",
+                };
+            },
+        });
+        const report = await runTick(deps);
+        expect(calls).toEqual([
+            "pollJira",
+            "execute:ARC-1",
+            "execute:ARC-2",
+            "release",
+        ]);
+        expect(report.actions.map((action) => action.performed)).toEqual([
+            false,
+            true,
+        ]);
     });
 });

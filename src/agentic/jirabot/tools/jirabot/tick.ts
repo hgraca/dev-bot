@@ -40,7 +40,27 @@ export function mergeConfigs(projects: JirabotProject[]): JirabotConfig {
         pollJira: projects.some((project) => project.config.pollJira),
         pollGithub: projects.some((project) => project.config.pollGithub),
         jiraAssignees: [],
+        maxAgentRunsPerTick: Math.min(
+            ...projects.map(
+                (project) =>
+                    project.config.maxAgentRunsPerTick ??
+                    DEFAULT_MAX_AGENT_RUNS_PER_TICK,
+            ),
+        ),
     };
+}
+
+/** The action kinds that launch an agent, and so the ones the per-tick cap counts. */
+const AGENT_ACTION_KINDS: readonly FollowupAction["kind"][] = [
+    "start",
+    "continue",
+    "review",
+];
+
+export const DEFAULT_MAX_AGENT_RUNS_PER_TICK = 1;
+
+function launchesAgent(action: FollowupAction): boolean {
+    return AGENT_ACTION_KINDS.includes(action.kind);
 }
 
 function emptyReport(skipped: string): TickReport {
@@ -80,8 +100,23 @@ export async function runTick(deps: TickDeps): Promise<TickReport> {
                 instance: deps.instance,
                 liveInstances: [deps.instance],
             });
+            const cap =
+                config.maxAgentRunsPerTick ?? DEFAULT_MAX_AGENT_RUNS_PER_TICK;
+            let agentRuns = 0;
             for (const action of actions) {
-                report.actions.push(await deps.execute(action));
+                if (launchesAgent(action) && agentRuns >= cap) {
+                    report.actions.push({
+                        kind: action.kind,
+                        performed: false,
+                        reason: "deferred: per-tick agent-run cap reached",
+                    });
+                    continue;
+                }
+                const outcome = await deps.execute(action);
+                report.actions.push(outcome);
+                if (launchesAgent(action) && outcome.performed) {
+                    agentRuns += 1;
+                }
             }
         }
 

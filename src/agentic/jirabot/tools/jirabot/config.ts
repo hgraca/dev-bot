@@ -31,6 +31,12 @@ export interface JirabotConfig {
      * must say which it wants rather than inherit a default by omission.
      */
     jiraAssignees: string[];
+    /**
+     * The most agent runs (start, continue, review) one tick may launch. Defaults to 1 so a
+     * backlog of labelled tickets cannot start a burst of sessions in a single tick. The tick uses
+     * the smallest value across the live projects.
+     */
+    maxAgentRunsPerTick?: number;
 }
 
 export type JirabotProject = SelectedProject<JirabotConfig>;
@@ -61,6 +67,17 @@ function optionalString(
     if (typeof value !== "string" || value.trim() === "") {
         throw new Error(
             `${where}: "jirabot.${key}" must be a non-empty string`,
+        );
+    }
+    return value;
+}
+
+/** Optional positive integer; unset means the tick's default cap. */
+function readMaxAgentRuns(value: unknown, where: string): number | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+        throw new Error(
+            `${where}: "jirabot.max_agent_runs_per_tick" must be a positive integer`,
         );
     }
     return value;
@@ -147,6 +164,13 @@ export function parseJirabotConfig(
         pollGithub: readFlag(block.poll_github, "poll_github", source),
         jiraAssignees: readAssignees(block.jira_assignees, source),
     };
+    const maxAgentRuns = readMaxAgentRuns(
+        block.max_agent_runs_per_tick,
+        source,
+    );
+    if (maxAgentRuns !== undefined) {
+        parsed.maxAgentRunsPerTick = maxAgentRuns;
+    }
     // Only carry the connection when it is configured: an absent one must not appear as a property.
     if (connection.baseUrl !== undefined) {
         parsed.jiraBaseUrl = connection.baseUrl;
