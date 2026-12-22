@@ -467,7 +467,7 @@ class TestRenderToolsYaml(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn(
-            "uri: 'mongodb://localhost/?connectTimeoutMS=2000&serverSelectionTimeoutMS=2000'",
+            "uri: 'mongodb://localhost/?connectTimeoutMS=2000&serverSelectionTimeoutMS=5000'",
             out,
         )
 
@@ -486,7 +486,7 @@ class TestRenderToolsYaml(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn(
-            "uri: 'mongodb://h:27017/?connectTimeoutMS=2000&serverSelectionTimeoutMS=2000'",
+            "uri: 'mongodb://h:27017/?connectTimeoutMS=2000&serverSelectionTimeoutMS=5000'",
             out,
         )
 
@@ -505,7 +505,7 @@ class TestRenderToolsYaml(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn(
-            "uri: 'mongodb://h/db?replicaSet=rs0&connectTimeoutMS=2000&serverSelectionTimeoutMS=2000'",
+            "uri: 'mongodb://h/db?replicaSet=rs0&connectTimeoutMS=2000&serverSelectionTimeoutMS=5000'",
             out,
         )
 
@@ -549,7 +549,7 @@ class TestRenderToolsYaml(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(
             "uri: |2-\n"
-            "  ${EVENTS_MONGO_URI}?connectTimeoutMS=2000&serverSelectionTimeoutMS=2000",
+            "  ${EVENTS_MONGO_URI}?connectTimeoutMS=2000&serverSelectionTimeoutMS=5000",
             out,
         )
         self.assertNotIn("s3cr3t", out)

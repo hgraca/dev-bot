@@ -757,11 +757,12 @@ Two behaviours are worth knowing before relying on it:
   next `devbot up`. Reasons are printed on `devbot up`.
 - **A connection that hangs is bounded.** mysql and postgres carry a 2s connect
   timeout, so a firewalled host fails fast instead of stalling the gateway's
-  startup. MongoDB gets the same bound in its URI (`connectTimeoutMS` /
-  `serverSelectionTimeoutMS`) — set one yourself in the URI, or in the variable
-  behind it, to override it for a cluster that honestly needs longer. The redis
-  source exposes no dial timeout at all in toolbox 1.11.0, so a blackholed redis
-  host is still excluded, but only after the canary's full 5s deadline.
+  startup. MongoDB gets a 2s dial timeout (`connectTimeoutMS`) and a 5s server
+  selection timeout (`serverSelectionTimeoutMS`) in its URI — set either
+  yourself in the URI, or in the variable behind it, to override it for a
+  cluster that honestly needs longer. The redis source exposes no dial timeout
+  at all in toolbox 1.11.0, so a blackholed redis host is still excluded, but
+  only after the canary's full 15s deadline.
 - **Nothing blocks writes.** A datasource is exactly as writable as the database
   user it is given — which is how one config serves a writable dev database and
   a read-only production one. Point production at a read-only user.

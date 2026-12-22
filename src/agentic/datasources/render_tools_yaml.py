@@ -126,8 +126,8 @@ ENGINES = {
         # The driver's dial bound has to ride INSIDE the URI: the source has no
         # timeout field of its own (`timeout:` is rejected as unknown), and the
         # driver's default server selection is 30s — far past the canary budget,
-        # which made an unreachable host unattributable. Same 2s as the SQL
-        # engines, and for the same reason.
+        # which made an unreachable host unattributable. Dial is 2s like the SQL
+        # engines; selection is 5s so Atlas topology discovery fits.
         #
         # _uri_timeout_suffix appends these and SKIPS any the URI already sets,
         # so putting `serverSelectionTimeoutMS` in your own URI (or in the
@@ -135,7 +135,7 @@ ENGINES = {
         # legitimately needs longer.
         "uri_timeout_params": {
             "connectTimeoutMS": "2000",
-            "serverSelectionTimeoutMS": "2000",
+            "serverSelectionTimeoutMS": "5000",
         },
         "tool": {
             "name": "aggregate",
