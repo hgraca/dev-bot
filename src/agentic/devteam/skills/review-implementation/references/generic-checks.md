@@ -363,3 +363,10 @@ own text, not its number, because numbers differ between slices.
 - Keep the per-file cache and recompute cheap aggregates from it, or put every consumed file's state in the aggregate's key.
 - Test by editing the consumed file between two calls and asserting the second call sees the change.
 - WARNING; BLOCKER when stale state routes work to the wrong owner or applies a retired setting.
+
+50. **A substitution rewrites every occurrence of a token, or says why one** — when a change replaces a token inside an identifier, path or rendered value (a name, a host, a manifest field):
+
+- Ask how many times the token can occur in one value and exercise a value that repeats it: a single-match replace (a count of one, `index()` + `substr`, a first-match helper) reads correct on the common one-occurrence input and leaves the remainder carrying the old token — and any limit or validation applied after the rewrite then fails on the residue.
+- Confirm every transform over the same token agrees on the quantifier: a sibling swap that replaces all occurrences sets the reader's expectation, and one that replaces only the first diverges on the same input.
+- Re-verify the assembled value after the rewrite — its length and shape — rather than only that the token was replaced once.
+- WARNING; BLOCKER when a leftover occurrence reaches an applied or deployed artefact.
