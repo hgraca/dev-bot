@@ -76,8 +76,8 @@ The two modules share a session store and nothing else.
 A project is one or the other, never a profile plus overrides. `jira_assignees` is required and `[]`
 is a deliberate pause. Every switch defaults to off, and the block is inert until one is enabled.
 
-Every non-default config key is documented in the module's own source: `jirabot/config.ts` rejects
-anything it does not understand rather than ignoring it.
+Every non-default config key is documented in the module's own source: `jirabot/config.ts` reads
+the keys it knows and ignores unknown ones.
 
 ## The queue
 
