@@ -263,3 +263,9 @@ own text, not its number, because numbers differ between slices.
 - Check every caller that answers a scope question (is this a workspace root? which config governs?) for the value it passes: a command with a target flag is the usual leak.
 - Test the session scope with a target that differs from the session root.
 - WARNING; BLOCKER when the wrong scope applies another owner's configuration or drops a governing scope.
+
+39. **A removal from a declarative source is reconciled in the target** — when a change deletes a resource from a set a deploy or sync job applies (an alert rule, a route, a policy, a scheduled job):
+
+- Establish what the applier does with entries absent from the source: an upsert-only applier leaves the deleted resource live, and a later apply from another branch that still carries it recreates it. Require the deletion to reach the live system — an explicit delete, or the applier learning to prune — and say so in the change.
+- Verify the resource is absent after the apply, and check whether a concurrent apply from an unmerged branch can restore it before the removal lands.
+- WARNING; BLOCKER when the stale resource keeps acting — paging, routing, enforcing — after the change lands.
