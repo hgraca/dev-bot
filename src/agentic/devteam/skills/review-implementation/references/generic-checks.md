@@ -370,3 +370,10 @@ own text, not its number, because numbers differ between slices.
 - Confirm every transform over the same token agrees on the quantifier: a sibling swap that replaces all occurrences sets the reader's expectation, and one that replaces only the first diverges on the same input.
 - Re-verify the assembled value after the rewrite — its length and shape — rather than only that the token was replaced once.
 - WARNING; BLOCKER when a leftover occurrence reaches an applied or deployed artefact.
+
+51. **An edge flag on a partitioned collection belongs to the segment that owns the boundary, not its position** — when a change splits a collection into segments (range slices of a timeline, chunks of a file, buckets of a period) and attaches a first/last flag to a segment for an edge rule, fee or override:
+
+- Verify the owner from the segment's own range or content, not the loop index: a segment that received no items, or an overlapping segment that sorts last, can carry the flag while the segment covering the boundary does not.
+- A zero-item segment can legitimately own the boundary when the rule is defined on the boundary rather than on the items; define the owner as the segment whose range covers the boundary and assert it carries the flag while a zero-item or overlapping sibling does not.
+- Test both directions: the owner carries the rule, and a sibling with no items carries none.
+- WARNING; BLOCKER when the flag prices or attributes work to the wrong segment.
