@@ -114,6 +114,9 @@ _project_build_line() {
   git -C "$PROJECT" init -q
   mkdir -p "$PROJECT/.md-search"
   printf 'stale\n' > "$PROJECT/.md-search/index.db"
+  # The writer leaves its SQLite sidecars beside the index.
+  printf 'wal\n' > "$PROJECT/.md-search/index.db-wal"
+  printf 'shm\n' > "$PROJECT/.md-search/index.db-shm"
   printf '%s\n' '# >>> DEVBOT - md-search' '.md-search' '# <<< DEVBOT - md-search' \
     >> "$PROJECT/.git/info/exclude"
 
@@ -121,6 +124,8 @@ _project_build_line() {
   assert_success
   assert_output --partial "Removed legacy"
   [ ! -e "$PROJECT/.md-search/index.db" ] || fail "legacy index survived"
+  [ ! -e "$PROJECT/.md-search/index.db-wal" ] || fail "legacy wal sidecar survived"
+  [ ! -e "$PROJECT/.md-search/index.db-shm" ] || fail "legacy shm sidecar survived"
   [ ! -d "$PROJECT/.md-search" ] || fail "empty legacy .md-search dir survived"
   run grep -q '# >>> DEVBOT - md-search' "$PROJECT/.git/info/exclude"
   assert_failure
@@ -130,11 +135,13 @@ _project_build_line() {
   git -C "$PROJECT" init -q
   mkdir -p "$PROJECT/.md-search"
   printf 'stale\n' > "$PROJECT/.md-search/index.db"
+  printf 'wal\n' > "$PROJECT/.md-search/index.db-wal"
   printf 'mine\n' > "$PROJECT/.md-search/notes.txt"
 
   run bash "${MODULE_DIR}/init.sh" "$PROJECT"
   assert_success
   [ ! -e "$PROJECT/.md-search/index.db" ] || fail "legacy index survived"
+  [ ! -e "$PROJECT/.md-search/index.db-wal" ] || fail "legacy wal sidecar survived"
   [ -f "$PROJECT/.md-search/notes.txt" ] || fail "unrelated file was deleted"
 }
 

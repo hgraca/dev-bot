@@ -98,15 +98,17 @@ fi
 # ── Remove a legacy in-checkout index ─────────────────────────────────────────
 
 # The index lives in dev-bot storage now, so an older install's
-# <project>/.md-search/index.db is stale. Only the generated file is ours to
-# remove; the directory goes only when that leaves it empty.
-if [[ -f "${PROJECT_DIR}/.md-search/index.db" ]]; then
-  if rm -f "${PROJECT_DIR}/.md-search/index.db" 2>/dev/null; then
-    _ok "Removed legacy ${PROJECT_DIR}/.md-search/index.db"
+# <project>/.md-search/index.db is stale. Only the generated files are ours to
+# remove — the index and the SQLite sidecars written beside it — and the
+# directory goes only when that leaves it empty.
+for legacy in index.db index.db-wal index.db-shm; do
+  [[ -e "${PROJECT_DIR}/.md-search/${legacy}" ]] || continue
+  if rm -f "${PROJECT_DIR}/.md-search/${legacy}" 2>/dev/null; then
+    _ok "Removed legacy ${PROJECT_DIR}/.md-search/${legacy}"
   else
-    _warn "Could not remove legacy ${PROJECT_DIR}/.md-search/index.db"
+    _warn "Could not remove legacy ${PROJECT_DIR}/.md-search/${legacy}"
   fi
-fi
+done
 if [[ -d "${PROJECT_DIR}/.md-search" && -z "$(ls -A "${PROJECT_DIR}/.md-search" 2>/dev/null)" ]]; then
   rmdir "${PROJECT_DIR}/.md-search" 2>/dev/null && _ok "Removed empty ${PROJECT_DIR}/.md-search"
 fi
