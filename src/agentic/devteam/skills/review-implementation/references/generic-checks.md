@@ -356,3 +356,9 @@ own text, not its number, because numbers differ between slices.
 - Name the instances that can share the name and the per-instance state that collides, and require a test that creates both and asserts their keys differ.
 - WARNING; BLOCKER when the shared key lets one instance overwrite or read another instance's state.
 
+49. **A memoised derivation is keyed by every input it consumes** — when a change caches a parse or a derived answer across calls (a registry lookup, a config resolution, a path resolution):
+
+- The key must cover the state of every file the answer was read from — mtime and size, or content — beside the argument that names it. A cache keyed by path alone serves the stale answer once the file is edited; a derived aggregate cached on the argument that produced it keeps its membership after one of the files it embodies flips its value.
+- Keep the per-file cache and recompute cheap aggregates from it, or put every consumed file's state in the aggregate's key.
+- Test by editing the consumed file between two calls and asserting the second call sees the change.
+- WARNING; BLOCKER when stale state routes work to the wrong owner or applies a retired setting.
