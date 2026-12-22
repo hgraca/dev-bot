@@ -205,3 +205,9 @@ When a test asserts a side effect — a log line, a marker file, a counter, a ro
 - When the test itself already failed, keep the original failure — let it stand — and report the cleanup error beside it; when the test would otherwise pass, let the cleanup error fail it.
 - Exercise the reporting branch once by making the cleanup fail, so the path that surfaces the error is known to run.
 - WARNING; BLOCKER when a silent cleanup failure leaves state that changes a later run's outcome.
+
+32. **A test that overrides bound or cached state does so before the consumer resolves it** — when a change adds or edits a test that changes configuration or a container binding the application reads through an instance resolved during setup (a booted application, a logger channel, a resolved service):
+
+- Apply the override before the first resolution — an environment hook or app-creation callback, not the test body or a setup hook that runs after the parent has booted and built its singletons. Forgetting a cached instance afterwards does not replace a reference the already-built object holds.
+- Prove the override took effect through the consumer the code under test uses, or rebuild that consumer after the change.
+- WARNING; BLOCKER when the assertion only passes because the consumer resolves late, so an ordering change flips the test for reasons the diff does not show.
