@@ -2334,25 +2334,31 @@ _devbot_module_enabled() {
 #   project's map when a project dir is given, else the global one.
 _devbot_module_flag() {
   local name="${1:?module name required}" project_dir="${2:-}" explicit="${3:-}" value=""
-  local reader
-  # The reader lives beside this file, never under DEV_BOT_ROOT — tests and a
+  local shared_dir reader
+  # The readers live beside this file, never under DEV_BOT_ROOT — tests and a
   # downgrade's captured tools override that to a sandbox root.
-  reader="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/read_jsonc.py"
-  [[ -f "${reader}" ]] || return 0
+  shared_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  reader="${shared_dir}/read_jsonc.py"
 
   if [[ -n "${explicit}" ]]; then
+    [[ -f "${reader}" ]] || return 0
     value="$(python3 "${reader}" "${explicit}" modules "${name}" 2>/dev/null || true)"
   else
-    if [[ -n "${project_dir}" ]]; then
-      local project_config
-      project_config="$(_devbot_project_config_path "${project_dir}")"
-      if [[ -f "${project_config}" ]]; then
-        value="$(python3 "${reader}" "${project_config}" modules "${name}" 2>/dev/null || true)"
-      fi
-    fi
-    if [[ -z "${value}" ]]; then
-      value="$(python3 "${reader}" "$(_devbot_global_config)" modules "${name}" 2>/dev/null || true)"
-    fi
+    [[ -f "${shared_dir}/resolve_project.py" ]] || return 0
+    value="$(python3 - "${shared_dir}" "${name}" "${project_dir}" \
+      "$(_devbot_global_config)" 2>/dev/null <<'PY' || true
+import sys
+
+shared, name, project_dir, config_path = sys.argv[1:5]
+sys.path.insert(0, shared)
+import resolve_project
+
+modules = resolve_project.resolve_setting(config_path, project_dir, "modules", {})
+value = modules.get(name) if isinstance(modules, dict) else None
+if isinstance(value, bool):
+    print("true" if value else "false")
+PY
+)"
   fi
 
   case "${value}" in
