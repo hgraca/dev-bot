@@ -103,14 +103,14 @@ _announce_missing_toolbox_image() {
   _warn "  downloading now (this can take a few minutes) before the gateway starts"
 }
 
-# The datasource names a project opts into (a JSON array in its config). The one
-# reader for every script that needs it: init wires a manifest per name, reload
-# uses them to tell a source it cannot serve from one it simply does not serve.
+# The datasource names a project opts into (a JSON array in its governing
+# config). The shared resolver supplies the selection; the global `datasources`
+# key is the catalogue and never stands in for it.
 _datasources_selected() {
-  local project_dir="$1" config
-  config="$(_devbot_project_config_path "${project_dir}")"
-  [[ -f "${config}" ]] || return 0
-  python3 "${MODULE_DIR}/../../_shared/read_jsonc.py" "${config}" datasources 2>/dev/null |
+  local project_dir="$1"
+  python3 "${MODULE_DIR}/../../_shared/resolve_project.py" \
+    --setting datasources --project-root "${project_dir}" \
+    --config "$(_devbot_global_config)" --default '[]' 2>/dev/null |
     python3 -c '
 import json, sys
 try:

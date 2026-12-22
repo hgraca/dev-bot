@@ -31,6 +31,7 @@ if _SHARED not in sys.path:
     sys.path.insert(0, _SHARED)
 
 from read_jsonc import load_jsonc  # noqa: E402
+import resolve_project  # noqa: E402
 
 from render_tools_yaml import is_sidecar, load_catalogue  # noqa: E402
 
@@ -70,22 +71,23 @@ def filter_demanded_sidecars(catalogue: dict, optin_lists) -> dict:
     }
 
 
-def project_optins(project_dir) -> list:
+def project_optins(project_dir, config_path="") -> list:
     """The datasource names one project opts into.
 
-    An absent directory, a missing config, an unreadable one, or a non-list
-    `datasources` value all mean the same thing: this project wants nothing.
+    The shared resolver reads the project's own selection (`session_root` is
+    the project itself — sidecar demand is machine-wide, never one session's
+    governing config). An absent directory, missing config, unreadable one, or
+    a non-list value all mean "wants nothing".
     """
     if not project_dir:
         return []
-    path = os.path.join(project_dir, ".devbot.project.jsonc")
-    if not os.path.isfile(path):
-        return []
-    try:
-        data = load_jsonc(path)
-    except Exception:
-        return []
-    names = data.get("datasources") if isinstance(data, dict) else None
+    names = resolve_project.resolve_setting(
+        config_path or None,
+        project_dir,
+        "datasources",
+        [],
+        session_root=project_dir,
+    )
     if not isinstance(names, list):
         return []
     return [name for name in names if isinstance(name, str)]
@@ -109,8 +111,8 @@ def static_optin_names(global_config: str, project_dir=None) -> list:
     names = []
     for path in projects:
         if isinstance(path, str) and os.path.isdir(path):
-            names.extend(project_optins(path))
-    names.extend(project_optins(project_dir))
+            names.extend(project_optins(path, global_config))
+    names.extend(project_optins(project_dir, global_config))
     return names
 
 

@@ -117,6 +117,30 @@ class TestProjectOptins(unittest.TestCase):
             _write(os.path.join(d, ".devbot.project.jsonc"), '{"datasources": "oops"}\n')
             self.assertEqual(demand.project_optins(d), [])
 
+    def test_a_polyrepo_child_keeps_its_own_selection(self):
+        with tempfile.TemporaryDirectory() as d:
+            poly = os.path.join(d, "poly")
+            child = os.path.join(d, "child")
+            os.makedirs(poly)
+            os.makedirs(child)
+            _write(
+                os.path.join(poly, ".devbot.project.jsonc"),
+                '{"workspace": {"type": "polyrepo"}, "datasources": ["db-poly"]}\n',
+            )
+            _write(
+                os.path.join(child, ".devbot.project.jsonc"),
+                '{"datasources": ["db-child"]}\n',
+            )
+            config = os.path.join(d, ".devbot.global.jsonc")
+            _write(config, json.dumps({"projects": [poly, child]}))
+
+            previous = os.getcwd()
+            self.addCleanup(os.chdir, previous)
+            os.chdir(poly)
+            self.assertEqual(
+                demand.project_optins(child, config), ["db-child"]
+            )
+
 
 class TestStaticOptinNames(unittest.TestCase):
     def setUp(self):
