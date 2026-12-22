@@ -217,6 +217,48 @@ line_of() {
   refute_output --partial "###"
 }
 
+@test "project-memory: resolves a registered project name from inside another project" {
+  cd "${S}" || return 1
+  run_tool "nested-b"
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_output --partial "## Active memory for nested-b"
+  assert_output --partial "**Path:** ${B}"
+  refute_output --partial "# Polyrepo coordination rules"
+}
+
+@test "project-memory: resolves a bare existing file name in the cwd" {
+  cd "${B}" || return 1
+  run_tool "CLAUDE.md"
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_output --partial "## Active memory for nested-b"
+}
+
+@test "project-memory: fails when a registered project directory is missing" {
+  local gone="${SANDBOX}/gone-project"
+  local cfg="${SANDBOX}/gone-global.jsonc"
+  printf '{ "projects": ["%s"] }\n' "${gone}" > "${cfg}"
+
+  run bash "${TOOL}" "gone-project" --global-config "${cfg}"
+
+  assert_failure 2
+  assert_output --partial "no such project directory"
+  refute_output --partial "## Active memory"
+}
+
+@test "project-memory: fails loudly on an unknown project name" {
+  cd "${S}" || return 1
+  run_tool "not-registered"
+  cd "${SANDBOX}" || return 1
+
+  assert_failure 2
+  assert_output --partial "no such directory and no registered project name"
+  refute_output --partial "## Active memory"
+}
+
 @test "project-memory: resolves a polyrepo project to itself" {
   run_tool "${S}/file.ts"
 
@@ -257,6 +299,7 @@ line_of() {
   run bash "${TOOL}" --help
 
   assert_success
-  assert_output --partial "project-memory.mcp.sh <path>"
+  assert_output --partial "project-memory.mcp.sh <path|name>"
   assert_output --partial "Exit codes"
+  assert_output --partial "3 no registered project contains <path>"
 }

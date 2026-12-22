@@ -10,11 +10,12 @@
 # leak into sibling projects or into the polyrepo's coordination work.
 #
 # Usage:
-#   project-memory.mcp.sh <path>                    # active memory of the owner
-#   project-memory.mcp.sh <path> --global-config F  # non-default registry
-#   project-memory.mcp.sh <path> --session-root P   # polyrepo session root
+#   project-memory.mcp.sh <path|name>               # active memory of the owner
+#   project-memory.mcp.sh <path|name> --global-config F  # non-default registry
+#   project-memory.mcp.sh <path|name> --session-root P   # polyrepo session root
 #
-# Exit codes: 0 printed (including "no active memory"), 2 usage error,
+# Exit codes: 0 printed (including "no active memory"), 2 usage error or no
+#             such directory and no registered project name,
 #             3 no registered project contains <path>.
 # =============================================================================
 
@@ -23,12 +24,12 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"project-memory","description":"Print the always-on memory of the registered devbot project that owns <path>: its AGENTS.md and CLAUDE.md when present, plus <devbot_dir>/memory/active/**/*.md. Each file is labelled and the output is scoped to that project. Run it once before the first read or edit in a project during a polyrepo session; add --session-root <workspace root> in a polyrepo session so the polyrepo's governing devbot_dir applies.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path> [--session-root <dir>] [--global-config <file>]"}},"required":["args"]}}
+{"name":"project-memory","description":"Print the always-on memory of the registered devbot project that owns <path> — a path, or a registered project name: its AGENTS.md and CLAUDE.md when present, plus <devbot_dir>/memory/active/**/*.md. Each file is labelled and the output is scoped to that project. Run it once before the first read or edit in a project during a polyrepo session; add --session-root <workspace root> in a polyrepo session so the polyrepo's governing devbot_dir applies.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path|name> [--session-root <dir>] [--global-config <file>]"}},"required":["args"]}}
 JSON
     exit 0
     ;;
   -h | --help)
-    sed -n '12,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '12,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
 esac
@@ -85,6 +86,12 @@ if session_root and not os.path.isdir(session_root):
     sys.exit(2)
 
 projects = resolve_project.load_projects(config_path)
+if not os.path.lexists(os.path.expanduser(target)):
+    resolved = resolve_project.resolve_name_if_needed(target, config_path=config_path)
+    if resolved != target and not os.path.isdir(resolved):
+        print(f"ERROR: no such project directory: {resolved}", file=sys.stderr)
+        sys.exit(2)
+    target = resolved
 owner = resolve_project.resolve_project(target, projects)
 if not owner:
     print(

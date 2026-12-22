@@ -20,13 +20,14 @@
 # with none live — and `candidates` then lists them.
 #
 # Usage:
-#   project-for-path.mcp.sh <path>                       # markdown table
-#   project-for-path.mcp.sh <path> --json                # JSON object
-#   project-for-path.mcp.sh <path> --key mcps            # one resolved value
-#   project-for-path.mcp.sh <path> --session-root DIR    # live harness checkout
-#   project-for-path.mcp.sh <path> --global-config F     # non-default registry
+#   project-for-path.mcp.sh <path|name>                  # markdown table
+#   project-for-path.mcp.sh <path|name> --json           # JSON object
+#   project-for-path.mcp.sh <path|name> --key mcps       # one resolved value
+#   project-for-path.mcp.sh <path|name> --session-root DIR # live harness checkout
+#   project-for-path.mcp.sh <path|name> --global-config F  # non-default registry
 #
-# Exit codes: 0 resolved, 2 usage error, 3 no registered project contains <path>.
+# Exit codes: 0 resolved, 2 usage error or no such directory and no registered
+#             project name, 3 no registered project contains <path>.
 # =============================================================================
 
 set -euo pipefail
@@ -34,12 +35,12 @@ set -euo pipefail
 case "${1:-}" in
   mcp-meta)
     cat <<'JSON'
-{"name":"project-for-path","description":"Resolve a path to the registered devbot project that owns it (longest registered prefix in .devbot.global.jsonc), and report that project's effective workspace type, commit_memory, workflow, allow_force_push, devbot_dir, datasources, modules and configured MCP servers. `atlassian_server` resolves the Atlassian MCP server by endpoint to `{name, state}` (with `candidates` when `name` is null) — a project may register it under a name other than `atlassian` to keep a separate Jira account, so read that key rather than the literal one. Use it in a polyrepo session before any project-scoped action, and before assuming an MCP server is configured. Configuration does not imply reachability: an enabled server may still be offline or unauthenticated.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path> [--json] [--key <name>] [--session-root <dir>] [--global-config <file>]"}},"required":["args"]}}
+{"name":"project-for-path","description":"Resolve a path — or a registered project name — to the registered devbot project that owns it (longest registered prefix in .devbot.global.jsonc), and report that project's effective workspace type, commit_memory, workflow, allow_force_push, devbot_dir, datasources, modules and configured MCP servers. `atlassian_server` resolves the Atlassian MCP server by endpoint to `{name, state}` (with `candidates` when `name` is null) — a project may register it under a name other than `atlassian` to keep a separate Jira account, so read that key rather than the literal one. Use it in a polyrepo session before any project-scoped action, and before assuming an MCP server is configured. Configuration does not imply reachability: an enabled server may still be offline or unauthenticated.","parameters":{"type":"object","properties":{"args":{"type":"array","items":{"type":"string"},"description":"CLI args: <path|name> [--json] [--key <name>] [--session-root <dir>] [--global-config <file>]"}},"required":["args"]}}
 JSON
     exit 0
     ;;
   -h | --help)
-    sed -n '7,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '7,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
 esac
@@ -103,6 +104,12 @@ from read_jsonc import load_jsonc  # noqa: E402
 import resolve_project  # noqa: E402
 
 projects = resolve_project.load_projects(config_path)
+if not os.path.lexists(os.path.expanduser(target)):
+    resolved = resolve_project.resolve_name_if_needed(target, config_path=config_path)
+    if resolved != target and not os.path.isdir(resolved):
+        print(f"ERROR: no such project directory: {resolved}", file=sys.stderr)
+        sys.exit(2)
+    target = resolved
 owner = resolve_project.resolve_project(target, projects)
 if session_root and not os.path.isdir(session_root):
     print(f"ERROR: --session-root is not a directory: {session_root}", file=sys.stderr)

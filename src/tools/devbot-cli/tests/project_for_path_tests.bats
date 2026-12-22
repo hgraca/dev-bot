@@ -57,6 +57,45 @@ run_tool() {
   assert_equal "$(jq -r .path <<< "${output}")" "${A}"
 }
 
+@test "project-for-path: resolves a registered project name from inside another project" {
+  cd "${B}" || return 1
+  run_tool "proj-a" --json
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_equal "$(jq -r .path <<< "${output}")" "${A}"
+}
+
+@test "project-for-path: resolves a bare existing file name in the cwd" {
+  touch "${B}/marker.txt"
+  cd "${B}" || return 1
+  run_tool "marker.txt" --json
+  cd "${SANDBOX}" || return 1
+
+  assert_success
+  assert_equal "$(jq -r .path <<< "${output}")" "${B}"
+}
+
+@test "project-for-path: fails loudly on an unknown project name" {
+  cd "${B}" || return 1
+  run_tool "not-registered" --json
+  cd "${SANDBOX}" || return 1
+
+  assert_failure 2
+  assert_output --partial "no such directory and no registered project name"
+}
+
+@test "project-for-path: fails when a registered project directory is missing" {
+  local gone="${SANDBOX}/gone-project"
+  local cfg="${SANDBOX}/gone-global.jsonc"
+  printf '{ "projects": ["%s"] }\n' "${gone}" > "${cfg}"
+
+  run bash "${TOOL}" "gone-project" --json --global-config "${cfg}"
+
+  assert_failure 2
+  assert_output --partial "no such project directory"
+}
+
 @test "project-for-path: maps an unregistered path to exit 3" {
   run_tool "${UNREGISTERED}/file.ts" --json
 
