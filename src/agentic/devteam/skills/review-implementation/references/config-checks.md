@@ -257,3 +257,9 @@ own text, not its number, because numbers differ between slices.
 - Require a test where the governing config and the owner config disagree on the identity field and the owner's value wins.
 - WARNING; BLOCKER when the substituted identity names another actor's resource (a kubeconfig, credential, account, bucket) or mislabels generated output.
 
+38. **A scope decided by where the session runs is read from the session, not from the object it operates on** — when the change makes behaviour depend on the session's context (a config source, a workspace mode, a tenant) while commands also take an explicit target (a `--project` flag, a path, a user):
+
+- Resolve the scope from the session root — the working directory, a session environment variable, an explicit session-root flag — and keep it fixed however the target changes. Deriving it from the target reads the target's own scope and silently drops the session's mode for every target but the session's own.
+- Check every caller that answers a scope question (is this a workspace root? which config governs?) for the value it passes: a command with a target flag is the usual leak.
+- Test the session scope with a target that differs from the session root.
+- WARNING; BLOCKER when the wrong scope applies another owner's configuration or drops a governing scope.
