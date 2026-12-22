@@ -348,3 +348,11 @@ own text, not its number, because numbers differ between slices.
 - Keep the tolerated status out of the general failure path: every other non-zero status stops the run or is propagated with its output intact, never reported as success.
 - Require a case for each side — the expected condition is tolerated with no side effect, and an unexpected failure (unknown tool, invalid value, permission denied) is reported and fails the step.
 - WARNING; BLOCKER when a hidden failure lets the run report a configured or applied state that never took effect.
+
+48. **A key naming a per-instance artefact distinguishes every instance that can exist** — when a change derives a name for a per-instance artefact from an owner's name (an index, a record, a cache, a lock, a log):
+
+- A name is unique only if the thing it names is. Linked checkouts of one repository, two registered owners that share a directory name and a copied directory all carry the same owner name, so a key built from it alone points two instances at one artefact: whichever writes last replaces the other's state, and a reader interprets it against its own input.
+- Derive the identity from the instance's own resolved path (or a digest of it) whenever another instance can share the owner's name, and keep the plain name only where the registry guarantees uniqueness.
+- Name the instances that can share the name and the per-instance state that collides, and require a test that creates both and asserts their keys differ.
+- WARNING; BLOCKER when the shared key lets one instance overwrite or read another instance's state.
+
