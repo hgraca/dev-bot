@@ -72,13 +72,6 @@ def harness_names(shared_dir):
     return names
 
 
-def harness_setting(harness_cfg, global_cfg):
-    value = harness_cfg.get("harness")
-    if value in (None, "", {}, []):
-        value = global_cfg.get("harness")
-    return value
-
-
 def map_disabled(global_states, project_states, harnesses):
     """The `modules` maps' contribution: a project may enable what the global
     config disables, and may disable what it enables."""
@@ -101,6 +94,7 @@ def main(argv):
     sys.path.insert(0, opts["shared"])
     try:
         from read_jsonc import load_jsonc
+        import resolve_project
     except Exception:  # pragma: no cover - a broken install still wires something
         print("[]")
         return 0
@@ -117,32 +111,35 @@ def main(argv):
                 if isinstance(p, str) and os.path.isabs(p) and os.path.isdir(p)
             ]
 
-    # Per project, the two inputs the gate needs: its own `modules` map and the
-    # `harness` it selects. An empty path keeps the historical contract — the
-    # maps come from the global config, the harness from the current directory.
-    selections = []
-    for project_dir in projects:
-        if project_dir:
-            project_cfg = load(load_jsonc, os.path.join(project_dir, ".devbot.project.jsonc"))
-            harness_cfg = project_cfg
-        else:
-            project_cfg = {}
-            harness_cfg = load(load_jsonc, os.path.join(os.getcwd(), ".devbot.project.jsonc"))
-        selections.append((project_cfg, harness_cfg))
+    # The module maps and harness come from the shared resolver: a polyrepo
+    # session's child reads the polyrepo's governing config, while the
+    # machine-wide union keeps each registered project on its own config.
+    def selections_for(project_dir):
+        session = project_dir if opts["union"] and project_dir else ""
+        modules = resolve_project.resolve_setting(
+            opts["config"], project_dir, "modules", {}, session_root=session
+        )
+        harness = resolve_project.resolve_setting(
+            opts["config"],
+            project_dir or os.getcwd(),
+            "harness",
+            None,
+            session_root=session,
+        )
+        if harness in ({}, []):
+            harness = resolve_project.resolve_setting(
+                opts["config"], "", "harness", None
+            )
+        return modules if isinstance(modules, dict) else {}, harness
+
+    selections = [selections_for(project_dir) for project_dir in projects]
     if not selections:
-        selections.append(({}, load(load_jsonc, os.path.join(os.getcwd(), ".devbot.project.jsonc"))))
+        selections.append(selections_for(""))
 
     sets = []
     chosen = []
-    for project_cfg, harness_cfg in selections:
-        global_states = global_cfg.get("modules") or {}
-        project_states = project_cfg.get("modules") or {}
-        if not isinstance(global_states, dict):
-            global_states = {}
-        if not isinstance(project_states, dict):
-            project_states = {}
-        sets.append(map_disabled(global_states, project_states, harnesses))
-        selected = harness_setting(harness_cfg, global_cfg)
+    for project_states, selected in selections:
+        sets.append(map_disabled({}, project_states, harnesses))
         chosen.append(selected if selected in harnesses else "opencode")
 
     if opts["union"]:

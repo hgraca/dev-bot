@@ -104,3 +104,48 @@ _project() {
   assert_success
   assert_output --partial 'opencodebase-index'
 }
+
+@test "a polyrepo session's child reads its disabled modules from the polyrepo" {
+  local poly="${SANDBOX}/poly" child="${SANDBOX}/child"
+  _project "${poly}" '{"workspace": {"type": "polyrepo"}, "modules": {"signoz": true}}'
+  _project "${child}" '{"modules": {"signoz": false}}'
+  _global "{\"projects\": [\"${poly}\", \"${child}\"]}"
+
+  cd "${poly}"
+  run _devbot_get_disabled_modules "${child}"
+  assert_success
+  refute_output --partial '"signoz"'
+
+  cd "${child}"
+  run _devbot_get_disabled_modules "${child}"
+  assert_success
+  assert_output --partial '"signoz"'
+}
+
+@test "the shared set keeps a polyrepo child's own module choice" {
+  local poly="${SANDBOX}/poly" child="${SANDBOX}/child"
+  _project "${poly}" '{"workspace": {"type": "polyrepo"}, "modules": {"signoz": false}}'
+  _project "${child}" '{"modules": {"signoz": true}}'
+  _global "{\"modules\": {\"signoz\": false}, \"projects\": [\"${poly}\", \"${child}\"]}"
+
+  cd "${poly}"
+  run _devbot_get_disabled_modules "${child}"
+  assert_success
+  assert_output --partial '"signoz"'
+
+  run _devbot_get_shared_disabled_modules "${child}"
+  assert_success
+  refute_output --partial '"signoz"'
+}
+
+@test "a malformed harness container falls back to the global harness" {
+  local poly="${SANDBOX}/poly" child="${SANDBOX}/child"
+  _project "${poly}" '{"workspace": {"type": "polyrepo"}}'
+  _project "${child}" '{"harness": {}}'
+  _global "{\"harness\": \"claudecode\", \"projects\": [\"${poly}\", \"${child}\"]}"
+
+  cd "${poly}"
+  run _devbot_get_disabled_modules "${child}"
+  assert_success
+  refute_output --partial '"claudecode"'
+}
