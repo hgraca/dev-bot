@@ -115,8 +115,9 @@ argument is the only channel that reaches another project.
   `gh-pr-open --cwd`, `memory-residue`, `search --cwd`, `docker-exec --path`,
   `codebase-index` tools `--project`, `reload-datasources --project`,
   `search-memories --project`, `reindex-memories --project`, `use-case-map --project-root`,
-  `lint-k8s <path>`, `forensics <repo>`. An unknown or ambiguous name fails loudly; a
-  worktree is not registered, so pass its path.
+  `project-for-path <path>`, `project-memory <path>`, `where <path>`, `lint-k8s <path>`,
+  `forensics <repo>`. An unknown or ambiguous name fails loudly; a worktree is not
+  registered, so pass its path.
 - Use `cd` (or the tool's `workdir`) only when the tool has no such flag.
 
 ## Keep the output visible

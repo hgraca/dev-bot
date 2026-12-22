@@ -58,7 +58,9 @@ devbot tool project-for-path src/foo.ts          # table
 devbot tool project-for-path src/foo.ts --json   # machine-readable
 ```
 
-The tool maps the path to the **longest registered project** that contains it
+It takes a path or a **registered project name** — the last path component of
+a `projects` entry, e.g. `devbot tool project-for-path platform`; an unknown
+name exits `2`. The tool maps the path to the **longest registered project** that contains it
 (path-component boundaries respected), then prints that project's name, path,
 whether it is a polyrepo, and the resolved `commit_memory`, `workflow`,
 `devbot_dir`, `datasources` and `modules`. It exits `3` when no registered
@@ -78,6 +80,7 @@ until it is loaded, and a child is not otherwise reachable except through
 
 ```bash
 devbot tool project-memory src/foo.ts     # memory of the project that owns the path
+devbot tool project-memory platform       # ...or of a registered project name
 ```
 
 The tool resolves the owning project (same rule as `project-for-path`), reads its
