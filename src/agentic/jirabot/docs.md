@@ -111,6 +111,21 @@ Cleanup deletes opencode sessions JiraBot created, once nothing points at them a
 than 24 hours — a ticket's state, or a scheduled task's park. It refuses to run while a harness is up
 or a ticket could not be read: deleting on partial evidence is the failure it exists to avoid.
 
+## Measuring its load
+
+A tick that completes prints one JSON line — the report plus `metrics`: `duration_ms` (the Bun
+process's own uptime to the report), `cpu_user_ms`, `cpu_sys_ms`, `rss_mb`, `jira_calls`,
+`agent_runs` and `agent_run_ms`. The CPU and RSS numbers are the tick process's own; the agent run's
+CPU and memory are outside them (only its wall time is in `agent_run_ms`). A tick that throws prints
+`FATAL:` and no report. Cron appends both to `~/.local/state/devbot/jirabot.log`, so a day of ticks
+can be summarised.
+
+`bun run src/agentic/jirabot/tools/jirabot/bench.ts [runs]` runs the real entrypoint (`devbot tool
+jirabot tick`) N times (default 20) and prints p50/p95/max of wall, CPU and RSS. It measures the idle
+skip path and refuses when jirabot configuration cannot be verified (any project configures an active
+`jirabot` block, or a config cannot be read) — pass `--allow-configured` to benchmark a configured
+install, whose ticks poll and can start agent runs.
+
 ## Limits worth knowing
 
 - Labels record the outcome as well as the trigger; a finished ticket is never re-picked.

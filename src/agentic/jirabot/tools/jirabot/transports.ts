@@ -93,6 +93,7 @@ function normaliseBaseUrl(baseUrl: string): string {
 export function createJiraClient(
     credentials: JiraCredentials,
     stateFieldId: string = STATE_FIELD_ID,
+    onRequest: () => void = () => {},
 ): JiraClient {
     const base = normaliseBaseUrl(credentials.baseUrl);
     const authorization = `Basic ${Buffer.from(`${credentials.email}:${credentials.token}`).toString("base64")}`;
@@ -101,6 +102,7 @@ export function createJiraClient(
         path: string,
         init: RequestInit = {},
     ): Promise<unknown> {
+        onRequest();
         const response = await fetch(`${base}${path}`, {
             ...init,
             headers: {

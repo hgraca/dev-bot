@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { parsePullRequests, parseReviews } from "./transports.ts";
+import {
+    createJiraClient,
+    parsePullRequests,
+    parseReviews,
+} from "./transports.ts";
 import {
     childEnv,
     extractSessionId,
@@ -206,5 +210,39 @@ describe("childEnv", () => {
         );
         expect(env.ANTHROPIC_API_KEY).toBe("key");
         expect(env.DEV_BOT_AUTOBOT_TICKET).toBe("ARC-1");
+    });
+});
+
+describe("createJiraClient", () => {
+    test("reports every HTTP request through onRequest", async () => {
+        const original = globalThis.fetch;
+        let requests = 0;
+        globalThis.fetch = (async () => {
+            requests += 1;
+            return new Response(
+                JSON.stringify({ issues: [], comments: [], total: 0 }),
+                { status: 200 },
+            );
+        }) as unknown as typeof fetch;
+        try {
+            let counted = 0;
+            const client = createJiraClient(
+                {
+                    baseUrl: "https://example.test",
+                    email: "e@example.test",
+                    token: "t",
+                },
+                undefined,
+                () => {
+                    counted += 1;
+                },
+            );
+            await client.search("project = X");
+            await client.comments("ARC-1");
+            expect(counted).toBe(2);
+            expect(requests).toBe(2);
+        } finally {
+            globalThis.fetch = original;
+        }
     });
 });

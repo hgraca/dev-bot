@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { repoReference, runCommentCommand } from "./cli.ts";
+import { repoReference, runCommentCommand, runTickCommand } from "./cli.ts";
 import type { ManagedProject } from "../../../../_shared/autobot/config.ts";
 
 const projects: ManagedProject[] = [
@@ -218,5 +218,88 @@ describe("comment", () => {
             transport as never,
         );
         expect(tokens).toEqual(["from-file"]);
+    });
+});
+
+describe("tick metrics", () => {
+    const jira = {
+        poll_jira: true,
+        jira_base_url: "https://example.atlassian.net",
+        jira_email: "you@example.com",
+        jira_api_token: "${JIRA_API_TOKEN}",
+        jira_assignees: ["you@example.com"],
+    };
+
+    function fixture(
+        config: Record<string, unknown>,
+        options: { live?: boolean } = {},
+    ) {
+        const home = mkdtempSync(join(tmpdir(), "autobot-tick-"));
+        dirs.push(home);
+        const root = join(home, "repo");
+        mkdirSync(join(root, ".agents", "state", "devbot"), {
+            recursive: true,
+        });
+        writeFileSync(
+            join(root, ".devbot.global.jsonc"),
+            JSON.stringify({ projects: [root] }),
+            "utf8",
+        );
+        writeFileSync(
+            join(root, ".devbot.project.jsonc"),
+            JSON.stringify({ jirabot: config }),
+            "utf8",
+        );
+        if (options.live ?? true) {
+            writeFileSync(
+                join(root, ".agents", "state", "devbot", `${process.pid}.json`),
+                JSON.stringify({ pid: process.pid, kind: "session" }),
+                "utf8",
+            );
+        }
+        return {
+            root,
+            env: {
+                DEV_BOT_ROOT: root,
+                XDG_STATE_HOME: join(home, "state"),
+                JIRA_API_TOKEN: "secret",
+            },
+        };
+    }
+
+    test("reports performance metrics and counts the Jira requests of the tick", async () => {
+        const { env } = fixture(jira);
+        const original = globalThis.fetch;
+        let requests = 0;
+        globalThis.fetch = (async () => {
+            requests += 1;
+            return new Response(
+                JSON.stringify({ issues: [], comments: [], total: 0 }),
+                { status: 200 },
+            );
+        }) as unknown as typeof fetch;
+        try {
+            const report = await runTickCommand(env);
+            expect(report.skipped).toBeNull();
+            expect(requests).toBe(2);
+            expect(report.metrics.jira_calls).toBe(requests);
+            expect(report.metrics.duration_ms).toBeGreaterThanOrEqual(0);
+            expect(report.metrics.cpu_user_ms).toBeGreaterThanOrEqual(0);
+            expect(report.metrics.cpu_sys_ms).toBeGreaterThanOrEqual(0);
+            expect(report.metrics.rss_mb).toBeGreaterThan(0);
+            expect(report.metrics.agent_runs).toBe(0);
+            expect(report.metrics.agent_run_ms).toEqual([]);
+        } finally {
+            globalThis.fetch = original;
+        }
+    });
+
+    test("reports metrics on a skipped tick too", async () => {
+        const { env } = fixture(jira, { live: false });
+        const report = await runTickCommand(env);
+        expect(report.skipped).toBe("no running devbot");
+        expect(report.metrics.jira_calls).toBe(0);
+        expect(report.metrics.agent_runs).toBe(0);
+        expect(report.metrics.duration_ms).toBeGreaterThanOrEqual(0);
     });
 });

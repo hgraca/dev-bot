@@ -24,7 +24,7 @@ async function main(argv: string[]): Promise<number> {
     const command = commandFor(argv);
     if (command === "tick") {
         const report = await runTickCommand();
-        console.log(JSON.stringify(report, null, 2));
+        console.log(JSON.stringify(report));
         return 0;
     }
     if (command === "cleanup") {

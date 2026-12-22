@@ -64,6 +64,7 @@ import {
 import { acquireMutex } from "../../../../_shared/autobot/mutex.ts";
 import { serialiseState } from "./state.ts";
 import { runTick, type TickReport } from "./tick.ts";
+import { startTickMetrics, type TickMetrics } from "./metrics.ts";
 import {
     createGithubTransport,
     createJiraClient,
@@ -187,7 +188,8 @@ function startPromptFor(root: string, ticketKey: string): string {
 
 export async function runTickCommand(
     env: CliEnv = process.env,
-): Promise<TickReport> {
+): Promise<TickReport & { metrics: TickMetrics }> {
+    const metrics = startTickMetrics();
     const root = required(env, "DEV_BOT_ROOT");
     const instance = `jirabot@${hostname()}`;
 
@@ -198,7 +200,9 @@ export async function runTickCommand(
     const live = projects.filter((project) =>
         projectHasRunningDevbot(stateDirFor(project)),
     );
-    const jiraGroups = jiraClients(live, env);
+    const jiraGroups = jiraClients(live, env, "polling", (connection) =>
+        createJiraClient(connection, undefined, () => metrics.recordJiraCall()),
+    );
 
     // With no repository named, the session starts at the workspace root: every sibling checkout is
     // under it, and the agent resolves the owning project from the files it touches.
@@ -254,10 +258,13 @@ export async function runTickCommand(
     // so each one spawns the project's own binary. An unsupported host or a missing executable is a
     // per-ticket failure with a readable reason, not an exception that aborts the whole tick.
     const runAgentFor = async (harness: Harness, request: AgentRunRequest) => {
+        const startedAt = performance.now();
         try {
             return await runAgent(request, binaryFor(root, harness));
         } catch (error) {
             return { ok: false, summary: (error as Error).message };
+        } finally {
+            metrics.recordAgentRun(performance.now() - startedAt);
         }
     };
 
@@ -326,7 +333,7 @@ export async function runTickCommand(
         jiraGroups.map((group) => [group.id, depsFor(group.client, group.id)]),
     );
 
-    return runTick({
+    const report = await runTick({
         instance,
         projects,
         now: new Date(),
@@ -373,6 +380,7 @@ export async function runTickCommand(
         },
         log: (message) => console.log(message),
     });
+    return { ...report, metrics: metrics.finish() };
 }
 
 /** The managed project a command runs inside: an exact path, or a directory below one. */
