@@ -205,3 +205,11 @@ own text, not its number, because numbers differ between slices.
 - Confirm the step's `with:` passes that value through (`php-version: ${{ matrix.php-version }}`). An action falls back to its own default when the input is absent, so a matrix value never forwarded leaves the step installing a floating version while its label claims the pin.
 - Follow every other caller of the same action in the repository: a second workflow invoking it without the input keeps its floating default too. Pass the pin to every caller, or change the action's default itself.
 - WARNING; BLOCKER when the unpinned path determines what a security pin or release build installs.
+
+29. **A cleanup removes only the artefacts it generated, and a directory only when that empties it** — when a change sweeps state a previous version wrote (a legacy cache, an index, a generated config directory):
+
+- Delete the exact files the old version generated. A recursive removal of the containing directory also takes files the tool never wrote, so the directory goes only once removing those files leaves it empty — and name the files the generator actually produces.
+- Account for every sidecar the generator creates beside them (a write-ahead log, a shared-memory file, a lock, a temp file): those survive the primary file and leave the directory non-empty, so an empty-directory check silently never fires and the remnants come back untracked.
+- Test both sides: the generated file is gone, and an unrelated file in the same directory survives with the directory intact.
+- WARNING; BLOCKER when the sweep deletes content the tool never wrote.
+
