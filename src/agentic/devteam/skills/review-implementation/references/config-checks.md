@@ -249,3 +249,11 @@ own text, not its number, because numbers differ between slices.
 - Prefer the store that outlives the others and say the retention it offers; a source whose TTL is shorter than the history the change promises contradicts the claim.
 - Pin the claim in a convention guard that scans the whole artefact — every field that can hold a query (see `test-checks.md`).
 - WARNING; BLOCKER when the stale query decides what the panels can show.
+
+37. **A change to which config a reader reads is audited at every reader of that config** — when the change makes an owner read a configuration it did not read before (a governing config substituted for the owner's, a fallback promoted, a scope applied to other actors):
+
+- Enumerate every reader of that config, not only the call sites the diff edits: shared helpers, companion scripts and sibling functions open the same file and take fields intrinsic to the owner — its name, identity, or an identifier that labels generated paths, contexts or credentials. Those must still come from the owner's own config whatever the settings substitution does.
+- Make the substitution a named helper that returns the governing config for settings, and have each identity read name the owner's config explicitly; name the identity fields per reader and where each is read.
+- Require a test where the governing config and the owner config disagree on the identity field and the owner's value wins.
+- WARNING; BLOCKER when the substituted identity names another actor's resource (a kubeconfig, credential, account, bucket) or mislabels generated output.
+
