@@ -213,3 +213,9 @@ own text, not its number, because numbers differ between slices.
 - Test both sides: the generated file is gone, and an unrelated file in the same directory survives with the directory intact.
 - WARNING; BLOCKER when the sweep deletes content the tool never wrote.
 
+30. **A rewrite of a user-editable file validates every marker pair before rewriting** — when a change removes or rewrites a marked section of a file the user also edits (an exclude file, a config block, an injected script block):
+
+- Locate the pair by line boundaries and remove exactly that span. A line-scanning state machine that re-enters on any start marker deletes the rest of the file when a duplicate or orphan marker follows a balanced section, and a preflight that checks only the first start against a later end marker misses it.
+- Refuse an unbalanced pair and change nothing — fail closed rather than deleting from the first start to the end of the file.
+- Test a file carrying a duplicate start marker, a file with an unbalanced section and one with an orphan end marker: text outside the first balanced pair must stay untouched.
+- WARNING; BLOCKER when the file is user-owned and a malformed pair deletes unrelated lines.
