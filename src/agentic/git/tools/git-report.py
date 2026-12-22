@@ -48,7 +48,7 @@ def _workspace_type(root: str, inherit: bool = True) -> str:
     """The `workspace.type` for a checkout; `inherit` falls back to global."""
     if resolve_project is None:
         return ""
-    config = resolve_project._default_config() if inherit else ""
+    config = resolve_project.default_config() if inherit else ""
     return (
         resolve_project.resolve_setting(
             config, root, "type", "", section="workspace"
@@ -61,7 +61,7 @@ def _child_summaries(root: str, workspace_type: str) -> list[dict]:
     """One state row per registered child project of a polyrepo root."""
     if resolve_project is None or workspace_type != "polyrepo":
         return []
-    projects = resolve_project.load_projects(resolve_project._default_config())
+    projects = resolve_project.load_projects(resolve_project.default_config())
     here = os.path.realpath(root)
     children = []
     for path in projects:

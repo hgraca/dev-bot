@@ -56,7 +56,8 @@ from read_jsonc import load_jsonc  # noqa: E402
 DEFAULT_DEVBOT_DIR = ".agents"
 
 
-def _default_config() -> str:
+def default_config() -> str:
+    """The machine-wide config: explicit override, else under the dev-bot root."""
     override = os.environ.get("DEV_BOT_GLOBAL_CONFIG")
     if override:
         return override
@@ -119,7 +120,7 @@ def resolve_dir_arg(value: str, config_path: str = "") -> str:
     directory nor a unique registered project name (candidates listed). A
     removed registered project resolves to the missing path."""
     resolved, candidates = resolve_dir_or_name(
-        value, load_projects(config_path or _default_config())
+        value, load_projects(config_path or default_config())
     )
     if resolved:
         return resolved
@@ -286,14 +287,22 @@ def governing_project(
 
 
 def resolve_setting(
-    config_path: str,
-    project_root: str,
-    name: str,
+    config_path: str | None = None,
+    project_root: str = "",
+    name: str = "",
     default=None,
     section: str = "",
     session_root: str = "",
 ):
-    """Effective value of a config key: project first, then global, then `default`.
+    """Effective value of any config key — the one resolver for every setting.
+
+    Scalars resolve project-first, then global, then `default`. Top-level maps
+    (`modules`) merge per key, the governing project winning. `datasources` is
+    the governing project's opt-in list: the global key is the machine-wide
+    catalogue and never stands in for a project selection.
+
+    `config_path` names the global config; `None` means `default_config()`, while
+    `""` deliberately answers from the project config alone (no global fallback).
 
     The RAW value comes back — a bool stays a bool, a list a list — because
     callers disagree about what they need: `commit_memory` and `devbot_dir` are
@@ -310,6 +319,8 @@ def resolve_setting(
     `workspace.type` and the identity `project_name`, which stay the project's
     own.
     """
+    if config_path is None:
+        config_path = default_config()
     candidates = []
     if project_root:
         source = project_root
@@ -321,6 +332,23 @@ def resolve_setting(
         candidates.append(os.path.join(source, ".devbot.project.jsonc"))
     if config_path:
         candidates.append(config_path)
+
+    if not section and name == "datasources":
+        if not project_root:
+            return default
+        value = _read_key(candidates[0], name)
+        return value if isinstance(value, list) else default
+
+    if not section and name == "modules":
+        merged = {}
+        found = False
+        for candidate in reversed(candidates):
+            value = _read_key(candidate, name)
+            if isinstance(value, dict):
+                merged.update(value)
+                found = True
+        return merged if found else default
+
     for candidate in candidates:
         value = _read_key(candidate, name, section)
         if value is not None and value != "":
@@ -395,7 +423,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    config_path = args.config or _default_config()
+    config_path = args.config or default_config()
 
     if args.governing:
         print(governing_project(args.governing, config_path, args.session_root))

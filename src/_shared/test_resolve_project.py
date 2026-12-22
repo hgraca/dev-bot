@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import contextlib  # noqa: E402
 from contextlib import redirect_stdout
 
@@ -553,6 +554,106 @@ class ResolveSettingTest(unittest.TestCase):
                 ]
             )
         self.assertEqual(buf.getvalue().strip(), ".state")
+
+    def test_map_setting_merges_project_over_global(self):
+        self._write(self.project_config, '{"modules": {"signoz": false}}')
+        self._write(
+            self.global_config, '{"modules": {"qmd": false, "signoz": true}}'
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, self.project, "modules", {}
+            ),
+            {"qmd": False, "signoz": False},
+        )
+
+    def test_modules_merge_ignores_the_child_in_a_polyrepo_session(self):
+        poly, child = self._write_child_polyrepo(
+            '{"modules": {"signoz": false, "herdr": true}}'
+        )
+        self._write(
+            os.path.join(poly, ".devbot.project.jsonc"),
+            '{"workspace": {"type": "polyrepo"}, "modules": {"signoz": true}}',
+        )
+        self._write(self.global_config, json.dumps({"projects": [poly, child]}))
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "modules", {}, session_root=poly
+            ),
+            {"signoz": True},
+        )
+
+    def test_datasources_is_the_governing_selection_not_the_global_catalogue(self):
+        poly, child = self._write_child_polyrepo(
+            '{"datasources": ["db-child"]}'
+        )
+        self._write(
+            os.path.join(poly, ".devbot.project.jsonc"),
+            '{"workspace": {"type": "polyrepo"}, "datasources": ["db-poly"]}',
+        )
+        self._write(
+            self.global_config,
+            json.dumps(
+                {
+                    "projects": [poly, child],
+                    "datasources": {"catalogue-a": {"type": "mysql"}},
+                }
+            ),
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, child, "datasources", [], session_root=poly
+            ),
+            ["db-poly"],
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, poly, "datasources", []
+            ),
+            ["db-poly"],
+        )
+
+    def test_datasources_is_empty_when_the_project_selects_none(self):
+        self._write(
+            self.global_config, '{"datasources": {"catalogue-a": {"type": "mysql"}}}'
+        )
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, self.project, "datasources", []
+            ),
+            [],
+        )
+
+    def test_datasources_without_a_project_root_takes_the_default(self):
+        self._write(self.global_config, '{"datasources": ["misconfigured-as-list"]}')
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                self.global_config, "", "datasources", []
+            ),
+            [],
+        )
+
+    def test_config_path_defaults_to_the_machine_config(self):
+        self._write(self.global_config, '{"devbot_dir": ".global"}')
+        with patch.dict(
+            os.environ, {"DEV_BOT_GLOBAL_CONFIG": self.global_config}
+        ):
+            self.assertEqual(
+                resolve_project.resolve_setting(
+                    project_root=self.project, name="devbot_dir"
+                ),
+                ".global",
+            )
+
+    def test_an_empty_config_path_skips_the_global_fallback(self):
+        self._write(self.project_config, '{"workspace": {"type": "repo"}}')
+        self._write(self.global_config, '{"workspace": {"type": "polyrepo"}}')
+        self.assertEqual(
+            resolve_project.resolve_setting(
+                "", self.project, "type", "", section="workspace"
+            ),
+            "repo",
+        )
 
 
 if __name__ == "__main__":
