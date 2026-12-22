@@ -1,0 +1,10 @@
+---
+date: 2026-12-22
+keywords: ["docker", "default-address-pools", "tailscale", "vpn", "routing"]
+aliases: ["tailscale kills docker published ports", "ts-input drops container traffic", "docker bridge SYN_RECV hang", "docker CGNAT pool collision"]
+supersedes: ["docker/20261207224401-docker-bridge-subnets-collide-with-aws-vpc-routes.md"]
+---
+
+## Docker user-network pools collide with VPN routes and with Tailscale's CGNAT range
+
+Docker's user-network bridges take their subnets from `default-address-pools`, so the pool must avoid every prefix routed elsewhere on the host. A pool matching a subnet routed by a VPN installs a connected `/16` route that wins over the tunnel, and packets to the private endpoint go into the local `br-*` bridge and fail `No route to host (errno 113)` — pin the pools outside the VPN-owned ranges (check `ip route` first; a VPN often takes several `/16`s in `172.16.0.0/12`). The pool must **also** avoid `100.64.0.0/10` when Tailscale runs with its firewall on: `ts-input` carries `-A ts-input -s 100.64.0.0/10 ! -i tailscale0 -j DROP`, which silently kills every published port on a Docker bridge — host→container SYNs arrive and sit in `SYN_RECV` (the container's SYN-ACK is dropped on the way back), `curl` hangs with 0 bytes, while container↔container and container→internet keep working, and `iptables -S | grep ts-` shows the rule with a growing counter. `tailscale set --netfilter-mode=off` clears it (fine for a plain client; a subnet router or exit node needs the forwarding rules, so it is not the durable fix) — pick pools outside both ranges instead (e.g. `172.20.0.0/16` + `172.21.0.0/16`, size 24), validate the JSON with `dockerd --validate --config-file <file> 2>&1` (its verdict goes to stderr, exit 0), restart docker, and recreate every existing network: the setting governs only NEW networks, and a bridge's subnet is fixed at creation, so old `br-*` bridges persist until their containers are removed and their networks deleted (the pre-defined `bridge`/docker0 follows the new pool on restart). Re-enable the Tailscale filter only once no Docker network is on `100.64.0.0/10`.
