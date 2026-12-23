@@ -1,0 +1,9 @@
+---
+date: 2026-12-23
+keywords: ["work-item", "work-item-create", "work-item-promote", "work-item-archive"]
+see: ["ADRs/20261003071341-work-item-todo-active-archive-lifecycle.md"]
+---
+
+## The work-item lifecycle is three tools, not prose
+
+Decision: the three transitions of a work-item root — create under `memory/work/todo/`, promote to `active/`, archive to `archive/YYYY/MM/` — are the `devbot` module's `work-item-create`, `work-item-promote` and `work-item-archive` tools (one `src/agentic/devbot/tools/work_item.py`), and the flows (`auto-dev`, `make-plan`, `implement-story`, `reconcile-work`, `create-todo`, the devbot agent) call them instead of describing `mkdir`/`mv` in prose, because a real run skipped the prose promotion and left finished work reading as not started in `todo/`. The contract: `--project` is required in a polyrepo session only (the cwd project otherwise, a resolved `polyrepo` refused); `create` reuses a root holding the same slug — legacy pre-`NN` roots included — under an exclusive lock on `todo/`; `promote` refuses a story root nested inside an epic and names the epic root; `archive` requires `--outcome done|abandoned`, takes repeatable `--branch`, and gates every branch as landed before deleting any (clean worktree, pull request MERGED with the branch tip and `origin/<branch>` equal to the merged head, or no PR with both ref counts against `origin/<branch>` zero and ancestry in `origin/<default>`), removes the worktree with its compose environment through `worktree.sh remove` then `git branch -D`, and refuses before any destructive step on a symlinked component, an unwritable record or rename parent, or an existing destination; it writes one `**Delivery**: <outcome> <date>` line only when none exists. The tool tears down only the compose environment and the directory — per-worktree databases, `make down-worktree` and `init-hosts` entries stay the caller's, as `devbot:git-worktrees` describes.
