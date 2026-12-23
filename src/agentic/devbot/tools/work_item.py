@@ -26,6 +26,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 
@@ -140,6 +141,49 @@ def cmd_create(args) -> int:
     return EXIT_OK
 
 
+def locate_root(work: pathlib.Path, target: str):
+    """Find a work-item root by name or path across todo/ and active/.
+
+    Returns (state, root, is_nested): `root` is the top-level folder under
+    `work/<state>/`, and `is_nested` is true when the caller named a folder
+    inside it — a story root that belongs to its epic.
+    """
+    for state in ("todo", "active"):
+        state_dir = work / state
+        if "/" not in target and (state_dir / target).is_dir():
+            return state, state_dir / target, False
+
+    given = pathlib.Path(target)
+    candidate = given if given.is_absolute() else pathlib.Path.cwd() / given
+    candidate = candidate.resolve()
+    for state in ("todo", "active"):
+        state_dir = (work / state).resolve()
+        if state_dir in candidate.parents:
+            rel = candidate.relative_to(state_dir)
+            return state, state_dir / rel.parts[0], len(rel.parts) > 1
+    return None, None, False
+
+
+def cmd_promote(args) -> int:
+    work = work_dir(args.project)
+    state, root, nested = locate_root(work, args.root)
+    if root is None:
+        return fail(f"no work-item root named {args.root} under {work}/{{todo,active}}")
+    if nested:
+        return fail(
+            f"{args.root} sits inside the epic root {root.name} — promote that root instead: {root}"
+        )
+    if state == "active":
+        print(root)
+        return EXIT_OK
+
+    dest = work / "active" / root.name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(root), str(dest))
+    print(dest)
+    return EXIT_OK
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Work-item lifecycle steps")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -150,6 +194,11 @@ def main(argv: list[str]) -> int:
     create.add_argument("--brief", help="the brief paragraph for backlog.md")
     create.add_argument("--slug", help="folder slug (default: derived from --title)")
     create.set_defaults(handler=cmd_create)
+
+    promote = sub.add_parser("promote", help="move a work-item root to work/active/")
+    promote.add_argument("--project", help="path or registered project name")
+    promote.add_argument("--root", required=True, help="root folder name or path")
+    promote.set_defaults(handler=cmd_promote)
 
     args = parser.parse_args(argv)
     return args.handler(args)

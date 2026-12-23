@@ -15,6 +15,7 @@ setup() {
     MODULE_DIR="$(cd "$TEST_DIR/.." && pwd)"
     TOOLS="$MODULE_DIR/tools"
     CREATE="$TOOLS/work-item-create.mcp.sh"
+    PROMOTE="$TOOLS/work-item-promote.mcp.sh"
 
     command -v python3 >/dev/null || skip "python3 not installed"
 
@@ -87,4 +88,42 @@ STUB
 @test "a missing --title is a usage error" {
     run bash "$CREATE" --project "$PROJECT"
     assert_equal "$status" 2
+}
+
+@test "promote moves a root from work/todo to work/active and prints its path" {
+    mkdir -p "$PROJECT/.agents/memory/work/todo/20261213-124500-01-thing"
+    run bash "$PROMOTE" --project "$PROJECT" --root 20261213-124500-01-thing
+    assert_success
+    assert_output --partial "$PROJECT/.agents/memory/work/active/20261213-124500-01-thing"
+    assert [ -d "$PROJECT/.agents/memory/work/active/20261213-124500-01-thing" ]
+    assert [ ! -e "$PROJECT/.agents/memory/work/todo/20261213-124500-01-thing" ]
+}
+
+@test "promote carries an epic's story folders with it" {
+    mkdir -p "$PROJECT/.agents/memory/work/todo/20261213-124500-01-epic/20261213-125000-01-story"
+    run bash "$PROMOTE" --project "$PROJECT" --root 20261213-124500-01-epic
+    assert_success
+    assert [ -d "$PROJECT/.agents/memory/work/active/20261213-124500-01-epic/20261213-125000-01-story" ]
+}
+
+@test "promoting a story nested inside an epic is refused, naming the epic root" {
+    mkdir -p "$PROJECT/.agents/memory/work/todo/20261213-124500-01-epic/20261213-125000-01-story"
+    run bash "$PROMOTE" --project "$PROJECT" \
+        --root 20261213-124500-01-epic/20261213-125000-01-story
+    assert_equal "$status" 1
+    assert_output --partial "20261213-124500-01-epic"
+    assert [ -d "$PROJECT/.agents/memory/work/todo/20261213-124500-01-epic" ]
+    assert [ ! -e "$PROJECT/.agents/memory/work/active/20261213-124500-01-epic" ]
+}
+
+@test "an already-active root is reported and left alone" {
+    mkdir -p "$PROJECT/.agents/memory/work/active/20261213-124500-01-thing"
+    run bash "$PROMOTE" --project "$PROJECT" --root 20261213-124500-01-thing
+    assert_success
+    assert_output --partial "$PROJECT/.agents/memory/work/active/20261213-124500-01-thing"
+}
+
+@test "promoting a root that exists nowhere fails" {
+    run bash "$PROMOTE" --project "$PROJECT" --root 20261213-124500-01-ghost
+    assert_equal "$status" 1
 }
