@@ -269,3 +269,10 @@ own text, not its number, because numbers differ between slices.
 - Establish what the applier does with entries absent from the source: an upsert-only applier leaves the deleted resource live, and a later apply from another branch that still carries it recreates it. Require the deletion to reach the live system — an explicit delete, or the applier learning to prune — and say so in the change.
 - Verify the resource is absent after the apply, and check whether a concurrent apply from an unmerged branch can restore it before the removal lands.
 - WARNING; BLOCKER when the stale resource keeps acting — paging, routing, enforcing — after the change lands.
+
+40. **Every entry point that applies the configuration provisions what the change makes it require** — when a manifest or values change makes the applied resource depend on something that must already exist (a Secret referenced by `env`/`envFrom`, an object the template names, a bucket):
+
+- Enumerate every path that applies the change — the manual bootstrap target, the upgrade path, and every automated routine a merge or schedule triggers — and verify each one either provisions the dependency or refuses before applying. A dependency only the documented manual step creates leaves a fresh install and the automated apply to fail after the change lands: the rendered workload cannot start, or the apply waits out its timeout with the old one already replaced.
+- Put the preflight in the one invocation every path shares, not in a wrapper only one path uses, and find what the workload really references by rendering the chart, not by reading the values source.
+- Have the automated path defer or skip while the dependency is absent, and say in the report which manual step has to run first.
+- WARNING; BLOCKER when an install or automated path applies the configuration without its dependency.
