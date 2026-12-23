@@ -183,6 +183,7 @@ Merge to `main` == docs redeploy (no app deploy exists).
 - BATS per module (`tests/<module>_tests.bats`); full suite via `make test`; linters via `make lint`.
 - Conventional Commits are the repo style; commits must be atomic (one logical change each).
 - External module content arrives via `vendor/` clone — treat as read-only reference, not editable source.
+- **No reference to a real private org or project** anywhere in the repo — use `<ORG>` in prose and `acme` where a valid identifier is needed (cluster keys, repo slugs, namespace, package name). The one exception is the git origin: for now it is `GET-E/dev-bot`, so pull requests are opened against that origin.
 
 ### Config migrations (versioned)
 
