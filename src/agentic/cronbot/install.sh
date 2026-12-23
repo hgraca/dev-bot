@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/slackbot/install.sh
-# Registers the once-a-minute cron entry that drives `slackbot tick`.
+# src/agentic/cronbot/install.sh
+# Registers the once-a-minute cron entry that drives `cronbot tick`.
 #
 # The user's own crontab, never root's: the tick needs that user's opencode
 # store, gh credentials and checkouts. Cron runs with a bare PATH and no shell
@@ -17,11 +17,11 @@ set -euo pipefail
 # shellcheck source=./functions.sh
 source "$(dirname "${BASH_SOURCE[0]}")/functions.sh"
 
-MARKER_BEGIN="# >>> devbot:slackbot >>>"
-MARKER_END="# <<< devbot:slackbot <<<"
+MARKER_BEGIN="# >>> devbot:cronbot >>>"
+MARKER_END="# <<< devbot:cronbot <<<"
 
 main() {
-  _info "slackbot — cron registration"
+  _info "cronbot — cron registration"
 
   if [[ "${DEV_BOT_AUTOBOT:-on}" == "off" ]]; then
     _skip "DEV_BOT_AUTOBOT=off — not registering the cron entry"
@@ -51,7 +51,7 @@ main() {
     _error "cannot create the log directory ${log_dir}"
     return 1
   fi
-  local log="${log_dir}/slackbot.log"
+  local log="${log_dir}/cronbot.log"
 
   # Cron has a bare PATH, so take the real locations — opencode and gh are routinely outside
   # /usr/bin (Homebrew, ~/.opencode/bin, linuxbrew).
@@ -94,7 +94,7 @@ main() {
   local xdg="XDG_STATE_HOME='${state_home}' XDG_CONFIG_HOME='${config_home}'"
   local tick_cmd
   # Housekeeping is JiraBot's: it is the pass that can prove a session unreferenced.
-  tick_cmd="${xdg} [ -f \"${env_file}\" ] && . \"${env_file}\"; cd \"${DEV_BOT_ROOT}\" && exec \"${devbot}\" tool slackbot tick >> \"${log}\" 2>&1"
+  tick_cmd="${xdg} [ -f \"${env_file}\" ] && . \"${env_file}\"; cd \"${DEV_BOT_ROOT}\" && exec \"${devbot}\" tool cronbot tick >> \"${log}\" 2>&1"
 
   # The values are interpolated into a single-quoted sh -c string, so a quote, space or shell
   # metacharacter in any of them would rewrite the command cron runs.
@@ -144,7 +144,7 @@ main() {
   rm -f "${tmp}"
 
   if "${crontab}" -l 2>/dev/null | grep -Fq "${entry}"; then
-    _ok "slackbot tick scheduled every minute (log: ${log})"
+    _ok "cronbot tick scheduled every minute (log: ${log})"
     return 0
   fi
 

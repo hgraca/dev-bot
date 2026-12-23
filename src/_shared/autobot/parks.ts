@@ -1,15 +1,15 @@
 /**
- * The sessions a SlackBot park still points at.
+ * The sessions a CronBot park still points at.
  *
  * JiraBot owns `cleanup`, and cleanup needs the whole picture: a ticket names its session in the
  * state field, a scheduled task names one in its park. Reading the parks by file rather than through
- * SlackBot's types keeps the deletion proof honest without making one module depend on the other.
+ * CronBot's types keeps the deletion proof honest without making one module depend on the other.
  */
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The phases a park may carry, mirroring SlackBot's `PARK_PHASES`. */
+/** The phases a park may carry, mirroring CronBot's `PARK_PHASES`. */
 const PARK_PHASES = ["refining", "awaiting_restate", "awaiting_plan"];
 
 /**

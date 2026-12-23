@@ -1,5 +1,5 @@
 /**
- * `slackbot tick` and `slackbot say`: the scheduled-task half of AutoBot.
+ * `cronbot tick` and `cronbot say`: the scheduled-task half of AutoBot.
  *
  * A task has no ticket. It runs on a cron schedule, talks to one person over a Slack direct message,
  * and parks a question the reply will resume. Everything here resolves paths, environment and process
@@ -31,10 +31,10 @@ import {
 } from "../../../../_shared/autobot/runtime.ts";
 import {
     loadProjects,
-    parseSlackbotProfiles,
+    parseCronbotProfiles,
     promptId,
     slackConnections,
-    type SlackbotProject,
+    type CronbotProject,
 } from "./config.ts";
 import { resolveEnvReference } from "../../../../_shared/autobot/envref.ts";
 import {
@@ -65,7 +65,7 @@ interface ConversationState {
 }
 
 function slackRoot(env: CliEnv): string {
-    return join(stateRoot(env), "devbot", "slackbot");
+    return join(stateRoot(env), "devbot", "cronbot");
 }
 
 /**
@@ -220,7 +220,7 @@ async function conversation(
     return state;
 }
 
-function stateDirFor(project: SlackbotProject): string {
+function stateDirFor(project: CronbotProject): string {
     return join(project.path, project.devbotDir, "state", "devbot");
 }
 
@@ -229,7 +229,7 @@ function projectFor(
     env: CliEnv,
     cwd: string,
     command: string,
-): SlackbotProject {
+): CronbotProject {
     const projects = loadProjects(required(env, "DEV_BOT_ROOT"));
     const project =
         projects.find((candidate) => candidate.path === cwd) ??
@@ -264,7 +264,7 @@ export interface SayOptions {
 }
 
 /**
- * `slackbot say` — post one message to the user's direct message, and optionally park the run.
+ * `cronbot say` — post one message to the user's direct message, and optionally park the run.
  *
  * The agent calls this instead of holding a Slack token: the token is resolved here from the project
  * configuration and never enters the prompt.
@@ -292,30 +292,30 @@ export async function runSayCommand(
         words.push(arg);
     }
     const text = words.join(" ").trim();
-    if (text === "") throw new Error("slackbot say: no message given");
+    if (text === "") throw new Error("cronbot say: no message given");
     if (
         phase !== undefined &&
         !(PARK_PHASES as readonly string[]).includes(phase)
     ) {
         throw new Error(
-            `slackbot say: --phase must be one of ${PARK_PHASES.join(", ")}`,
+            `cronbot say: --phase must be one of ${PARK_PHASES.join(", ")}`,
         );
     }
     if (ask && phase === undefined) {
         throw new Error(
-            `slackbot say: --ask needs --phase (${PARK_PHASES.join(", ")})`,
+            `cronbot say: --ask needs --phase (${PARK_PHASES.join(", ")})`,
         );
     }
     if (!ask && phase !== undefined) {
-        throw new Error("slackbot say: --phase only makes sense with --ask");
+        throw new Error("cronbot say: --phase only makes sense with --ask");
     }
     if (task === "") {
         throw new Error(
-            "slackbot say: no task — run from a SlackBot task, or set DEV_BOT_AUTOBOT_PROMPT",
+            "cronbot say: no task — run from a CronBot task, or set DEV_BOT_AUTOBOT_PROMPT",
         );
     }
 
-    const project = projectFor(env, cwd, "slackbot say");
+    const project = projectFor(env, cwd, "cronbot say");
     const resolved = envWithFile(env);
     const group = slackConnections(
         [project],
@@ -324,7 +324,7 @@ export async function runSayCommand(
     )[0];
     if (!group) {
         throw new Error(
-            `slackbot say: ${project.name} has no slack_user_email and slack_bot_token configured`,
+            `cronbot say: ${project.name} has no slack_user_email and slack_bot_token configured`,
         );
     }
 
@@ -362,7 +362,7 @@ export async function runSayCommand(
     return { posted: true, subject: task, threadTs: thread };
 }
 
-/** One SlackBot tick: answer replies, then run whatever task is due. */
+/** One CronBot tick: answer replies, then run whatever task is due. */
 /**
  * What a tick test may replace: the Slack transport factory and the agent runner. Defaults are the
  * real ones.
@@ -517,7 +517,7 @@ export async function runTickCommand(
      * exception that aborts the tick.
      */
     async function withAgent(
-        project: SlackbotProject,
+        project: CronbotProject,
         request: {
             session: string | null;
             prompt: string;

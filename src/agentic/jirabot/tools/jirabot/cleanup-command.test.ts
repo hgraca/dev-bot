@@ -83,9 +83,9 @@ describe("runCleanupCommand guards", () => {
         });
     });
 
-    test("skips while a SlackBot tick holds its lock, and releases its own", async () => {
+    test("skips while a CronBot tick holds its lock, and releases its own", async () => {
         const { env, state } = fixture(CONNECTED);
-        const slackLock = join(state, "devbot", "slackbot", "tick.lock");
+        const slackLock = join(state, "devbot", "cronbot", "tick.lock");
         mkdirSync(slackLock, { recursive: true });
         writeFileSync(
             join(slackLock, "owner"),
@@ -103,7 +103,7 @@ describe("runCleanupCommand guards", () => {
         // The parent directories remain from the locks that were held: the skip came after both
         // were taken, not before.
         expect(existsSync(join(state, "devbot", "jirabot"))).toBe(true);
-        expect(existsSync(join(state, "devbot", "slackbot"))).toBe(true);
+        expect(existsSync(join(state, "devbot", "cronbot"))).toBe(true);
     });
 });
 
@@ -149,7 +149,7 @@ describe("cleanup deletion guards", () => {
         writeFileSync(join(dir, id), "", "utf8");
     }
 
-    test("a held JiraBot lock skips and takes no slackbot lock", async () => {
+    test("a held JiraBot lock skips and takes no cronbot lock", async () => {
         const { env, state } = fixture(connected);
         const lock = join(state, "devbot", "jirabot", "tick.lock");
         mkdirSync(lock, { recursive: true });
@@ -159,7 +159,7 @@ describe("cleanup deletion guards", () => {
             "utf8",
         );
         expect(await runCleanupCommand(env)).toEqual({ deleted: [], kept: 0 });
-        expect(existsSync(join(state, "devbot", "slackbot", "tick.lock"))).toBe(
+        expect(existsSync(join(state, "devbot", "cronbot", "tick.lock"))).toBe(
             false,
         );
     });
@@ -198,7 +198,7 @@ describe("cleanup deletion guards", () => {
     test("an unreadable park skips the pass rather than delete its session", async () => {
         const { env, home } = fixture(connected);
         seedOwned(env);
-        const parks = join(home, "state", "devbot", "slackbot", "parks", "c");
+        const parks = join(home, "state", "devbot", "cronbot", "parks", "c");
         mkdirSync(parks, { recursive: true });
         writeFileSync(join(parks, "broken.json"), "{ not json", "utf8");
         const fake = transport();
@@ -275,7 +275,7 @@ describe("cleanup deletion guards", () => {
             join(bad, ".devbot.project.jsonc"),
             JSON.stringify({
                 jirabot: { poll_jira: true },
-                slackbot: { slack_bot_token: "x" },
+                cronbot: { slack_bot_token: "x" },
             }),
             "utf8",
         );
@@ -341,6 +341,6 @@ describe("cleanup deletion guards", () => {
         // The parent directories remain from the locks that were held: the skip came after both
         // were taken, not before.
         expect(existsSync(join(state, "devbot", "jirabot"))).toBe(true);
-        expect(existsSync(join(state, "devbot", "slackbot"))).toBe(true);
+        expect(existsSync(join(state, "devbot", "cronbot"))).toBe(true);
     });
 });

@@ -3,7 +3,7 @@
  * name.
  *
  * Pure — file reading is injected — so the whole thing is testable without touching disk. A project
- * that configures a `slackbot` block and no `jirabot` one simply does not poll tickets here.
+ * that configures a `cronbot` block and no `jirabot` one simply does not poll tickets here.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -334,7 +334,7 @@ export interface CleanupProjects {
 /**
  * Resolve whether a project declares a Slack connection, inline or through a global profile.
  *
- * Read loosely: the block is SlackBot's, and JiraBot only needs to know whether task sessions can
+ * Read loosely: the block is CronBot's, and JiraBot only needs to know whether task sessions can
  * be referenced at all before it dares delete one.
  */
 function slackConfigured(
@@ -342,7 +342,7 @@ function slackConfigured(
     profiles: Record<string, unknown>,
 ): boolean {
     if (raw === null || typeof raw !== "object") return false;
-    let block = (raw as Record<string, unknown>).slackbot;
+    let block = (raw as Record<string, unknown>).cronbot;
     if (typeof block === "string") block = profiles[block];
     if (block === null || typeof block !== "object" || Array.isArray(block)) {
         return false;
@@ -356,7 +356,7 @@ function slackConfigured(
  * Every registered project, for the clean-up pass, with its configurations resolved.
  *
  * Clean-up lists sessions from the shared store and polls every site it can reach, so it works from
- * the registered set: a project switched off (`poll_jira: false`) or configuring only SlackBot still
+ * the registered set: a project switched off (`poll_jira: false`) or configuring only CronBot still
  * owns sessions that must be accounted for.
  */
 export function loadCleanupProjects(
@@ -369,7 +369,7 @@ export function loadCleanupProjects(
     }
     const globalConfig = parseJsonc(readFileSync(globalPath, "utf8"));
     const jiraProfiles = parseJirabotProfiles(globalConfig);
-    const slackProfilesRaw = (globalConfig as Record<string, unknown>).slackbot;
+    const slackProfilesRaw = (globalConfig as Record<string, unknown>).cronbot;
     const slackProfiles =
         slackProfilesRaw !== null &&
         typeof slackProfilesRaw === "object" &&

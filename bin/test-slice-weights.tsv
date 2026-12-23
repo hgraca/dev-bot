@@ -125,6 +125,7 @@
 2864	src/agentic/chrome-devtools/tests/chrome-devtools_tests.bats
 2314	src/agentic/codebase-index/tests/codebase-index_tests.bats
 7095	src/agentic/codebase-memory/tests/codebase-memory_tests.bats
+2250	src/agentic/cronbot/tests/cronbot_install_tests.bats
 16867	src/agentic/datasources/tests/datasources_init_tests.bats
 84620	src/agentic/datasources/tests/datasources_reload_tests.bats
 15690	src/agentic/datasources/tests/datasources_render_tests.bats
@@ -247,7 +248,6 @@
 869	src/agentic/self-improvement/tests/improve_reviewing_tests.bats
 3237	src/agentic/sentry/tests/sentry_tests.bats
 4194	src/agentic/signoz/tests/signoz_tests.bats
-2250	src/agentic/slackbot/tests/slackbot_install_tests.bats
 15583	src/agentic/sonarqube/tests/sonarqube_tests.bats
 895	src/agentic/svelte/tests/svelte_tests.bats
 127	src/agentic/tree/tests/install_tests.bats

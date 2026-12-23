@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # =============================================================================
-# src/agentic/slackbot/tests/slackbot_install_tests.bats
+# src/agentic/cronbot/tests/cronbot_install_tests.bats
 # Cron registration for the tick: idempotent, user-level, nothing duplicated.
 # =============================================================================
 
@@ -46,10 +46,10 @@ teardown() {
   run bash "${MODULE_DIR}/install.sh"
   assert_success
   run cat "${CRONTAB_STORE}"
-  assert_output --partial "# >>> devbot:slackbot >>>"
+  assert_output --partial "# >>> devbot:cronbot >>>"
   assert_output --partial "${DEV_BOT_ROOT}/bin/devbot"
-  assert_output --partial "tool slackbot tick"
-  assert_output --partial "${XDG_STATE_HOME}/devbot/slackbot.log"
+  assert_output --partial "tool cronbot tick"
+  assert_output --partial "${XDG_STATE_HOME}/devbot/cronbot.log"
   assert_output --partial "autobot.env"
   assert_output --partial "XDG_STATE_HOME='${XDG_STATE_HOME}'"
   assert_output --partial "XDG_CONFIG_HOME='${XDG_CONFIG_HOME}'"
@@ -58,9 +58,9 @@ teardown() {
 @test "is idempotent across runs" {
   bash "${MODULE_DIR}/install.sh" >/dev/null
   bash "${MODULE_DIR}/install.sh" >/dev/null
-  run grep -c '^# >>> devbot:slackbot >>>$' "${CRONTAB_STORE}"
+  run grep -c '^# >>> devbot:cronbot >>>$' "${CRONTAB_STORE}"
   assert_output "1"
-  run grep -c '^# <<< devbot:slackbot <<<$' "${CRONTAB_STORE}"
+  run grep -c '^# <<< devbot:cronbot <<<$' "${CRONTAB_STORE}"
   assert_output "1"
 }
 
@@ -70,20 +70,20 @@ teardown() {
   assert_success
   run cat "${CRONTAB_STORE}"
   assert_output --partial "/usr/bin/something"
-  assert_output --partial "tool slackbot tick"
+  assert_output --partial "tool cronbot tick"
 }
 
 @test "replaces a stale block rather than appending to it" {
   cat >"${CRONTAB_STORE}" <<EOF
-# >>> devbot:slackbot >>>
-* * * * * /old/path/devbot tool slackbot tick
-# <<< devbot:slackbot <<<
+# >>> devbot:cronbot >>>
+* * * * * /old/path/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
 EOF
   run bash "${MODULE_DIR}/install.sh"
   assert_success
   run grep -c '/old/path/devbot' "${CRONTAB_STORE}"
   assert_output "0"
-  run grep -c 'tool slackbot tick' "${CRONTAB_STORE}"
+  run grep -c 'tool cronbot tick' "${CRONTAB_STORE}"
   assert_output "1"
 }
 

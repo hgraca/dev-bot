@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { COMMANDS, commandFor } from "./slackbot.ts";
+import { COMMANDS, commandFor } from "./cronbot.ts";
 
-const WRAPPER = new URL("slackbot.sh", import.meta.url).pathname;
+const WRAPPER = new URL("cronbot.sh", import.meta.url).pathname;
 
 function runWrapper(args: string[]): {
     code: number;
@@ -40,17 +40,17 @@ describe("the shell wrapper", () => {
     test("execs this module's own entrypoint", () => {
         const sh = readFileSync(WRAPPER, "utf8");
         const target = /exec bun run "\$\{SCRIPT_DIR\}\/([^"]+)"/.exec(sh)?.[1];
-        expect(target).toBe("slackbot.ts");
+        expect(target).toBe("cronbot.ts");
     });
 
-    test("advertises slackbot and its real commands", () => {
+    test("advertises cronbot and its real commands", () => {
         const result = runWrapper(["mcp-meta"]);
         expect(result.code).toBe(0);
         const meta = JSON.parse(result.stdout) as {
             name: string;
             parameters: { properties: { args: { description: string } } };
         };
-        expect(meta.name).toBe("slackbot");
+        expect(meta.name).toBe("cronbot");
         const args = meta.parameters.properties.args.description;
         expect(args).toContain("tick");
         expect(args).toContain("say");
@@ -60,6 +60,6 @@ describe("the shell wrapper", () => {
     test("names itself in the usage line", () => {
         const result = runWrapper(["nonsense"]);
         expect(result.code).toBe(2);
-        expect(result.stderr).toContain("usage: slackbot <tick|say>");
+        expect(result.stderr).toContain("usage: cronbot <tick|say>");
     });
 });

@@ -146,8 +146,8 @@
   //   }
   // },
   "jirabot": {},
-  // SlackBot profiles: the recurring tasks half, named the same way (`"slackbot": "<ORG>-slack"`).
-  // "slackbot": {
+  // CronBot profiles: the recurring tasks half, named the same way (`"cronbot": "<ORG>-slack"`).
+  // "cronbot": {
   //   "<ORG>-slack": {
   //     "poll_slack": true,
   //     "slack_user_email": "you@example.com",
@@ -155,7 +155,7 @@
   //     "prompts": [{ "name": "daily-triage", "schedule": "0 9 * * 1-5", "prompt": "Triage the queue." }]
   //   }
   // },
-  "slackbot": {},
+  "cronbot": {},
   // Amplitude MCP connection. `host` names the data-residency region: `us`
   // (default) or `eu`. The module is opt-in and, once on, registers the
   // region's `amplitude-<region>` server enabled — the switch is

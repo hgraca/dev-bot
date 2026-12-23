@@ -1,7 +1,7 @@
 /**
  * One JiraBot tick: decide what a ticket needs, then run it.
  *
- * Follow-ups run first because a human is blocked on them; scheduled work is SlackBot's and does not
+ * Follow-ups run first because a human is blocked on them; scheduled work is CronBot's and does not
  * exist here. A ticket's follow-up is decided against the union of the running projects' switches,
  * because tickets are global while config is per project.
  */

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# src/agentic/slackbot/functions.sh
+# src/agentic/cronbot/functions.sh
 # Shared helpers — delegates to src/_shared/functions.sh for boilerplate.
 
 MODULE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

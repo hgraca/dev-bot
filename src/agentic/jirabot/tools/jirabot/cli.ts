@@ -476,7 +476,7 @@ export async function runCleanupCommand(
 
     // A live harness owns the opencode store: deleting sessions or vacuuming under it can block or
     // corrupt the database. Cleanup waits for a quiet machine.
-    // Every registered project, not only the ticket pollers: a harness running in a SlackBot-only
+    // Every registered project, not only the ticket pollers: a harness running in a CronBot-only
     // project owns the same OpenCode store.
     const managed = loadCleanupProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
@@ -508,10 +508,10 @@ export async function runCleanupCommand(
     }
     try {
         const slackLock = acquireMutex(
-            join(stateRoot(env), "devbot", "slackbot", "tick.lock"),
+            join(stateRoot(env), "devbot", "cronbot", "tick.lock"),
         );
         if (!slackLock) {
-            console.warn("WARN: a slackbot tick is running — skipping cleanup");
+            console.warn("WARN: a cronbot tick is running — skipping cleanup");
             return { deleted: [], kept: 0 };
         }
         try {
@@ -547,7 +547,7 @@ async function cleanupLocked(
 ): Promise<CleanupReport> {
     // Every registered project with its configurations resolved: clean-up lists sessions from the
     // shared store and polls every site it can reach, so a project switched off or configuring only
-    // SlackBot still has to be accounted for.
+    // CronBot still has to be accounted for.
     const loaded = loadCleanupProjects(root, (message) =>
         console.warn(`WARN: ${message}`),
     );
@@ -604,7 +604,7 @@ async function cleanupLocked(
     // A task's park is the only reference to its session, so it counts exactly like ticket state:
     // deleting one would strand a question the user has not answered yet.
     const parked = parkedSessionIds(
-        join(stateRoot(env), "devbot", "slackbot", "parks"),
+        join(stateRoot(env), "devbot", "cronbot", "parks"),
     );
     if (!parked.complete) {
         // A session whose only record is an unreadable park would look unreferenced.

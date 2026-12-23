@@ -48,7 +48,7 @@ describe("defaultJirabotConfig", () => {
 
 describe("parseJirabotConfig", () => {
     test("is absent when the block is", () => {
-        expect(parseJirabotConfig({ slackbot: {} }, "p")).toBeNull();
+        expect(parseJirabotConfig({ cronbot: {} }, "p")).toBeNull();
     });
 
     test("reads the poll flags and the connection", () => {
@@ -251,7 +251,7 @@ describe("loadProjects", () => {
 
     test("skips a project that configured only the other module", () => {
         const root = fixture({
-            slackbot: {
+            cronbot: {
                 poll_slack: true,
                 slack_user_email: "a@b.c",
                 slack_bot_token: "t",
@@ -311,7 +311,7 @@ describe("loadCleanupProjects", () => {
     test("resolves the jirabot config and sees the Slack connection", () => {
         const root = fixture({
             jirabot: { poll_jira: true, ...CONN, jira_assignees: [] },
-            slackbot: { slack_user_email: "a@b.c", slack_bot_token: "t" },
+            cronbot: { slack_user_email: "a@b.c", slack_bot_token: "t" },
         });
         const loaded = loadCleanupProjects(root);
         expect(loaded.complete).toBe(true);
@@ -324,17 +324,17 @@ describe("loadCleanupProjects", () => {
 
     test("sees a Slack connection declared through a global profile", () => {
         const root = fixture(
-            { slackbot: "<ORG>-slack" },
-            { slackbot: { "<ORG>-slack": { slack_bot_token: "t" } } },
+            { cronbot: "<ORG>-slack" },
+            { cronbot: { "<ORG>-slack": { slack_bot_token: "t" } } },
         );
         expect(loadCleanupProjects(root).projects[0]?.slackConfigured).toBe(
             true,
         );
     });
 
-    test("a slackbot-only project has no JiraBot config but its Slack is seen", () => {
+    test("a cronbot-only project has no JiraBot config but its Slack is seen", () => {
         const root = fixture({
-            slackbot: { slack_user_email: "a@b.c", slack_bot_token: "t" },
+            cronbot: { slack_user_email: "a@b.c", slack_bot_token: "t" },
         });
         const project = loadCleanupProjects(root).projects[0];
         expect(project?.jirabotConfig).toBeNull();
@@ -344,7 +344,7 @@ describe("loadCleanupProjects", () => {
     test("a malformed jirabot block marks references unknown and reports it", () => {
         const root = fixture({
             jirabot: { poll_jira: true },
-            slackbot: { slack_bot_token: "t" },
+            cronbot: { slack_bot_token: "t" },
         });
         const messages: string[] = [];
         const loaded = loadCleanupProjects(root, (message) =>

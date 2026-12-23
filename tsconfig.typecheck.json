@@ -12,7 +12,7 @@
   "include": [
     "src/harnesses/opencode-v2/hooks/herdr-pane-title/**/*.ts",
     "src/agentic/jirabot/tools/jirabot/**/*.ts",
-    "src/agentic/slackbot/tools/slackbot/**/*.ts",
+    "src/agentic/cronbot/tools/cronbot/**/*.ts",
     "src/_shared/autobot/**/*.ts"
   ]
 }

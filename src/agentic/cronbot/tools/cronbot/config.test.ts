@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-    defaultSlackbotConfig,
-    isSlackbotActive,
+    defaultCronbotConfig,
+    isCronbotActive,
     loadProjects,
-    parseSlackbotConfig,
-    parseSlackbotProfiles,
+    parseCronbotConfig,
+    parseCronbotProfiles,
     promptId,
     slackConnections,
 } from "./config.ts";
@@ -32,11 +32,11 @@ const SLACK = {
 };
 
 const parse = (block: Record<string, unknown>) =>
-    parseSlackbotConfig({ slackbot: block }, "p");
+    parseCronbotConfig({ cronbot: block }, "p");
 
-describe("parseSlackbotConfig", () => {
+describe("parseCronbotConfig", () => {
     test("is absent when the block is", () => {
-        expect(parseSlackbotConfig({ jirabot: {} }, "p")).toBeNull();
+        expect(parseCronbotConfig({ jirabot: {} }, "p")).toBeNull();
     });
 
     test("reads the switches and the Slack pair", () => {
@@ -119,21 +119,21 @@ describe("prompt ids are unique", () => {
     });
 });
 
-describe("isSlackbotActive", () => {
+describe("isCronbotActive", () => {
     test("a bare block is inert", () => {
-        expect(isSlackbotActive(defaultSlackbotConfig())).toBe(false);
+        expect(isCronbotActive(defaultCronbotConfig())).toBe(false);
     });
 
     test("a prompt or a configured pair activates it", () => {
         expect(
-            isSlackbotActive({
-                ...defaultSlackbotConfig(),
+            isCronbotActive({
+                ...defaultCronbotConfig(),
                 prompts: [{ schedule: "0 9 * * *", prompt: "x" }],
             }),
         ).toBe(true);
         expect(
-            isSlackbotActive({
-                ...defaultSlackbotConfig(),
+            isCronbotActive({
+                ...defaultCronbotConfig(),
                 slackUserEmail: "you@example.com",
                 slackBotToken: "t",
             }),
@@ -167,20 +167,20 @@ describe("slackConnections", () => {
     });
 });
 
-describe("parseSlackbotProfiles", () => {
+describe("parseCronbotProfiles", () => {
     test("is an empty map when the global config declares none", () => {
-        expect(parseSlackbotProfiles({})).toEqual({});
-        expect(parseSlackbotProfiles(null)).toEqual({});
+        expect(parseCronbotProfiles({})).toEqual({});
+        expect(parseCronbotProfiles(null)).toEqual({});
     });
 });
 
-describe("slackbot profiles and validation", () => {
+describe("cronbot profiles and validation", () => {
     test("resolves a profile declared in the global config", () => {
-        const profiles = parseSlackbotProfiles({
-            slackbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
+        const profiles = parseCronbotProfiles({
+            cronbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
         });
         expect(
-            parseSlackbotConfig({ slackbot: "team" }, "p", profiles),
+            parseCronbotConfig({ cronbot: "team" }, "p", profiles),
         ).toEqual({
             pollSlack: true,
             prompts: [],
@@ -191,14 +191,14 @@ describe("slackbot profiles and validation", () => {
 
     test("refuses an unknown or empty profile, and an inherited name", () => {
         expect(() =>
-            parseSlackbotConfig({ slackbot: "nope" }, "p", {}),
+            parseCronbotConfig({ cronbot: "nope" }, "p", {}),
         ).toThrow('unknown profile "nope"');
-        expect(() => parseSlackbotConfig({ slackbot: "  " }, "p", {})).toThrow(
+        expect(() => parseCronbotConfig({ cronbot: "  " }, "p", {})).toThrow(
             "names an empty profile",
         );
         // Own properties only: `__proto__` must not resolve through the prototype chain.
         expect(() =>
-            parseSlackbotConfig({ slackbot: "__proto__" }, "p", {}),
+            parseCronbotConfig({ cronbot: "__proto__" }, "p", {}),
         ).toThrow("unknown profile");
     });
 
@@ -215,12 +215,12 @@ describe("slackbot profiles and validation", () => {
     });
 
     test("prefers the inline block over any profile", () => {
-        const profiles = parseSlackbotProfiles({
-            slackbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
+        const profiles = parseCronbotProfiles({
+            cronbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
         });
         expect(
-            parseSlackbotConfig(
-                { slackbot: { poll_slack: false, prompts: [] } },
+            parseCronbotConfig(
+                { cronbot: { poll_slack: false, prompts: [] } },
                 "p",
                 profiles,
             )?.pollSlack,
@@ -229,18 +229,18 @@ describe("slackbot profiles and validation", () => {
 
     test("refuses a profile that resolves to null", () => {
         expect(() =>
-            parseSlackbotConfig({ slackbot: "p" }, "p", { p: null }),
+            parseCronbotConfig({ cronbot: "p" }, "p", { p: null }),
         ).toThrow("must be an object or a name");
     });
 
     test("refuses a non-object profiles map and non-object block", () => {
-        expect(() => parseSlackbotProfiles({ slackbot: [] })).toThrow(
+        expect(() => parseCronbotProfiles({ cronbot: [] })).toThrow(
             "must be a map of profiles",
         );
-        expect(() => parseSlackbotConfig({ slackbot: [] }, "p")).toThrow(
+        expect(() => parseCronbotConfig({ cronbot: [] }, "p")).toThrow(
             "must be an object or a name",
         );
-        expect(() => parseSlackbotConfig("nope", "p")).toThrow(
+        expect(() => parseCronbotConfig("nope", "p")).toThrow(
             "project config must be a JSON object",
         );
     });
@@ -287,7 +287,7 @@ describe("slackConnections modes", () => {
 
 describe("loadProjects", () => {
     function fixture(config: Record<string, unknown>, name = "core") {
-        const home = tempDir("slackbot-cfg-");
+        const home = tempDir("cronbot-cfg-");
         const root = join(home, name);
         mkdirSync(join(root, ".agents"), { recursive: true });
         writeFileSync(
@@ -303,9 +303,9 @@ describe("loadProjects", () => {
         return root;
     }
 
-    test("keeps only projects whose slackbot block is active", () => {
+    test("keeps only projects whose cronbot block is active", () => {
         const root = fixture({
-            slackbot: { poll_slack: true, ...SLACK, prompts: [] },
+            cronbot: { poll_slack: true, ...SLACK, prompts: [] },
         });
         expect(loadProjects(root).map((project) => project.name)).toEqual([
             "core",
@@ -313,12 +313,12 @@ describe("loadProjects", () => {
     });
 
     test("resolves a profile named by the project from the global config", () => {
-        const root = fixture({ slackbot: "team" });
+        const root = fixture({ cronbot: "team" });
         writeFileSync(
             join(root, ".devbot.global.jsonc"),
             JSON.stringify({
                 projects: [root],
-                slackbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
+                cronbot: { team: { poll_slack: true, ...SLACK, prompts: [] } },
             }),
             "utf8",
         );

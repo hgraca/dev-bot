@@ -1,26 +1,26 @@
 /**
- * One SlackBot tick: answer whatever the user replied to, then run whatever task is due.
+ * One CronBot tick: answer whatever the user replied to, then run whatever task is due.
  *
  * Ordering is deliberate. A reply is a human blocked on progress, so it runs before anything new
  * starts — and a task that is already waiting on an answer is not started again.
  */
 
 import type { ExecutionOutcome } from "../../../../_shared/autobot/opencode.ts";
-import type { SlackbotProject, SlackbotPrompt } from "./config.ts";
+import type { CronbotProject, CronbotPrompt } from "./config.ts";
 import { dueEntries } from "./cron.ts";
 
 export interface SlackTickDeps {
-    projects: SlackbotProject[];
+    projects: CronbotProject[];
     now: Date;
     /** True only for a project where a human devbot harness is running. */
-    runningDevbot(project: SlackbotProject): boolean;
+    runningDevbot(project: CronbotProject): boolean;
     /** The tick-wide mutex; `null` means an earlier tick is still working. */
     tryLock(): { release(): void } | null;
     /** Answer the user's replies. Runs before the prompts: a human is blocked on it. */
     handleSlack(): Promise<{ answered: string[] }>;
     runPrompt(
-        project: SlackbotProject,
-        prompt: SlackbotPrompt,
+        project: CronbotProject,
+        prompt: CronbotPrompt,
     ): Promise<ExecutionOutcome>;
     log(message: string): void;
 }

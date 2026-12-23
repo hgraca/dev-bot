@@ -49,7 +49,7 @@ function fixture(options: {
     parks?: Array<Park | string>;
     running?: boolean;
 }) {
-    const home = mkdtempSync(join(tmpdir(), "slackbot-tick-"));
+    const home = mkdtempSync(join(tmpdir(), "cronbot-tick-"));
     created.push(home);
     const root = join(home, "core");
     const stateDir = join(root, ".agents", "state", "devbot");
@@ -69,7 +69,7 @@ function fixture(options: {
     writeFileSync(
         join(root, ".devbot.project.jsonc"),
         JSON.stringify({
-            slackbot: {
+            cronbot: {
                 poll_slack: options.pollSlack,
                 slack_user_email: EMAIL,
                 slack_bot_token: TOKEN,
@@ -78,7 +78,7 @@ function fixture(options: {
         }),
         "utf8",
     );
-    const parksDir = join(home, "state", "devbot", "slackbot", "parks", KEY);
+    const parksDir = join(home, "state", "devbot", "cronbot", "parks", KEY);
     if (options.parks !== undefined && options.parks.length > 0) {
         mkdirSync(parksDir, { recursive: true });
         for (const entry of options.parks) {
@@ -96,7 +96,7 @@ function fixture(options: {
         root,
         stateDir,
         env: { DEV_BOT_ROOT: root, XDG_STATE_HOME: join(home, "state") },
-        slackDir: join(home, "state", "devbot", "slackbot"),
+        slackDir: join(home, "state", "devbot", "cronbot"),
     };
 }
 

@@ -1,16 +1,16 @@
 ---
-title: SlackBot
+title: CronBot
 description: Runs scheduled agent tasks unattended and talks to one person over Slack — the recurring half of AutoBot.
 tools:
-  slackbot: Runs one tick, or messages the user about a scheduled task
+  cronbot: Runs one tick, or messages the user about a scheduled task
 ---
 
 Recurring agent work with nobody at a terminal. A single system crontab line wakes the module; the
-projects that opt in declare a `slackbot` block in `.devbot.project.jsonc`.
+projects that opt in declare a `cronbot` block in `.devbot.project.jsonc`.
 
 ## What it does
 
-A `prompts` entry is a task: text and a five-field cron schedule. When it is due, SlackBot starts an
+A `prompts` entry is a task: text and a five-field cron schedule. When it is due, CronBot starts an
 agent session in the project's checkout and lets it run. The task has no ticket — it talks to its
 user over a Slack direct message, and anything the user answers comes back the same way one tick
 later.
@@ -32,7 +32,7 @@ share a session store and nothing else.
 ```jsonc
 // .devbot.global.jsonc — declare the configuration once, and name it from a project
 {
-  "slackbot": {
+  "cronbot": {
     "<ORG>-slack": {
       "poll_slack": true,
       "slack_user_email": "you@example.com",
@@ -52,12 +52,12 @@ share a session store and nothing else.
 ```jsonc
 // <project>/.devbot.project.jsonc — name the profile…
 {
-  "slackbot": "<ORG>-slack"
+  "cronbot": "<ORG>-slack"
 }
 
 // …or configure this project inline
 {
-  "slackbot": {
+  "cronbot": {
     // Read the direct message for replies. Needs the pair below.
     "poll_slack": true,
     // Both or neither.
@@ -77,8 +77,8 @@ entries sharing one would share a thread and a park.
 ## Talking to the user
 
 ```bash
-devbot tool slackbot say "<message>"                                   # a progress report
-devbot tool slackbot say --ask --phase <phase> "<question>"            # a question, parked
+devbot tool cronbot say "<message>"                                    # a progress report
+devbot tool cronbot say --ask --phase <phase> "<question>"             # a question, parked
 ```
 
 `--ask` writes a park record beside the conversation: the question, its thread, and the session that
@@ -115,7 +115,7 @@ The app is created once per workspace, by hand — nothing here is scripted.
    that is not a task, so a bare shell needs a task identity:
 
    ```bash
-   DEV_BOT_AUTOBOT_PROMPT=check devbot tool slackbot say "hello"
+   DEV_BOT_AUTOBOT_PROMPT=check devbot tool cronbot say "hello"
    ```
 
 ## What runs on a schedule
@@ -123,7 +123,7 @@ The app is created once per workspace, by hand — nothing here is scripted.
 `install.sh` writes one marked block into the user's crontab:
 
 ```
-* * * * *   slackbot tick      # replies, then any task that is due
+* * * * *   cronbot tick      # replies, then any task that is due
 ```
 
 Housekeeping is JiraBot's: only its pass can prove a session unreferenced across both modules.

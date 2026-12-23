@@ -48,9 +48,9 @@
     // Required. Only pick up tickets assigned to these people; [] picks up nothing.
     "jira_assignees": []
   },
-  // SlackBot: recurring agent tasks, talking to one person over Slack.
-  //   "slackbot": "<ORG>-slack"
-  "slackbot": {
+  // CronBot: recurring agent tasks, talking to one person over Slack.
+  //   "cronbot": "<ORG>-slack"
+  "cronbot": {
     "poll_slack": false,
     // Both or neither.
     // "slack_user_email": "you@example.com",

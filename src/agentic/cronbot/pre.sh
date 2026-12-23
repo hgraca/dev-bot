@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-# src/agentic/slackbot/pre.sh
-# Prerequisites check for the slackbot module.
+# src/agentic/cronbot/pre.sh
+# Prerequisites check for the cronbot module.
 #
 # Run by bin/install.sh and bin/update.sh — looped over all agentic modules.
 # install.sh only registers the system crontab line; the agent runtime and the
@@ -17,7 +17,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/functions.sh"
 
 main() {
-  _info "slackbot — prerequisites"
+  _info "cronbot — prerequisites"
 
   local failed=0
   local bin
@@ -26,7 +26,7 @@ main() {
     if command -v "$bin" >/dev/null 2>&1; then
       _ok "$bin"
     else
-      _error "$bin not found — required to run and schedule slackbot"
+      _error "$bin not found — required to run and schedule cronbot"
       failed=1
     fi
   done
@@ -35,7 +35,7 @@ main() {
     if command -v "$bin" >/dev/null 2>&1; then
       _ok "$bin"
     else
-      _warn "$bin not found — required at runtime by slackbot ticks"
+      _warn "$bin not found — required at runtime by cronbot ticks"
     fi
   done
 

@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import type { SlackbotProject } from "./config.ts";
+import type { CronbotProject } from "./config.ts";
 import { runTick, type SlackTickDeps } from "./tick.ts";
 
 const project = (
     name: string,
-    prompts: SlackbotProject["config"]["prompts"] = [],
-    over: Partial<SlackbotProject["config"]> = {},
-): SlackbotProject => ({
+    prompts: CronbotProject["config"]["prompts"] = [],
+    over: Partial<CronbotProject["config"]> = {},
+): CronbotProject => ({
     name,
     path: `/${name}`,
     devbotDir: ".agents",

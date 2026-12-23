@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * devbot tool slackbot — the scheduled-task half of AutoBot.
+ * devbot tool cronbot — the scheduled-task half of AutoBot.
  *
  * `tick` is one locked pass of Slack replies and due tasks; `say` is a task's own way to talk to its
  * user. Housekeeping is `jirabot cleanup`: only it can prove a session unreferenced.
@@ -32,7 +32,7 @@ async function main(argv: string[]): Promise<number> {
         console.log(JSON.stringify(result, null, 2));
         return 0;
     }
-    console.error(`usage: slackbot <${COMMANDS.join("|")}>`);
+    console.error(`usage: cronbot <${COMMANDS.join("|")}>`);
     return 2;
 }
 

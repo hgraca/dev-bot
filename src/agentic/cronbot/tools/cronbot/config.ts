@@ -1,10 +1,10 @@
 /**
- * SlackBot configuration: the `slackbot` block of a project config, and the global profiles it may
+ * CronBot configuration: the `cronbot` block of a project config, and the global profiles it may
  * name.
  *
  * Pure — file reading is injected — so the whole thing is testable without touching disk. The block
  * is the only thing this module reads: a project that configures a `jirabot` block and no
- * `slackbot` one simply does not run tasks here.
+ * `cronbot` one simply does not run tasks here.
  */
 
 import { createHash } from "node:crypto";
@@ -18,23 +18,23 @@ import {
 } from "../../../../_shared/autobot/config.ts";
 import { parseSchedule } from "./cron.ts";
 
-export interface SlackbotPrompt {
+export interface CronbotPrompt {
     schedule: string;
     prompt: string;
     /** Stable name of the prompt, and so of its Slack thread. Defaults to a hash of the text. */
     name?: string;
 }
 
-export interface SlackbotConfig {
+export interface CronbotConfig {
     /** Watch the Slack direct message for replies, so an unattended run can be answered. */
     pollSlack: boolean;
-    prompts: SlackbotPrompt[];
+    prompts: CronbotPrompt[];
     /** The one person an unattended run may talk to. Values may be environment references. */
     slackUserEmail?: string;
     slackBotToken?: string;
 }
 
-export type SlackbotProject = SelectedProject<SlackbotConfig>;
+export type CronbotProject = SelectedProject<CronbotConfig>;
 
 /**
  * The stable name of a scheduled prompt: its configured `name`, or a short hash of the text.
@@ -42,7 +42,7 @@ export type SlackbotProject = SelectedProject<SlackbotConfig>;
  * The Slack thread is keyed by it, so a named prompt keeps its thread across edits while an unnamed
  * one opens a new thread when its text changes.
  */
-export function promptId(prompt: SlackbotPrompt): string {
+export function promptId(prompt: CronbotPrompt): string {
     if (prompt.name !== undefined) return prompt.name;
     return createHash("sha256")
         .update(prompt.prompt)
@@ -50,17 +50,17 @@ export function promptId(prompt: SlackbotPrompt): string {
         .slice(0, 12);
 }
 
-const DEFAULT_SLACKBOT: SlackbotConfig = { pollSlack: false, prompts: [] };
+const DEFAULT_CRONBOT: CronbotConfig = { pollSlack: false, prompts: [] };
 
 /** A block with every switch off. A project carrying only these defaults is inert. */
-export function defaultSlackbotConfig(): SlackbotConfig {
-    return { ...DEFAULT_SLACKBOT, prompts: [] };
+export function defaultCronbotConfig(): CronbotConfig {
+    return { ...DEFAULT_CRONBOT, prompts: [] };
 }
 
 function readFlag(value: unknown, key: string, where: string): boolean {
     if (value === undefined) return false;
     if (typeof value !== "boolean") {
-        throw new Error(`${where}: "slackbot.${key}" must be a boolean`);
+        throw new Error(`${where}: "cronbot.${key}" must be a boolean`);
     }
     return value;
 }
@@ -89,13 +89,13 @@ function validateName(value: unknown, where: string): string {
     return value;
 }
 
-function readPrompts(value: unknown, where: string): SlackbotPrompt[] {
+function readPrompts(value: unknown, where: string): CronbotPrompt[] {
     if (value === undefined) return [];
     if (!Array.isArray(value)) {
-        throw new Error(`${where}: "slackbot.prompts" must be an array`);
+        throw new Error(`${where}: "cronbot.prompts" must be an array`);
     }
-    const prompts: SlackbotPrompt[] = value.map((item, index) => {
-        const at = `${where}: slackbot.prompts[${index}]`;
+    const prompts: CronbotPrompt[] = value.map((item, index) => {
+        const at = `${where}: cronbot.prompts[${index}]`;
         if (item === null || typeof item !== "object" || Array.isArray(item)) {
             throw new Error(
                 `${at} must be an object with "schedule" and "prompt"`,
@@ -117,7 +117,7 @@ function readPrompts(value: unknown, where: string): SlackbotPrompt[] {
         const id = promptId(prompt);
         if (seen.has(id)) {
             throw new Error(
-                `${where}: "slackbot.prompts" gives two entries the id "${id}" — name the second one`,
+                `${where}: "cronbot.prompts" gives two entries the id "${id}" — name the second one`,
             );
         }
         seen.add(id);
@@ -133,22 +133,22 @@ function optionalString(
     if (value === undefined || value === null) return undefined;
     if (typeof value !== "string" || value.trim() === "") {
         throw new Error(
-            `${where}: "slackbot.${key}" must be a non-empty string`,
+            `${where}: "cronbot.${key}" must be a non-empty string`,
         );
     }
     return value;
 }
 
 /**
- * Read the `slackbot` block out of one project config.
+ * Read the `cronbot` block out of one project config.
  *
  * Returns `null` only when the block is absent — an absent block is the opt-out, not an error.
  */
-export function parseSlackbotConfig(
+export function parseCronbotConfig(
     config: unknown,
     source: string,
-    profiles: SlackbotProfiles = {},
-): SlackbotConfig | null {
+    profiles: CronbotProfiles = {},
+): CronbotConfig | null {
     if (
         config === null ||
         typeof config !== "object" ||
@@ -156,24 +156,24 @@ export function parseSlackbotConfig(
     ) {
         throw new Error(`${source}: project config must be a JSON object`);
     }
-    let raw = (config as Record<string, unknown>).slackbot;
+    let raw = (config as Record<string, unknown>).cronbot;
     if (raw === undefined || raw === null) return null;
     if (typeof raw === "string") {
         const name = raw.trim();
         if (name === "")
-            throw new Error(`${source}: "slackbot" names an empty profile`);
+            throw new Error(`${source}: "cronbot" names an empty profile`);
         if (!Object.hasOwn(profiles, name)) {
             throw new Error(
-                `${source}: "slackbot" names unknown profile "${name}"`,
+                `${source}: "cronbot" names unknown profile "${name}"`,
             );
         }
         raw = profiles[name];
     }
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
-        throw new Error(`${source}: "slackbot" must be an object or a name`);
+        throw new Error(`${source}: "cronbot" must be an object or a name`);
     }
     const block = raw as Record<string, unknown>;
-    const parsed: SlackbotConfig = {
+    const parsed: CronbotConfig = {
         pollSlack: readFlag(block.poll_slack, "poll_slack", source),
         prompts: readPrompts(block.prompts, source),
     };
@@ -190,7 +190,7 @@ export function parseSlackbotConfig(
     // Both or neither: a half-configured pair is a typo, not a preference.
     if ((email === undefined) !== (token === undefined)) {
         throw new Error(
-            `${source}: "slackbot" sets one of slack_user_email and slack_bot_token — both or none`,
+            `${source}: "cronbot" sets one of slack_user_email and slack_bot_token — both or none`,
         );
     }
     if (email !== undefined) {
@@ -206,13 +206,13 @@ export function parseSlackbotConfig(
 }
 
 /** Named profiles declared once in the global config and referenced by name from a project. */
-export type SlackbotProfiles = Record<string, unknown>;
+export type CronbotProfiles = Record<string, unknown>;
 
-/** The `slackbot` profiles map from the global config; an absent map means there are none. */
-export function parseSlackbotProfiles(
+/** The `cronbot` profiles map from the global config; an absent map means there are none. */
+export function parseCronbotProfiles(
     globalConfig: unknown,
     source = "global config",
-): SlackbotProfiles {
+): CronbotProfiles {
     if (
         globalConfig === null ||
         typeof globalConfig !== "object" ||
@@ -220,12 +220,12 @@ export function parseSlackbotProfiles(
     ) {
         return {};
     }
-    const raw = (globalConfig as Record<string, unknown>).slackbot;
+    const raw = (globalConfig as Record<string, unknown>).cronbot;
     if (raw === undefined || raw === null) return {};
     if (typeof raw !== "object" || Array.isArray(raw)) {
-        throw new Error(`${source}: "slackbot" must be a map of profiles`);
+        throw new Error(`${source}: "cronbot" must be a map of profiles`);
     }
-    return raw as SlackbotProfiles;
+    return raw as CronbotProfiles;
 }
 
 export interface SlackConnection {
@@ -237,7 +237,7 @@ export interface SlackConnection {
 export interface SlackGroup {
     connection: SlackConnection;
     /** The projects that use this connection. */
-    projects: SlackbotProject[];
+    projects: CronbotProject[];
 }
 
 /**
@@ -247,7 +247,7 @@ export interface SlackGroup {
  * share both are polled once.
  */
 export function slackConnections(
-    projects: SlackbotProject[],
+    projects: CronbotProject[],
     resolve: (value: string) => string = (value) => value,
     mode: "polling" | "all" = "polling",
 ): SlackGroup[] {
@@ -272,7 +272,7 @@ export function slackConnections(
 }
 
 /** True when the block does any work. An all-defaults block is inert. */
-export function isSlackbotActive(config: SlackbotConfig): boolean {
+export function isCronbotActive(config: CronbotConfig): boolean {
     return (
         config.pollSlack ||
         config.prompts.length > 0 ||
@@ -281,7 +281,7 @@ export function isSlackbotActive(config: SlackbotConfig): boolean {
 }
 
 /**
- * The projects whose `slackbot` block is active, read from the install's global config.
+ * The projects whose `cronbot` block is active, read from the install's global config.
  *
  * Every module needs the same walk, so the shared core owns the loop and this only supplies the
  * parser and the activity test.
@@ -289,7 +289,7 @@ export function isSlackbotActive(config: SlackbotConfig): boolean {
 export function loadProjects(
     root: string,
     onError?: (message: string) => void,
-): SlackbotProject[] {
+): CronbotProject[] {
     const globalPath = join(root, ".devbot.global.jsonc");
     if (!existsSync(globalPath)) {
         throw new Error(`no global configuration at ${globalPath}`);
@@ -303,9 +303,9 @@ export function loadProjects(
                 ? parseJsonc(readFileSync(file, "utf8"))
                 : null;
         },
-        parseSlackbotConfig,
-        isSlackbotActive,
-        parseSlackbotProfiles(globalConfig),
+        parseCronbotConfig,
+        isCronbotActive,
+        parseCronbotProfiles(globalConfig),
         "global config",
         onError,
     );

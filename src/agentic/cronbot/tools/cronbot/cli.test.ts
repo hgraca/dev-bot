@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 function fixture(projectName = "core", config: Record<string, unknown> = {}) {
-    const home = mkdtempSync(join(tmpdir(), "slackbot-say-"));
+    const home = mkdtempSync(join(tmpdir(), "cronbot-say-"));
     dirs.push(home);
     const root = join(home, projectName);
     mkdirSync(join(root, ".agents"), { recursive: true });
@@ -32,7 +32,7 @@ function fixture(projectName = "core", config: Record<string, unknown> = {}) {
     writeFileSync(
         join(root, ".devbot.project.jsonc"),
         JSON.stringify({
-            slackbot: {
+            cronbot: {
                 poll_slack: true,
                 slack_user_email: "you@example.com",
                 slack_bot_token: "xoxb-1",
@@ -71,7 +71,7 @@ function recordingTransport(posted: Posted[], options: { ts?: string } = {}) {
 }
 
 function parksIn(home: string): Park[] {
-    const root = join(home, "state", "devbot", "slackbot", "parks");
+    const root = join(home, "state", "devbot", "cronbot", "parks");
     let connections: string[] = [];
     try {
         connections = readdirSync(root);
@@ -316,7 +316,7 @@ describe("attachSession", () => {
         const dir = join(
             env.XDG_STATE_HOME ?? "",
             "devbot",
-            "slackbot",
+            "cronbot",
             "parks",
             "conn",
         );

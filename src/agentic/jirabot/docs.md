@@ -31,7 +31,7 @@ AutoBot`. That signature is how the next tick tells JiraBot's own comments from 
   does not notify an account of its own change. Someone who must be pushed rather than pulled needs a
   separate actor.
 
-Scheduled tasks — the recurring prompts on a cron schedule — are [SlackBot](/modules/agentic/slackbot)'s.
+Scheduled tasks — the recurring prompts on a cron schedule — are [CronBot](/modules/agentic/cronbot)'s.
 The two modules share a session store and nothing else.
 
 ## Configuration
@@ -100,7 +100,7 @@ and the comment command resolves the connection from the project config at the m
 `install.sh` writes one marked block into the user's crontab:
 
 ```
-* * * * *   jirabot tick      # follow-ups; SlackBot carries the due prompts
+* * * * *   jirabot tick      # follow-ups; CronBot carries the due prompts
 17 3 * * *  jirabot cleanup   # orphaned sessions and a vacuum
 ```
 
