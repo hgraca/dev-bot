@@ -17,4 +17,4 @@ A `patches:` entry whose body is a strategic-merge document (`apiVersion:` / `ki
     kind: Deployment
 ```
 
-Verified with `kustomize build`: all 12 Deployments in the directory receive the field while Service, ServiceAccount, ConfigMap and HTTPRoute are left untouched. This is the trap that sank `k8s-gete-dev` PR #73 (`e277057`), reverted three minutes later by PR #74 (`6d3b92c`) as "Fix/error" with no stated reason — so when a patch-carrying kustomization is reverted unexplained, suspect the patch body form rather than the intent.
+Verified with `kustomize build`: all 12 Deployments in the directory receive the field while Service, ServiceAccount, ConfigMap and HTTPRoute are left untouched. This is the trap that sank `k8s-<ORG>-dev` PR #73 (`e277057`), reverted three minutes later by PR #74 (`6d3b92c`) as "Fix/error" with no stated reason — so when a patch-carrying kustomization is reverted unexplained, suspect the patch body form rather than the intent.

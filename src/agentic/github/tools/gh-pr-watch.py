@@ -66,8 +66,8 @@ per pull request rather than one per tick.
 
 Usage:
     gh-pr-watch.py 172
-    gh-pr-watch.py https://github.com/GET-E/dev-bot/pull/172 --timeout 600
-    gh-pr-watch.py 172 --repo GET-E/dev-bot --interval 30
+    gh-pr-watch.py https://github.com/<ORG>/dev-bot/pull/172 --timeout 600
+    gh-pr-watch.py 172 --repo <ORG>/dev-bot --interval 30
     gh-pr-watch.py 172 --no-request --json
     gh-pr-watch.py 172 --no-request --ignore-check deploy-check
     gh-pr-watch.py 172 --until green

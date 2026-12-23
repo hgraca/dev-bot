@@ -6,7 +6,7 @@ aliases: ["gh pr view reviews empty", "copilot review not found"]
 
 ## `gh pr view --json reviews` can return an empty list while reviews exist
 
-On `GET-E/dev-bot#40` (2026-10-30) `gh pr view --json reviews` and
+On `<ORG>/dev-bot#40` (2026-10-30) `gh pr view --json reviews` and
 `gh api repos/<owner>/<repo>/pulls/<n>/comments` both returned empty for over
 ten minutes while four Copilot review threads were live on the PR page. Three
 separate REST checks disagreed with what the human could see. `gh api graphql`

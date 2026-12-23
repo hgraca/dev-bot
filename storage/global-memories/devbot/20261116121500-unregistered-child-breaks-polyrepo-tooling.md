@@ -8,7 +8,7 @@ trigger-on: ["devbot-polyrepo-child-work", "devbot-worktree-create"]
 ## Not every folder in a polyrepo is a registered project
 
 In a `workspace.type: "polyrepo"` session, resolution goes through the global config's `projects`
-array. A repository that lives in the workspace but is **not registered** (in Get-e: `slack-bot`,
+array. A repository that lives in the workspace but is **not registered** (in <ORG>: `slack-bot`,
 `raido-integration`) resolves to the polyrepo root, with three consequences that all look like bugs:
 
 - `devbot tool project-for-path <unregistered>` returns the **root** project (`type: polyrepo`) —

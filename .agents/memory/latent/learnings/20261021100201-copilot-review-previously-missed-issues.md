@@ -9,7 +9,7 @@ aliases: ["copilot review loop", "previously missed issues", "add-reviewer copil
 `devbot:work-autonomously` ends the Copilot loop when the reviewer raises no further findings. Read three sections of the review body, not just the summary:
 
 - **open issues** — findings from the current pass;
-- **previously missed issues** — findings in code the last push did not touch. A review can report `**No open issues** 🎉` and still list these (observed on GET-E/dev-bot#12, rounds 3 and 5). The loop is not finished until this section is absent too.
+- **previously missed issues** — findings in code the last push did not touch. A review can report `**No open issues** 🎉` and still list these (observed on <ORG>/dev-bot#12, rounds 3 and 5). The loop is not finished until this section is absent too.
 
 ## Requesting the reviewer
 

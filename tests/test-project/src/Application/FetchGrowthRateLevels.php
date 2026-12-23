@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Application;
+namespace PokeParser\Application;
 
-use GetE\MessageBus\Port\QueryBus\Query;
-use Gete\PokeParser\Domain\GrowthRateLevelTable;
-use Gete\PokeParser\Domain\GrowthRateReference;
+use PokeParser\Bus\Query;
+use PokeParser\Domain\GrowthRateLevelTable;
+use PokeParser\Domain\GrowthRateReference;
 
 /** @implements Query<GrowthRateLevelTable> */
 final readonly class FetchGrowthRateLevels implements Query

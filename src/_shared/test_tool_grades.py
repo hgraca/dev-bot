@@ -39,7 +39,7 @@ def write_csv(path: str, header: list[str], rows: list[dict]) -> str:
     return path
 
 
-def row(project: str = "Get-e/dev-bot", notes: str = "", grades: dict | None = None) -> dict:
+def row(project: str = "<ORG>/dev-bot", notes: str = "", grades: dict | None = None) -> dict:
     base = {
         "session_id": "s-01",
         "datetime": "2026-09-18 12:00:00",
@@ -51,7 +51,7 @@ def row(project: str = "Get-e/dev-bot", notes: str = "", grades: dict | None = N
     return base
 
 
-def dated(when: str, project: str = "Get-e/dev-bot", grades: dict | None = None) -> dict:
+def dated(when: str, project: str = "<ORG>/dev-bot", grades: dict | None = None) -> dict:
     """A row stamped with an explicit datetime — or deliberately stripped of one."""
     stamped = row(project=project, grades=grades)
     stamped["datetime"] = when
@@ -69,7 +69,7 @@ class ToolGradesTest(unittest.TestCase):
     # ── pure helpers ──────────────────────────────────────────────────────────
 
     def test_project_name_takes_last_two_components(self):
-        self.assertEqual(tg.project_name("/home/me/Get-e/dev-bot"), "Get-e/dev-bot")
+        self.assertEqual(tg.project_name("/home/me/<ORG>/dev-bot"), "<ORG>/dev-bot")
         self.assertEqual(tg.project_name("/solo"), "solo")
 
     def test_tool_kind_classifies_each_group(self):
@@ -251,31 +251,31 @@ class ToolGradesTest(unittest.TestCase):
 
     def test_scope_project_filters_rows(self):
         rows = [
-            row(project="Get-e/dev-bot", grades={"mcp:signoz": 5}),
-            row(project="Get-e/core", grades={"mcp:signoz": 1}),
+            row(project="<ORG>/dev-bot", grades={"mcp:signoz": 5}),
+            row(project="<ORG>/core", grades={"mcp:signoz": 1}),
         ]
-        block = tg.aggregate(HEADER, rows, scope_project="Get-e/dev-bot")
+        block = tg.aggregate(HEADER, rows, scope_project="<ORG>/dev-bot")
         self.assertEqual(self._tool(block, "mcp:signoz")["avg"], 5.0)
         self.assertEqual(self._tool(block, "mcp:signoz")["uses"], 1)
         self.assertEqual(block["rows"], 1)
 
     def test_scope_all_keeps_every_project(self):
         rows = [
-            row(project="Get-e/dev-bot", grades={"mcp:signoz": 5}),
-            row(project="Get-e/core", grades={"mcp:signoz": 1}),
+            row(project="<ORG>/dev-bot", grades={"mcp:signoz": 5}),
+            row(project="<ORG>/core", grades={"mcp:signoz": 1}),
         ]
         block = tg.aggregate(HEADER, rows)
         self.assertEqual(self._tool(block, "mcp:signoz")["uses"], 2)
         self.assertEqual(block["rows"], 2)
 
     def test_block_reports_the_scoped_count_against_the_all_time_total(self):
-        first = row(project="Get-e/dev-bot", grades={"mcp:signoz": 5})
+        first = row(project="<ORG>/dev-bot", grades={"mcp:signoz": 5})
         first["session_id"] = "ses_a-01"
-        second = row(project="Get-e/core", grades={"mcp:signoz": 1})
+        second = row(project="<ORG>/core", grades={"mcp:signoz": 1})
         second["session_id"] = "ses_a-02"
-        third = row(project="Get-e/core", grades={"mcp:signoz": 3})
+        third = row(project="<ORG>/core", grades={"mcp:signoz": 3})
         third["session_id"] = "ses_b-01"
-        block = tg.aggregate(HEADER, [first, second, third], scope_project="Get-e/dev-bot")
+        block = tg.aggregate(HEADER, [first, second, third], scope_project="<ORG>/dev-bot")
         self.assertEqual(block["rows"], 1)
         self.assertEqual(block["total_rows"], 3)
         # The rows are the measure; how many session ids they span is not
@@ -662,7 +662,7 @@ class AgentGradesTest(unittest.TestCase):
         "agent", "started", "duration_s", "grade", "notes",
     ]
 
-    def row(self, agent: str, grade: int, duration="", notes="", project="Get-e/dev-bot",
+    def row(self, agent: str, grade: int, duration="", notes="", project="<ORG>/dev-bot",
             when: str = "2026-09-18 12:00:00") -> dict:
         return {
             "session_id": "s-01",
@@ -718,7 +718,7 @@ class AgentGradesTest(unittest.TestCase):
     def test_scope_filters_by_project(self):
         block = self.aggregate(
             [self.row("scout", 5), self.row("scout", 1, project="Other/repo")],
-            scope_project="Get-e/dev-bot",
+            scope_project="<ORG>/dev-bot",
         )
         self.assertEqual(block["rows"], 1)
         self.assertEqual(block["agents"][0]["avg"], 5.0)

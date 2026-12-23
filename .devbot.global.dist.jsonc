@@ -120,23 +120,23 @@
   // Example:
   // "kafka_connections": {
   //   "staging": {
-  //     "bootstrap_servers": "broker.staging.get-e.local:9092",
+  //     "bootstrap_servers": "broker.staging.<ORG>.local:9092",
   //     "auth": {
   //       "type": "api_key",
   //       "key": "${KAFKA_STAGING_USER}",
   //       "secret": "${KAFKA_STAGING_PASS}"
   //     },
   //     "extra_properties": { "sasl.mechanisms": "SCRAM-SHA-512" },
-  //     "schema_registry": { "endpoint": "https://sr.staging.get-e.local" }
+  //     "schema_registry": { "endpoint": "https://sr.staging.<ORG>.local" }
   //   }
   // },
   // The module owns the `kafka` and `kafka-*` MCP keys: while it is disabled,
   // reset prunes them from opencode.jsonc, so do not name your own server that.
   "kafka_connections": {},
   // JiraBot profiles: declare a configuration once here, then name it from a project's
-  // .devbot.project.jsonc (`"jirabot": "gete-jira"`) — or configure that project inline instead.
+  // .devbot.project.jsonc (`"jirabot": "<ORG>-jira"`) — or configure that project inline instead.
   // "jirabot": {
-  //   "gete-jira": {
+  //   "<ORG>-jira": {
   //     "poll_jira": true,
   //     "poll_github": true,
   //     "jira_base_url": "https://getinfo.atlassian.net",
@@ -146,9 +146,9 @@
   //   }
   // },
   "jirabot": {},
-  // SlackBot profiles: the recurring tasks half, named the same way (`"slackbot": "gete-slack"`).
+  // SlackBot profiles: the recurring tasks half, named the same way (`"slackbot": "<ORG>-slack"`).
   // "slackbot": {
-  //   "gete-slack": {
+  //   "<ORG>-slack": {
   //     "poll_slack": true,
   //     "slack_user_email": "you@example.com",
   //     "slack_bot_token": "${SLACK_BOT_TOKEN}",
@@ -175,9 +175,8 @@
   // `signoz.mcp_url` and a project overrides it with the same node in
   // .devbot.project.jsonc. An install that predates this key is seeded by the
   // 1.28.0 migration.
-  // Example:
-  // "signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" },
-  "signoz": { "mcp_url": "https://mcp-signoz.get-e.com/mcp" },
+  // Replace with your own SigNoz stack's MCP endpoint.
+  "signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" },
   "guards": [
     {
       "regex": "rm -rf",

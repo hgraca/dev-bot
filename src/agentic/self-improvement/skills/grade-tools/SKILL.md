@@ -231,7 +231,7 @@ python3 <skill-base-dir>/scripts/record-grades.py \
 ```
 
 The `project` column is derived from the working directory as `<parent folder>/<folder>` — run from
-`/home/me/Get-e/positioning-activities` and the row records `Get-e/positioning-activities`. Pass
+`/home/me/<ORG>/positioning-activities` and the row records `<ORG>/positioning-activities`. Pass
 `--project-root DIR` to override it (or when invoking from anywhere else).
 
 The script resolves the install root from `$DEV_BOT_ROOT`, falling back to walking up from its own

@@ -273,7 +273,7 @@ INVENTORY
     [ -s "$block" ] || fail "the eight-step block was not found"
 
     local banned
-    for banned in 'copilot' 'get-e' 'lbvd' 'pentest 2025' 'jira'; do
+    for banned in 'copilot' '<ORG>' 'lbvd' 'pentest 2025' 'jira'; do
         run grep -qiF "$banned" "$block"
         assert_failure
     done

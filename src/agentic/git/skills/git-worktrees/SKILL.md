@@ -459,7 +459,7 @@ docker exec shared-mongo-1 mongosh --quiet \
 
 ### Remove the worktree's hosts entries
 
-A worktree's `init-hosts` also added its hosts to the hosts file — `<dir>.<base>.get-e.local`
+A worktree's `init-hosts` also added its hosts to the hosts file — `<dir>.<base>.<ORG>.local`
 plus any project-specific ones — and they linger after `remove`. Remove them in the same
 cleanup. `host-requirements/run.sh` (run by `make up`) keeps the hosts file writable, so the
 project's helper does it without elevation:

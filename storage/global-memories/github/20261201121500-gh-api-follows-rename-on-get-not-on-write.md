@@ -11,12 +11,12 @@ trigger-on: ["github-renamed-repository", "gh-api-write-after-rename"]
 hint that anything moved. A `PATCH`/`POST` against the same old name is **not** followed: `gh` prints
 bare `gh: HTTP 307` and exits non-zero, which a caller easily reports as a generic failure.
 
-`GET-E/exchange-rate` had become `GET-E/exchange-rates`. An inventory of the repo (default branch,
+`<ORG>/exchange-rate` had become `<ORG>/exchange-rates`. An inventory of the repo (default branch,
 protection, rulesets) all answered normally under the old name; only applying settings failed with
 `ERROR: failed to apply the repository settings`. Resolve the canonical name before writing:
 
 ```bash
-gh repo view <owner>/<old-name> --json nameWithOwner   # -> GET-E/exchange-rates
+gh repo view <owner>/<old-name> --json nameWithOwner   # -> <ORG>/exchange-rates
 gh api repos/<owner>/<old-name> --include | grep -i '^location:'
 ```
 

@@ -4,7 +4,7 @@
 # Tests for the docs-site install command invariant.
 #
 # The install command must be served from the GitHub Pages site
-# (https://get-e.github.io/dev-bot/install.sh) because the repo is private and
+# (https://hgraca.github.io/dev-bot/install.sh) because the repo is private and
 # raw.githubusercontent.com only serves public repos. Validates that:
 #   - install.sh and the docs reference the Pages-hosted install script
 #   - the Pages workflow stages install.sh into the built site
@@ -17,7 +17,7 @@ setup() {
   bats_load_library bats-assert
 
   PROJECT_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
-  INSTALL_CMD='curl -fsSL https://get-e.github.io/dev-bot/install.sh | bash -s -- --ssh'
+  INSTALL_CMD='curl -fsSL https://hgraca.github.io/dev-bot/install.sh | bash -s -- --ssh'
   BUILD_TYPE_SH="${PROJECT_ROOT}/src/agentic/docs/tools/assert-pages-build-type.sh"
 }
 

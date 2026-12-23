@@ -45,7 +45,7 @@ from set_module_flags import _indent_of, _insert_member  # noqa: E402
 
 NODE = "signoz"
 MEMBER = "mcp_url"
-DEFAULT = "https://mcp-signoz.get-e.com/mcp"
+DEFAULT = "https://signoz-mcp.internal.example/mcp"
 
 
 def _root_props(text):

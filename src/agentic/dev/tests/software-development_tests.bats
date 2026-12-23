@@ -241,7 +241,7 @@ setup() {
   # It is technology-neutral: the package's keys and classes belong elsewhere.
   run grep -qF 'command_bus.' "$annex"
   assert_failure
-  run grep -qF 'GetE\MessageBus' "$annex"
+  run grep -qF '<ORG>\MessageBus' "$annex"
   assert_failure
 }
 
@@ -279,14 +279,14 @@ setup() {
   assert_success
 }
 
-@test "the PHP message bus annex keeps the get-e/message-bus keys and defers the rule" {
+@test "the PHP message bus annex keeps the <ORG>/message-bus keys and defers the rule" {
   local annex
   annex="$(cd "$(dirname "$SKILL")" && pwd)/annexes/php/message-bus.md"
   [ -f "$annex" ] || { echo "missing annex: $annex" >&2; return 1; }
 
   local needle
   for needle in \
-    'vendor/get-e/message-bus/config/message_bus.php' \
+    'vendor/<ORG>/message-bus/config/message_bus.php' \
     'command_bus.async_middlewares.execution_middlewares' \
     'event_bus.execution_middlewares' \
     'transaction.max_nested_transactions' \

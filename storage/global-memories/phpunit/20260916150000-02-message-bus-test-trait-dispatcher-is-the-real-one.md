@@ -6,7 +6,7 @@ trigger-on: ['message-bus-command-dispatch-test', 'assert-dispatched-async', 'as
 
 ## The message-bus test trait's `$commandDispatcher` is the REAL dispatcher, not the recorder
 
-`get-e/message-bus` ships `MessageBusTestCaseTrait` (used by `Tests\TestCase`), which exposes a `protected CommandDispatcher $commandDispatcher` plus `assertDispatchedAsync()` / `assertDispatched()` / `assertNotDispatched()` helpers. The trap: `$commandDispatcher` is resolved from the container **before** the trait swaps the binding for `CommandDispatcherInMemoryLogDecorator`, so it is the **real** dispatcher. Dispatching through it reaches the real bus and records nothing, and the assertion's own diagnostic gives it away — it prints `Dispatched commands: []` even though the dispatch clearly ran.
+`<ORG>/message-bus` ships `MessageBusTestCaseTrait` (used by `Tests\TestCase`), which exposes a `protected CommandDispatcher $commandDispatcher` plus `assertDispatchedAsync()` / `assertDispatched()` / `assertNotDispatched()` helpers. The trap: `$commandDispatcher` is resolved from the container **before** the trait swaps the binding for `CommandDispatcherInMemoryLogDecorator`, so it is the **real** dispatcher. Dispatching through it reaches the real bus and records nothing, and the assertion's own diagnostic gives it away — it prints `Dispatched commands: []` even though the dispatch clearly ran.
 
 The recording decorator is what the **container** resolves. So resolve the class under test from the container (`$this->app->make(SomeObserver::class)`) instead of `new SomeObserver($this->commandDispatcher)`, and the assertions then see the dispatch.
 

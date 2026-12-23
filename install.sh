@@ -6,7 +6,7 @@
 # onto $PATH so it can be used from any project directory.
 #
 # Usage:
-#   curl -fsSL https://get-e.github.io/dev-bot/install.sh | bash -s -- --ssh
+#   curl -fsSL https://hgraca.github.io/dev-bot/install.sh | bash -s -- --ssh
 #   curl -fsSL <url> | bash -s -- --org <org> --repo <repo> --branch <branch> --host <host> [--ssh]
 #   bash install.sh              # from inside a dev-bot clone (used by `make install`)
 #
@@ -15,7 +15,7 @@
 #   piece   | flag          | env var             | default
 #   --------|---------------|---------------------|------------
 #   host    | --host        | DEV_BOT_HOST        | github.com
-#   org     | --org         | DEV_BOT_ORG         | GET-E
+#   org     | --org         | DEV_BOT_ORG         | hgraca
 #   repo    | --repo        | DEV_BOT_REPO        | dev-bot
 #   branch  | --branch      | DEV_BOT_BRANCH      | latest release tag, else main
 #   ssh     | --ssh         | DEV_BOT_SSH         | false (git@host:org/repo.git)
@@ -29,7 +29,7 @@ set -euo pipefail
 
 # ── Repo location pieces (flag > env var > literal default) ─────────────────
 HOST="${DEV_BOT_HOST:-github.com}"
-ORG="${DEV_BOT_ORG:-GET-E}"
+ORG="${DEV_BOT_ORG:-hgraca}"
 REPO="${DEV_BOT_REPO:-dev-bot}"
 BRANCH="${DEV_BOT_BRANCH:-}"
 BRANCH_SET=false
@@ -46,7 +46,7 @@ CLI onto $PATH. When run from inside a dev-bot clone (e.g. `make install`),
 the current checkout is used and nothing is downloaded.
 
 Options:
-  --org <org>          GitHub org (default: GET-E, env: DEV_BOT_ORG)
+  --org <org>          GitHub org (default: hgraca, env: DEV_BOT_ORG)
   --repo <repo>        GitHub repo (default: dev-bot, env: DEV_BOT_REPO)
   --branch <branch>    Git branch to install (default: latest release tag,
                        else main, env: DEV_BOT_BRANCH)

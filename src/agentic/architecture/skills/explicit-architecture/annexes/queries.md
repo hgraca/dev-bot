@@ -29,7 +29,7 @@ query object, not a private method.
 Once a query object exists:
 
 4. **Is it bound to one (or two) endpoints?** Mark it cacheable at the first or second level — in a
-   `get-e/message-bus` codebase that is `FirstLevelCacheableQuery` (array cache, kept for the process lifetime)
+   `<ORG>/message-bus` codebase that is `FirstLevelCacheableQuery` (array cache, kept for the process lifetime)
    and/or `SecondLevelCacheableQuery` (Redis, needs the serializable `T`). A codebase without such markers leaves this
    branch unused; it never forces a placement decision.
 

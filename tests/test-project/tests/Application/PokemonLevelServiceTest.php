@@ -2,35 +2,35 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Application;
+namespace PokeParser\Test\Application;
 
-use GetE\MessageBus\Adapter\Dummy\HandlerResolver;
-use GetE\MessageBus\Adapter\Dummy\QueryDispatcher;
-use Gete\PokeParser\Application\FetchGrowthRateLevels;
-use Gete\PokeParser\Application\FetchGrowthRateLevelsHandler;
-use Gete\PokeParser\Application\FetchPokemonData;
-use Gete\PokeParser\Application\FetchPokemonDataHandler;
-use Gete\PokeParser\Application\GrowthRateLevelProvider;
-use Gete\PokeParser\Application\PokemonDataProvider;
-use Gete\PokeParser\Application\PokemonDataResult;
-use Gete\PokeParser\Application\PokemonLevelService;
-use Gete\PokeParser\Domain\GrowthRateLevel;
-use Gete\PokeParser\Domain\GrowthRateLevelTable;
-use Gete\PokeParser\Domain\GrowthRateReference;
-use Gete\PokeParser\Domain\Level;
-use Gete\PokeParser\Domain\PokemonName;
-use Gete\PokeParser\Domain\Species;
+use PokeParser\Bus\HandlerResolver;
+use PokeParser\Bus\QueryDispatcher;
+use PokeParser\Application\FetchGrowthRateLevels;
+use PokeParser\Application\FetchGrowthRateLevelsHandler;
+use PokeParser\Application\FetchPokemonData;
+use PokeParser\Application\FetchPokemonDataHandler;
+use PokeParser\Application\GrowthRateLevelProvider;
+use PokeParser\Application\PokemonDataProvider;
+use PokeParser\Application\PokemonDataResult;
+use PokeParser\Application\PokemonLevelService;
+use PokeParser\Domain\GrowthRateLevel;
+use PokeParser\Domain\GrowthRateLevelTable;
+use PokeParser\Domain\GrowthRateReference;
+use PokeParser\Domain\Level;
+use PokeParser\Domain\PokemonName;
+use PokeParser\Domain\Species;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Application\PokemonLevelService
+ * @covers \PokeParser\Application\PokemonLevelService
  */
 final class PokemonLevelServiceTest extends TestCase
 {
     private function createMockPokemonDataProvider(): PokemonDataProvider
     {
         return new class implements PokemonDataProvider {
-            public function fetchPokemonData(\Gete\PokeParser\Domain\PokemonName $name): PokemonDataResult
+            public function fetchPokemonData(\PokeParser\Domain\PokemonName $name): PokemonDataResult
             {
                 return new PokemonDataResult(
                     name: $name,

@@ -7,13 +7,13 @@
 **Everything for agentic software development.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Docs](https://img.shields.io/badge/Docs-Read_the_docs-blue)](https://get-e.github.io/dev-bot/)
+[![Docs](https://img.shields.io/badge/Docs-Read_the_docs-blue)](https://hgraca.github.io/dev-bot/)
 [![Harness: OpenCode](https://img.shields.io/badge/Harness-OpenCode-6c7bff)](https://opencode.ai/)
 [![Harness: Claude Code](https://img.shields.io/badge/Harness-Claude_Code-d97757)](https://www.anthropic.com/claude-code)
 
 </div>
 
-DevBot is a **meta-harness** for the GET-E engineering team. It installs a complete
+DevBot is a **meta-harness** for the <ORG> engineering team. It installs a complete
 agentic development workflow — a pair programming agent, persistent memory shared
 across colleagues and codebases, curated skills, and managed MCP servers — into
 [OpenCode](https://opencode.ai/) or [Claude Code](https://www.anthropic.com/claude-code).
@@ -30,7 +30,7 @@ It serves a **dual purpose**:
    deliverables at every gate.
 
 This README is a brief overview. For comprehensive details, see the
-[full documentation](https://get-e.github.io/dev-bot/).
+[full documentation](https://hgraca.github.io/dev-bot/).
 
 ---
 
@@ -52,7 +52,7 @@ This README is a brief overview. For comprehensive details, see the
 The repository is private, so the installer is served from the docs site:
 
 ```shell
-curl -fsSL https://get-e.github.io/dev-bot/install.sh | bash -s -- --ssh
+curl -fsSL https://hgraca.github.io/dev-bot/install.sh | bash -s -- --ssh
 ```
 
 > [!IMPORTANT]
@@ -61,7 +61,7 @@ curl -fsSL https://get-e.github.io/dev-bot/install.sh | bash -s -- --ssh
 > 5.2.15). The installer refuses an older shell and names the required version.
 
 > [!NOTE]
-> `--ssh` clones over SSH (`git@github.com:GET-E/dev-bot.git`). Drop it to clone
+> `--ssh` clones over SSH (`git@github.com:<ORG>/dev-bot.git`). Drop it to clone
 > over HTTPS, or pass `--org <org> --repo <repo> --branch <branch> --host <host>`
 > to install from a fork. From an existing clone, `make install` runs the same
 > installer.
@@ -162,7 +162,7 @@ host types), shellcheck, the prettier format checks, and `py_compile`.
 ## Documentation
 
 The documentation site is published at
-[get-e.github.io/dev-bot](https://get-e.github.io/dev-bot/).
+[hgraca.github.io/dev-bot](https://hgraca.github.io/dev-bot/).
 
 Most of the site is **generated from the source modules**. Every module that
 ships a `docs.md` gets a page at `/modules/<area>/<name>`; the module index, the

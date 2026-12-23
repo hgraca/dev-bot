@@ -21,8 +21,8 @@ setup() {
 # Scenario is chosen by PR_WATCH_SCENARIO: review | fail | none
 scenario="${PR_WATCH_SCENARIO:-none}"
 case "$*" in
-  "repo view"*"--json defaultBranchRef"*) echo "GET-E/dev-bot $*" >> "@REPOARG@"; echo "main" ;;
-  "repo view"*) echo "GET-E/dev-bot" ;;
+  "repo view"*"--json defaultBranchRef"*) echo "<ORG>/dev-bot $*" >> "@REPOARG@"; echo "main" ;;
+  "repo view"*) echo "<ORG>/dev-bot" ;;
   "api users/"*)
       if [ -n "${PR_WATCH_BOT_BROKEN:-}" ]; then echo "boom" >&2; exit 1; fi
       echo "BOT_NODE_ID" ;;
@@ -44,7 +44,7 @@ case "$*" in
           echo "$reads" >"@CLOSEDCOUNT@"
           if [ "$reads" -gt "$PR_CLOSE_AFTER" ]; then pr_state="${PR_CLOSED_AS:-MERGED}"; fi
       fi
-      printf '{"number":172,"state":"%s","isDraft":false,"reviewDecision":"%s","headRefName":"feat/x","baseRefName":"main","title":"test pr","url":"%s"}\n' "$pr_state" "${PR_REVIEW_DECISION:-}" "${PR_URL:-https://github.com/GET-E/dev-bot/pull/172}"
+      printf '{"number":172,"state":"%s","isDraft":false,"reviewDecision":"%s","headRefName":"feat/x","baseRefName":"main","title":"test pr","url":"%s"}\n' "$pr_state" "${PR_REVIEW_DECISION:-}" "${PR_URL:-https://github.com/<ORG>/dev-bot/pull/172}"
       ;;
   "event listen"*"--help"*) exit 0 ;;
   "event listen"*)
@@ -267,7 +267,7 @@ STUB
     run bash "$TOOL" 172 --no-request --timeout 5 --interval 1 --json
     assert_equal "$status" 5
     assert_output --partial '"state": "review-failed"'
-    assert_output --partial '"repository": "GET-E/dev-bot"'
+    assert_output --partial '"repository": "<ORG>/dev-bot"'
 }
 
 @test "a gh failure exits 1 instead of polling to the timeout" {
@@ -305,14 +305,14 @@ STUB
 
 @test "a PR URL, a #number and an owner/repo#number are all accepted" {
     export PR_WATCH_SCENARIO=review
-    run bash "$TOOL" "https://github.com/GET-E/dev-bot/pull/172" --no-request --timeout 5 --interval 1
+    run bash "$TOOL" "https://github.com/<ORG>/dev-bot/pull/172" --no-request --timeout 5 --interval 1
     assert_equal "$status" 5
     assert_output --partial "PR #172"
 
     run bash "$TOOL" "#172" --no-request --timeout 5 --interval 1
     assert_equal "$status" 5
 
-    run bash "$TOOL" "GET-E/dev-bot#172" --no-request --timeout 5 --interval 1
+    run bash "$TOOL" "<ORG>/dev-bot#172" --no-request --timeout 5 --interval 1
     assert_equal "$status" 5
 }
 
@@ -815,11 +815,11 @@ STUB
     # then resolve there, not here.
     export PR_WATCH_SCENARIO=lint_test
     export PR_PROTECTION="lint test"
-    run bash "$TOOL" GET-E/dev-bot#172 --until green --timeout 5 --interval 1
+    run bash "$TOOL" "<ORG>/dev-bot#172" --until green --timeout 5 --interval 1
     assert_equal "$status" 6
     assert [ -f "$BATS_TEST_TMPDIR/repoarg" ]
     run cat "$BATS_TEST_TMPDIR/repoarg"
-    assert_output --partial "repo view GET-E/dev-bot"
+    assert_output --partial "repo view <ORG>/dev-bot"
 }
 
 # ── Event transport: the wait wakes on the pull request's events ─────────────
@@ -869,7 +869,7 @@ STUB
     export PR_WATCH_SCENARIO=review_after_wake
     export PR_EVENT=event
     export PR_EVENT_LOG="$BATS_TEST_TMPDIR/events"
-    export PR_URL="https://example.com/GET-E/dev-bot/pull/172"
+    export PR_URL="https://example.com/<ORG>/dev-bot/pull/172"
     run bash "$TOOL" 172 --no-request --timeout 2 --interval 1
     assert_equal "$status" 4
     refute [ -f "$PR_EVENT_LOG" ]
@@ -884,7 +884,7 @@ STUB
     export PR_WATCH_SCENARIO=review_after_wake
     export PR_EVENT=unsupported
     export PR_EVENT_LOG="$BATS_TEST_TMPDIR/events"
-    export PR_URL="https://example.com/GET-E/dev-bot/pull/172"
+    export PR_URL="https://example.com/<ORG>/dev-bot/pull/172"
     run bash "$TOOL" 172 --no-request --timeout 2 --interval 1 --transport event
     assert_equal "$status" 4
     run cat "$PR_EVENT_LOG"

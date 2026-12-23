@@ -537,10 +537,10 @@ The [FINISHED] message MUST enumerate per-item evidence for each check, not summ
 
 ```
 
-| Line | Reference            | Status                                     |
-| ---- | -------------------- | ------------------------------------------ |
-| 614  | \GetE\Bus\MessageBus | [VERIFY: gate-bus-api]                     |
-| 632  | \Approvals\Approver  | inline cite: vendor/approvals/.../A.php:42 |
+| Line | Reference             | Status                                     |
+| ---- | --------------------- | ------------------------------------------ |
+| 614  | \<ORG>\Bus\MessageBus | [VERIFY: gate-bus-api]                     |
+| 632  | \Approvals\Approver   | inline cite: vendor/approvals/.../A.php:42 |
 
 ```
 

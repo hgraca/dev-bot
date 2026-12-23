@@ -43,7 +43,7 @@ catalogue key — `kctl-<key>`.
 The tool takes kubectl's own argv:
 
 ```jsonc
-// kctl-gete-dev → kubectl
+// kctl-<ORG>-dev → kubectl
 { "args": ["get", "pods", "-n", "core"] }
 { "args": ["logs", "-n", "core", "deploy/transfers", "--tail=100"] }
 { "args": ["get", "applications", "-n", "argocd"] }
@@ -67,7 +67,7 @@ Rules for calling it:
   second prints its credentials into your context. `config view` and
   `get-contexts` still work, redacted.
 - **Use the server named for the cluster you mean.** Reaching staging through
-  `kctl-gete` is not possible — that is the point, not a limitation to work
+  `kctl-<ORG>` is not possible — that is the point, not a limitation to work
   around.
 
 What comes back — **one text string, never a `{ stdout, stderr }` object**:
@@ -101,10 +101,10 @@ blocks them.
 
 `kubectl auth whoami` (through the MCP) shows the groups the credentials land in:
 
-| Group                  | Grants                                                                                                           |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `gete-agents-readonly` | cluster-wide `get/list/watch` — including `pods/log` — with **no** secrets, exec, port-forward or token creation |
-| `gete-agents-writer`   | staging only: create/update/patch/delete workloads in the **`default`** namespace                                |
+| Group                   | Grants                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `<ORG>-agents-readonly` | cluster-wide `get/list/watch` — including `pods/log` — with **no** secrets, exec, port-forward or token creation |
+| `<ORG>-agents-writer`   | staging only: create/update/patch/delete workloads in the **`default`** namespace                                |
 
 Consequences worth remembering:
 
@@ -121,11 +121,11 @@ Consequences worth remembering:
   `devbot reinit <path>`.** The kubeconfig is rendered, not read live, and the
   MCP servers are published from the rendered set — a stale project lists the
   previous selection until it is reinitialised.
-- **The default context is chosen by project name**, so `k8s-gete-dev` opens on
-  `gete-staging-rw` and `k8s-gete` on `gete-prod-ro`. Through the MCP this is
+- **The default context is chosen by project name**, so `k8s-<ORG>-dev` opens on
+  `<ORG>-staging-rw` and `k8s-<ORG>` on `<ORG>-prod-ro`. Through the MCP this is
   implicit: the server's cluster decides its context.
 - **Production is read-only.** There is no writable production context; manifest
-  changes go through the GitOps repo (`k8s-gete`) and ArgoCD.
+  changes go through the GitOps repo (`k8s-<ORG>`) and ArgoCD.
 - **Do not apply manifests on staging** unless the task says so — staging is
-  ArgoCD-managed from `k8s-gete-dev`, and an imperative apply is reverted on the
+  ArgoCD-managed from `k8s-<ORG>-dev`, and an imperative apply is reverted on the
   next sync.

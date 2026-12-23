@@ -15,15 +15,15 @@ getting one wrong silently points every worktree at the main checkout.
   That clobber was the bug: every worktree targeted `transfers-app-1` and ran against the main
   checkout's code.
 - `TRAEFIK_SUBDOMAIN_PREFIX` (+ `PROJECT_BASE`) — for a **single host with no main subdomain**:
-  `Host(\`${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local\`)`. It is not worktree-scoped
+  `Host(\`${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.<ORG>.local\`)`. It is not worktree-scoped
 once `TRAEFIK_SUBDOMAIN` is set, so a project with a main subdomain must not use it.
 - `WORKTREE_PREFIX` — empty in the main checkout, `<dir>.` in a worktree. For **multi-host or
   subdomain** projects: prefix the _literal_ main host, e.g.
-  `Host(\`${WORKTREE_PREFIX}api.hotels.get-e.local\`)`. This is the only form that scopes every
+  `Host(\`${WORKTREE_PREFIX}api.hotels.<ORG>.local\`)`. This is the only form that scopes every
   host without changing the main checkout.
 - `PROJECT_BASE` must be **declared** (`PROJECT_BASE ?= <base>`). Capturing it from `PROJECT_NAME`
   only works when the project hard-assigns that (`=`); with `?=`/unpinned, `PROJECT_NAME` is
-  already the worktree directory at capture time and the host becomes `<dir>.<dir>.get-e.local`.
+  already the worktree directory at capture time and the host becomes `<dir>.<dir>.<ORG>.local`.
 
 Two traps that a `Host(...)`/port-only check misses:
 

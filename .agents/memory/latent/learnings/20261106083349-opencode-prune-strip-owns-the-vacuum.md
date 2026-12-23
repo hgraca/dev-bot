@@ -8,7 +8,7 @@ aliases: ["prune skips vacuum", "single vacuum prune"]
 
 `prune_opencode_db.py` returns as soon as the aged-session and orphan counts are both zero - **before** `_vacuum(con)`. That is fine for an age-only prune, but it breaks any design that defers reclaiming to it: `bin/prune.sh` first called the strip helper with `--no-vacuum` and relied on the age prune's VACUUM, which never ran when nothing was aged - the common case right after a strip.
 
-Fix (PR [#61](https://github.com/GET-E/dev-bot/pull/61)): one helper owns both passes. `prune_opencode_db.py --strip-diagnostics` imports `plan_strip`/`apply_plan` from `strip_opencode_diagnostics.py`, runs them on the same connection before the age prune, and only then decides there is nothing to do - `old == 0 and old_v2 == 0 and orphans == 0 and stripped == 0`. Exactly one VACUUM follows, and the file shrinks even when every session is recent.
+Fix (PR [#61](https://github.com/<ORG>/dev-bot/pull/61)): one helper owns both passes. `prune_opencode_db.py --strip-diagnostics` imports `plan_strip`/`apply_plan` from `strip_opencode_diagnostics.py`, runs them on the same connection before the age prune, and only then decides there is nothing to do - `old == 0 and old_v2 == 0 and orphans == 0 and stripped == 0`. Exactly one VACUUM follows, and the file shrinks even when every session is recent.
 
 Two constraints worth keeping:
 

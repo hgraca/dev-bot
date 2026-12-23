@@ -33,7 +33,7 @@ and `typecheck` resolves `node_modules/.bin/tsc` plus `tsconfig.typecheck.json` 
 directory. Running the linters by absolute path covers shellcheck/prettier/py_compile but never
 typecheck.
 
-Since ARC-1125 (GET-E/dev-bot#250) `create` says which remedy applies: it advises installing **in this
+Since ARC-1125 (<ORG>/dev-bot#250) `create` says which remedy applies: it advises installing **in this
 worktree, or in the main checkout for every later one** only when the checkout declares that dir's
 manifest (`package.json` → `node_modules`, `composer.json` → `vendor`), and otherwise reports the dir
 as unused and points at `--no-link`.

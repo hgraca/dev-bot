@@ -6,7 +6,7 @@ trigger-on: ["phpunit-assert-authenticated-as-value-object"]
 
 ## `assertAuthenticatedAs` fails when the model id is a cast value object
 
-Laravel's `assertAuthenticatedAs($user)` compares `getAuthIdentifier()` with `assertSame` — same-instance semantics. When the model casts `id` to a value object (e.g. `'id' => [UuidCaster::class, UserId::class]` from `get-e/php-overlay`), the session-guard user and a freshly queried `$user` hold two **different `UserId` instances with equal values**, so the assertion fails ("currently authenticated user is not who was expected") even though auth is correct.
+Laravel's `assertAuthenticatedAs($user)` compares `getAuthIdentifier()` with `assertSame` — same-instance semantics. When the model casts `id` to a value object (e.g. `'id' => [UuidCaster::class, UserId::class]` from `<ORG>/php-overlay`), the session-guard user and a freshly queried `$user` hold two **different `UserId` instances with equal values**, so the assertion fails ("currently authenticated user is not who was expected") even though auth is correct.
 
 Fix: assert by value instead:
 

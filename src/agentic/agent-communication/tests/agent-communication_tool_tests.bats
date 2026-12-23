@@ -349,7 +349,7 @@ with open('$tmpfile', 'w') as f:
 
   python3 -c "
 import json
-msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': '| Repo | PR |\n| --- | --- |\n| core | [GET-E/core#4988](https://github.com/GET-E/core/pull/4988) |\n\n[FINISHED]'}]}
+msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': '| Repo | PR |\n| --- | --- |\n| core | [acme/core#4988](https://github.com/acme/core/pull/4988) |\n\n[FINISHED]'}]}
 with open('$tmpfile', 'w') as f:
     json.dump(msg, f)
 "
@@ -424,7 +424,7 @@ with open('$tmpfile', 'w') as f:
 
   python3 -c "
 import json
-msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'PR #4988 — https://github.com/GET-E/core/pull/4988abc\n\n[FINISHED]'}]}
+msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'PR #4988 — https://github.com/acme/core/pull/4988abc\n\n[FINISHED]'}]}
 with open('$tmpfile', 'w') as f:
     json.dump(msg, f)
 "
@@ -442,14 +442,14 @@ with open('$tmpfile', 'w') as f:
 
   python3 -c "
 import json
-msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Opened PR GET-E/core#4988 for review.\n\n[FINISHED]'}]}
+msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'Opened PR acme/core#4988 for review.\n\n[FINISHED]'}]}
 with open('$tmpfile', 'w') as f:
     json.dump(msg, f)
 "
 
   run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$tmpfile"
   assert_failure
-  [[ "$output" == *"GET-E/core#4988"* ]] || fail "expected the qualified reference (got: ${output:0:300})"
+  [[ "$output" == *"acme/core#4988"* ]] || fail "expected the qualified reference (got: ${output:0:300})"
 
   rm -f "$tmpfile"
 }
@@ -460,14 +460,14 @@ with open('$tmpfile', 'w') as f:
 
   python3 -c "
 import json
-msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'PR GET-E/core#4988 is unrelated to https://github.com/GET-E/other/pull/4988\n\n[FINISHED]'}]}
+msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'PR acme/core#4988 is unrelated to https://github.com/acme/other/pull/4988\n\n[FINISHED]'}]}
 with open('$tmpfile', 'w') as f:
     json.dump(msg, f)
 "
 
   run bash "$TOOL_DIR/agent-communication.mcp.sh" --msg-file "$tmpfile"
   assert_failure
-  [[ "$output" == *"GET-E/core#4988"* ]] || fail "expected the cross-repo reference (got: ${output:0:300})"
+  [[ "$output" == *"acme/core#4988"* ]] || fail "expected the cross-repo reference (got: ${output:0:300})"
 
   rm -f "$tmpfile"
 }
@@ -478,7 +478,7 @@ with open('$tmpfile', 'w') as f:
 
   python3 -c "
 import json
-msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'PR #4988 — https://github.com/GET-E/core/pull/4988.\n\n[FINISHED]'}]}
+msg = {'info': {'role': 'assistant'}, 'parts': [{'type': 'text', 'text': 'PR #4988 — https://github.com/acme/core/pull/4988.\n\n[FINISHED]'}]}
 with open('$tmpfile', 'w') as f:
     json.dump(msg, f)
 "

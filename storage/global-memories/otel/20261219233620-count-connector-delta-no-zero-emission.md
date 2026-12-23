@@ -1,7 +1,7 @@
 ---
 date: 2026-12-19
 keywords: ["otel", "collector", "count-connector", "span-metrics"]
-aliases: ["countconnector", "gete.log.records", "span counter"]
+aliases: ["countconnector", "<ORG>.log.records", "span counter"]
 ---
 
 ## OTel count connector emits delta counters only when a condition matched

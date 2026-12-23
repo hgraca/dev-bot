@@ -40,7 +40,7 @@ The two modules share a session store and nothing else.
 // .devbot.global.jsonc — declare the configuration once, and name it from a project
 {
   "jirabot": {
-    "gete-jira": {
+    "<ORG>-jira": {
       "poll_jira": true,
       "poll_github": true,
       "jira_base_url": "https://getinfo.atlassian.net",
@@ -55,7 +55,7 @@ The two modules share a session store and nothing else.
 ```jsonc
 // <project>/.devbot.project.jsonc — name the profile…
 {
-  "jirabot": "gete-jira"
+  "jirabot": "<ORG>-jira"
 }
 
 // …or configure this project inline

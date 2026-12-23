@@ -17,7 +17,7 @@ check that has not been created yet is simply absent — not reported as pending
 a push the answer is therefore "everything I can see passes", which a gate that treats it as "all required
 green" reads as a green build.
 
-Observed on `GET-E/dev-bot#222` (2026-11-27): branch protection required `lint` and `test`; seconds after a
+Observed on `<ORG>/dev-bot#222` (2026-11-27): branch protection required `lint` and `test`; seconds after a
 force-push `--required` listed only `lint` and said `pass`, while the `test` job (which waits for three
 test slices) had not been created at all. A wait built on `--required` returned success in the first poll;
 the same PR turned red later when `test` ran and failed.

@@ -15,7 +15,7 @@ fresh worktree has no `vendor/` to fall back on. Two ready-made routes:
   (`.docker/*.ini`, `.env`) that only `make up` creates. Create empty placeholder files for every missing
   bind source in the compose config before running; no stack is needed.
 - When the image has git but no ssh (or no credentials), map the VCS URLs onto local checkouts with a
-  throwaway gitconfig and `GIT_CONFIG_GLOBAL`: `[url "/host-gete/<pkg>"] insteadOf = git@github.com:Org/<pkg>.git`
+  throwaway gitconfig and `GIT_CONFIG_GLOBAL`: `[url "/host-<ORG>/<pkg>"] insteadOf = git@github.com:Org/<pkg>.git`
   (repeat per package, also for the `https://` form), mount the workspace read-only, and add
   `--ignore-platform-reqs` when the image's PHP differs. Composer still records the declared GitHub URL and
   commit SHA in the lock, so the diff is correct. Refresh stale local mirrors with `git fetch --tags` first —

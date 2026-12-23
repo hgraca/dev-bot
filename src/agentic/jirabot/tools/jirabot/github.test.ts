@@ -24,7 +24,7 @@ const pullRequest = (
     number: number,
     state: GhPullRequest["state"],
     reviews: GhReview[] = [],
-    url = `https://github.com/GET-E/core/pull/${number}`,
+    url = `https://github.com/<ORG>/core/pull/${number}`,
 ): GhPullRequest => ({ number, url, state, reviews });
 
 describe("selectPullRequest", () => {

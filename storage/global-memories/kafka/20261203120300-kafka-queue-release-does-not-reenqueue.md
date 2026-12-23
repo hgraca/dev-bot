@@ -2,7 +2,7 @@
 date: 2026-12-03
 keywords: ["kafka", "queue", "release", "unserialize"]
 aliases: ["KafkaJob release no re-enqueue", "PHP_Incomplete_Class queue payload"]
-trigger-on: ["gete-message-bus-kafka-retry"]
+trigger-on: ["<ORG>-message-bus-kafka-retry"]
 ---
 
 ## On the Kafka queue a job cannot be retried, and an unknown class fails inside the failure path

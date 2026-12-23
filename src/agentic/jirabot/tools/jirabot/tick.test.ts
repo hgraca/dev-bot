@@ -12,7 +12,7 @@ const project = (
     over: Partial<JirabotProject["config"]> = {},
 ): JirabotProject => ({
     name,
-    path: `/gete/${name}`,
+    path: `/<ORG>/${name}`,
     devbotDir: ".agents",
     harness: "opencode",
     config: {

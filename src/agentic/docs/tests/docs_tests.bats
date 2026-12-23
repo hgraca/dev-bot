@@ -450,7 +450,7 @@ print('OK')
 
 # =============================================================================
 # audit-24 F1: conf/php configs ship with the module, tool fails loudly when
-# the required arch config is missing, and the module carries no get-e branding.
+# the required arch config is missing, and the module carries no <ORG> branding.
 # =============================================================================
 
 @test "F1: conf/php config files ship with the module" {
@@ -499,7 +499,7 @@ print('OK')
   assert_output --partial "ERROR: required config not found"
 }
 
-@test "F1: docs module carries no get-e branding" {
+@test "F1: docs module carries no org branding" {
   run grep -rniE "get[-_]e" "$MODULE_DIR" --include='*.py' --include='*.sh' \
     --include='*.md' --include='*.php' --include='*.json' || true
 

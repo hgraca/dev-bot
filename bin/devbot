@@ -34,7 +34,7 @@ source "${DEV_BOT_ROOT}/src/_shared/functions.sh"
 # ── Commands ──────────────────────────────────────────────────────────────────
 
 cmd_help() {
-  echo -e "${TEXT_BOLD}dev-bot — Agent kit for the GET-E engineering team${TEXT_CLEAR}"
+  echo -e "${TEXT_BOLD}dev-bot — Agent kit${TEXT_CLEAR}"
   echo
   echo -e "${TEXT_BOLD}Usage:${TEXT_CLEAR}"
   echo "  devbot <command>"

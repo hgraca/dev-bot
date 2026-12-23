@@ -32,7 +32,7 @@ bump() {
 
 run_json() { # id status conclusion sha createdAt
     printf '{"databaseId":%s,"status":"%s","conclusion":"%s","workflowName":"Deploy staging","headBranch":"main","headSha":"%s","event":"workflow_dispatch","createdAt":"%s","startedAt":"%s","updatedAt":"2026-01-01T00:05:00Z","url":"https://github.com/%s/actions/runs/%s","displayTitle":"Deploy staging","workflowDatabaseId":389619453}' \
-        "$1" "$2" "$3" "$4" "$5" "$5" "${REPO:-GET-E/dev-bot}" "$1"
+        "$1" "$2" "$3" "$4" "$5" "$5" "${REPO:-<ORG>/dev-bot}" "$1"
 }
 
 FIELD_OK_run="attempt conclusion createdAt databaseId displayTitle event headBranch headSha name number startedAt status updatedAt url workflowDatabaseId workflowName jobs"
@@ -66,7 +66,7 @@ if [ "${1:-}" = "repo" ]; then
         echo "no local repo" >&2
         exit 1
     fi
-    echo "GET-E/dev-bot"
+    echo "<ORG>/dev-bot"
     exit 0
 fi
 
@@ -492,7 +492,7 @@ STUB
     run bash "$TOOL" 901 --timeout 5 --interval 1 --json
     assert_success
     assert_output --partial '"status": "success"'
-    assert_output --partial '"repository": "GET-E/dev-bot"'
+    assert_output --partial '"repository": "<ORG>/dev-bot"'
     assert_output --partial '"id": 901'
 }
 
@@ -527,23 +527,23 @@ STUB
 
 @test "a run URL with a query or fragment is accepted" {
     export DEPLOY_WAIT_SCENARIO=success
-    run bash "$TOOL" "https://github.com/GET-E/dev-bot/actions/runs/901?check_suite_focus=true" --timeout 5 --interval 1
+    run bash "$TOOL" "https://github.com/<ORG>/dev-bot/actions/runs/901?check_suite_focus=true" --timeout 5 --interval 1
     assert_success
     assert_output --partial "Deploy run #901"
 
-    run bash "$TOOL" "https://github.com/GET-E/dev-bot/actions/runs/901#logs" --timeout 5 --interval 1
+    run bash "$TOOL" "https://github.com/<ORG>/dev-bot/actions/runs/901#logs" --timeout 5 --interval 1
     assert_success
 }
 
 @test "a run URL, a #number and an owner/repo#number are all accepted" {
     export DEPLOY_WAIT_SCENARIO=success
-    run bash "$TOOL" "https://github.com/GET-E/dev-bot/actions/runs/901" --timeout 5 --interval 1
+    run bash "$TOOL" "https://github.com/<ORG>/dev-bot/actions/runs/901" --timeout 5 --interval 1
     assert_success
     assert_output --partial "Deploy run #901"
 
     run bash "$TOOL" "#901" --timeout 5 --interval 1
     assert_success
 
-    run bash "$TOOL" "GET-E/dev-bot#901" --timeout 5 --interval 1
+    run bash "$TOOL" "<ORG>/dev-bot#901" --timeout 5 --interval 1
     assert_success
 }

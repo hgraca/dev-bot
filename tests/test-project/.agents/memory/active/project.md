@@ -5,7 +5,7 @@ description: What kata-pokeapi_parser_refactoring is, how repo laid out, key con
 
 ## What this project is
 
-PHP 8.4 CLI kata (`kata-pokeapi_parser_refactoring`) to practice refactoring, tests and polymorphism. Reads Pokemon names from argv, fetches base_experience + species + growth-rate levels from https://pokeapi.co/, computes each Pokemon's current level, prints `name experience species level` (spec in README.md). Uses GET-E's private `get-e/message-bus` library (dev-main) for CQRS query dispatch. All code under namespace `Gete\PokeParser\` in `src/`.
+PHP 8.4 CLI kata (`kata-pokeapi_parser_refactoring`) to practice refactoring, tests and polymorphism. Reads Pokemon names from argv, fetches base_experience + species + growth-rate levels from https://pokeapi.co/, computes each Pokemon's current level, prints `name experience species level` (spec in README.md). Uses a local CQRS query bus (`PokeParser\Bus`, in `src/Bus/`) for query dispatch. All code under namespace `PokeParser\` in `src/`.
 
 ## Repository layout
 
@@ -16,7 +16,7 @@ PHP 8.4 CLI kata (`kata-pokeapi_parser_refactoring`) to practice refactoring, te
 | `src/Application/`            | CQRS: queries (FetchPokemonData, FetchGrowthRateLevels), handlers, port interfaces (PokemonDataProvider, GrowthRateLevelProvider), PokemonLevelService, PokemonDataResult |
 | `src/Infrastructure/PokeApi/` | HTTP adapters implementing Application ports: HttpPokemonDataProvider, HttpGrowthRateLevelProvider                                                                        |
 | `tests/`                      | PHPUnit 9.5 suite mirroring src layers + Integration/PokeApi/RunScriptTest (execs bin/run.php end-to-end)                                                                 |
-| `vendor/`                     | Composer deps incl. get-e/message-bus (gitignored)                                                                                                                        |
+| `vendor/`                     | Composer deps (gitignored)                                                 |
 | `composer`                    | Committed composer.phar (3 MB) — run as `./composer`                                                                                                                      |
 | `.agents/`                    | DevBot memory vault, skills, tools; memory gitignored (agent working state)                                                                                               |
 | `.opencode/`                  | Opencode config; agents/commands/skills/tools symlinked into `.agents/`                                                                                                   |
@@ -28,20 +28,19 @@ PHP 8.4 CLI kata (`kata-pokeapi_parser_refactoring`) to practice refactoring, te
 
 DDD-lite hexagonal with CQRS: `src/Domain/` (immutable value objects) ← `src/Application/` (query/handler use cases + port interfaces) ← `src/Infrastructure/PokeApi/` (HTTP adapters). Dependencies point inward — Infrastructure implements Application ports; Application references Domain types only.
 
-- Entry point: `bin/run.php` — inline anonymous HandlerResolver maps handler FQCN → handler instance; QueryDispatcher (message-bus `GetE\MessageBus\Adapter\Dummy\QueryDispatcher`) routes `FetchPokemonData` / `FetchGrowthRateLevels` queries.
+- Entry point: `bin/run.php` — inline anonymous HandlerResolver maps handler FQCN → handler instance; QueryDispatcher (`PokeParser\Bus\QueryDispatcher`) routes `FetchPokemonData` / `FetchGrowthRateLevels` queries.
 - Data flow: PokemonLevelService dispatches `FetchPokemonData` → PokemonDataResult → `FetchGrowthRateLevels` → GrowthRateLevelTable; `levelFor(experience)` picks the level; output formatted in bin/run.php.
 - External service: https://pokeapi.co/api/v2/ — HTTP via injected `$httpGetter` closure (fopen stream, JSON_THROW_ON_ERROR).
-- Cross-cutting: no auth, no logging, no framework — plain PHP + message-bus only.
+- Cross-cutting: no auth, no logging, no framework — plain PHP only.
 
 ## Lifecycle & workflows
 
 No Makefile. Composer scripts are the preferred command channel (composer.json):
 
-- `./composer install` — install deps (committed phar; lock file is gitignored)
+- `./composer install` — install deps (committed phar; lock file is committed)
 - `./composer tests` — PHPUnit
-- `./composer check-cs` / `fix-cs` — EasyCodingStandard
 - `./composer phpstan` — PHPStan, level max
-- `./composer dev` — fix-cs + phpstan + tests
+- `./composer dev` — phpstan + tests
 - `./composer app` — run CLI with the 4 sample pokemon
 - `./bin/run.php ivysaur ...` — direct run
 
@@ -52,10 +51,10 @@ Plain PHP 8.4 CLI. No Dockerfile, no compose file, no deploy config in repo (REA
 ## Critical conventions
 
 - `declare(strict_types=1)` in every file; `final readonly` classes with constructor promotion and readonly props (see php-rules).
-- Queries implement `GetE\MessageBus\Port\QueryBus\Query`; handlers implement `QueryHandler` with `__invoke`; `/** @implements Query<Result> */` PHPDoc (see message-bus).
+- Queries implement `PokeParser\Bus\Query`; handlers implement `PokeParser\Bus\QueryHandler` with `__invoke`; `/** @implements Query<Result> */` PHPDoc.
 - Ports live in Application, adapters in Infrastructure — never import Infrastructure from Application.
-- Tests: PHPUnit 9.5, `/** @test */` docblocks + data providers, `@covers` on the class, PSR-4 `Gete\PokeParser\Test\`.
-- PHPStan level max must pass; ECS enforces style.
+- Tests: PHPUnit 9.5, `/** @test */` docblocks + data providers, `@covers` on the class, PSR-4 `PokeParser\Test\`.
+- PHPStan level max must pass; no style checker configured.
 - Memory vault `.agents/memory/` is gitignored (via `.git/info/exclude`) — never `git add` memory files.
 - `no-vcs/` never read/modified. `.agents/` + `.opencode/` are agent config, gitignored.
 - Commit style is Conventional Commits (types feat/fix/chore/docs).
@@ -63,7 +62,7 @@ Plain PHP 8.4 CLI. No Dockerfile, no compose file, no deploy config in repo (REA
 ## Rough edges
 
 - No CI at all — nothing runs checks on merge.
-- `composer.lock` is gitignored; deps are `dev-main` from private repos — installs not reproducible.
+- `composer.lock` is committed; deps come from packagist — installs are reproducible.
 - `test.sh` deletes agent config files (`.opencode`, `.devbot.project.jsonc`, etc.) then re-runs `devbot init` — destructive helper, handle with care.
 - Files owned by root (`vendor/`, `build/`, `composer.lock`, `.phpunit.result.cache`) — permission quirks from running inside container.
 - README describes the challenge; repo already completed Tasks 1–9 — README not updated to reflect the final solution.
@@ -74,7 +73,7 @@ Plain PHP 8.4 CLI. No Dockerfile, no compose file, no deploy config in repo (REA
 | Question                            | Go to                                |
 | ----------------------------------- | ------------------------------------ |
 | What the kata asks for / sample I/O | README.md                            |
-| CQRS pattern / query-handler shape  | src/Application/ + message-bus skill |
+| CQRS pattern / query-handler shape  | src/Bus/ + src/Application/       |
 | HTTP adapter behaviour              | src/Infrastructure/PokeApi/          |
 | Domain rules (level calc, VOs)      | src/Domain/ + tests/Domain/          |
 | CLI wiring                          | bin/run.php                          |

@@ -23,7 +23,7 @@ setup() {
   cat > "${PROJECT}/.devbot.project.jsonc" <<'EOF'
 {
   "project_name": "demo",
-  "kubectl": ["gete", "gete-dev"]
+  "kubectl": ["acme", "acme-dev"]
 }
 EOF
 
@@ -37,8 +37,8 @@ EOF
       "AWS_SECRET_ACCESS_KEY": "${AWS_SECRET}"
     },
     "clusters": {
-      "gete": { "name": "gete", "context": "gete-prod-ro", "region": "eu-central-1" },
-      "gete-dev": { "name": "gete-dev", "context": "gete-staging-rw", "region": "eu-central-1" }
+      "acme": { "name": "acme", "context": "acme-prod-ro", "region": "eu-central-1" },
+      "acme-dev": { "name": "acme-dev", "context": "acme-staging-rw", "region": "eu-central-1" }
     }
   }
 }
@@ -48,7 +48,7 @@ EOF
   cat > "${SANDBOX}/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-  *"config get-contexts -o name"*) printf 'gete-staging-rw\n' ;;
+  *"config get-contexts -o name"*) printf 'acme-staging-rw\n' ;;
   *) printf 'ARGS: %s\n' "$*" ;;
 esac
 EOF
@@ -80,12 +80,12 @@ write_kubeconfig() {
   cat > "$(kubeconfig_for)" <<'EOF'
 apiVersion: v1
 kind: Config
-current-context: gete-staging-rw
+current-context: acme-staging-rw
 contexts:
 - context:
-    cluster: gete-dev
-    user: devbot-gete-dev
-  name: gete-staging-rw
+    cluster: acme-dev
+    user: devbot-acme-dev
+  name: acme-staging-rw
 clusters: []
 users: []
 EOF
@@ -116,11 +116,11 @@ EOF
 
   run "${DEVBOT}" kctl contexts "${PROJECT}"
   assert_success
-  assert_output --partial "gete-staging-rw"
-  refute_output --partial "gete-prod-ro"
+  assert_output --partial "acme-staging-rw"
+  refute_output --partial "acme-prod-ro"
 
   local expected
-  expected="$(printf '%-10s %-18s %s' "gete-dev" "gete-staging-rw" "eu-central-1")"
+  expected="$(printf '%-10s %-18s %s' "acme-dev" "acme-staging-rw" "eu-central-1")"
   assert_output --partial "${expected}"
 }
 
@@ -132,7 +132,7 @@ EOF
   run "${DEVBOT}" kctl env "${PROJECT}"
   assert_success
   assert_output --partial "export KUBECONFIG=${kubeconfig}"
-  assert_output --partial "# current-context: gete-staging-rw (gete-dev)"
+  assert_output --partial "# current-context: acme-staging-rw (acme-dev)"
   assert_output --partial "AWS_KEY AWS_SECRET"
   refute_output --partial '${AWS_KEY}'
 }
@@ -142,7 +142,7 @@ EOF
 
   run "${DEVBOT}" kctl run "${PROJECT}" -- get namespaces
   assert_success
-  assert_output --partial "kubectl context: gete-staging-rw (gete-dev)"
+  assert_output --partial "kubectl context: acme-staging-rw (acme-dev)"
   assert_output --partial "ARGS: --kubeconfig"
   assert_output --partial "get namespaces"
 }
@@ -150,17 +150,17 @@ EOF
 @test "run honours --context <name> in its banner" {
   write_kubeconfig
 
-  run "${DEVBOT}" kctl run "${PROJECT}" -- --context gete-prod-ro get pods
+  run "${DEVBOT}" kctl run "${PROJECT}" -- --context "acme-prod-ro" get pods
   assert_success
-  assert_output --partial "kubectl context: gete-prod-ro (gete)"
+  assert_output --partial "kubectl context: acme-prod-ro (acme)"
 }
 
 @test "run honours --context=<name> in its banner" {
   write_kubeconfig
 
-  run "${DEVBOT}" kctl run "${PROJECT}" -- --context=gete-prod-ro get pods
+  run "${DEVBOT}" kctl run "${PROJECT}" -- "--context=acme-prod-ro" get pods
   assert_success
-  assert_output --partial "kubectl context: gete-prod-ro (gete)"
+  assert_output --partial "kubectl context: acme-prod-ro (acme)"
 }
 
 @test "run forwards the arguments after -- unchanged" {
@@ -286,10 +286,10 @@ EOF
 @test "exec applies the named cluster's context" {
   write_kubeconfig
 
-  run "${DEVBOT}" kctl exec gete-dev "${PROJECT}" -- get pods
+  run "${DEVBOT}" kctl exec "acme-dev" "${PROJECT}" -- get pods
   assert_success
-  assert_output --partial "kubectl context: gete-staging-rw (gete-dev)"
-  assert_output --partial "ARGS: --kubeconfig $(kubeconfig_for) --context gete-staging-rw get pods"
+  assert_output --partial "kubectl context: acme-staging-rw (acme-dev)"
+  assert_output --partial "ARGS: --kubeconfig $(kubeconfig_for) --context "acme-staging-rw" get pods"
 }
 
 @test "exec takes the cluster from the catalogue, not from the current-context" {
@@ -299,12 +299,12 @@ EOF
   cat > "$(kubeconfig_for)" <<'EOF'
 apiVersion: v1
 kind: Config
-current-context: gete-staging-rw
+current-context: acme-staging-rw
 contexts:
-- context: { cluster: gete-dev, user: devbot-gete-dev }
-  name: gete-staging-rw
-- context: { cluster: gete, user: devbot-gete }
-  name: gete-prod-ro
+- context: { cluster: acme-dev, user: devbot-acme-dev }
+  name: acme-staging-rw
+- context: { cluster: acme, user: devbot-acme }
+  name: acme-prod-ro
 clusters: []
 users: []
 EOF
@@ -313,27 +313,27 @@ EOF
   cat > "${SANDBOX}/bin/kubectl" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-  *"config get-contexts -o name"*) printf 'gete-staging-rw\ngete-prod-ro\n' ;;
+  *"config get-contexts -o name"*) printf 'acme-staging-rw\nacme-prod-ro\n' ;;
   *) printf 'ARGS: %s\n' "$*" ;;
 esac
 EOF
   chmod +x "${SANDBOX}/bin/kubectl"
 
-  run "${DEVBOT}" kctl exec gete "${PROJECT}" -- get namespaces
+  run "${DEVBOT}" kctl exec "acme" "${PROJECT}" -- get namespaces
   assert_success
-  assert_output --partial "kubectl context: gete-prod-ro (gete)"
-  assert_output --partial "--context gete-prod-ro get namespaces"
+  assert_output --partial "kubectl context: acme-prod-ro (acme)"
+  assert_output --partial "--context "acme-prod-ro" get namespaces"
 }
 
 @test "exec refuses a caller --context" {
   write_kubeconfig
 
-  run "${DEVBOT}" kctl exec gete-dev "${PROJECT}" -- --context gete-prod-ro get pods
+  run "${DEVBOT}" kctl exec "acme-dev" "${PROJECT}" -- --context "acme-prod-ro" get pods
   assert_failure
   assert_output --partial "bound to one cluster"
   refute_output --partial "ARGS:"
 
-  run "${DEVBOT}" kctl exec gete-dev "${PROJECT}" -- --context=gete-prod-ro get pods
+  run "${DEVBOT}" kctl exec "acme-dev" "${PROJECT}" -- "--context=acme-prod-ro" get pods
   assert_failure
   assert_output --partial "bound to one cluster"
 }
@@ -349,8 +349,8 @@ EOF
 @test "exec refuses a declared cluster the render left out" {
   write_kubeconfig
 
-  # gete is in the catalogue, but only staging rendered into the file.
-  run "${DEVBOT}" kctl exec gete "${PROJECT}" -- get pods
+  # acme is in the catalogue, but only staging rendered into the file.
+  run "${DEVBOT}" kctl exec "acme" "${PROJECT}" -- get pods
   assert_failure
   assert_output --partial "is not in $(kubeconfig_for)"
   assert_output --partial "devbot reinit"
@@ -359,11 +359,11 @@ EOF
 @test "exec keeps run's override refusals" {
   write_kubeconfig
 
-  run "${DEVBOT}" kctl exec gete-dev "${PROJECT}" -- --kubeconfig /tmp/other get pods
+  run "${DEVBOT}" kctl exec "acme-dev" "${PROJECT}" -- --kubeconfig /tmp/other get pods
   assert_failure
   assert_output --partial "refusing '--kubeconfig'"
 
-  run "${DEVBOT}" kctl exec gete-dev "${PROJECT}" -- kubectl get pods
+  run "${DEVBOT}" kctl exec "acme-dev" "${PROJECT}" -- kubectl get pods
   assert_failure
   assert_output --partial "drop the leading 'kubectl'"
 }
@@ -374,22 +374,22 @@ EOF
   "kubectl": {
     "profile": "devbot-agent",
     "clusters": {
-      "gete-stg": { "name": "gete-staging", "context": "gete-staging-rw", "region": "eu-central-1" }
+      "acme-stg": { "name": "acme-staging", "context": "acme-staging-rw", "region": "eu-central-1" }
     }
   }
 }
 EOF
-  printf '{ "project_name": "demo", "kubectl": ["gete-stg"] }\n' \
+  printf '{ "project_name": "demo", "kubectl": ["acme-stg"] }\n' \
     > "${PROJECT}/.devbot.project.jsonc"
   write_kubeconfig
 
-  run "${DEVBOT}" kctl exec gete-stg "${PROJECT}" -- get pods
+  run "${DEVBOT}" kctl exec "acme-stg" "${PROJECT}" -- get pods
 
   assert_success
-  assert_output --partial "kubectl context: gete-staging-rw (gete-stg)"
+  assert_output --partial "kubectl context: acme-staging-rw (acme-stg)"
 
   # The AWS cluster name is not a lookup key under the new roles.
-  run "${DEVBOT}" kctl exec gete-staging "${PROJECT}" -- get pods
+  run "${DEVBOT}" kctl exec "acme-staging" "${PROJECT}" -- get pods
   assert_failure
   assert_output --partial "is not in the global kubectl catalogue"
 }
@@ -400,19 +400,19 @@ EOF
   "kubectl": {
     "profile": "devbot-agent",
     "clusters": {
-      "gete-stg": { "name": "gete-dev", "context": "gete-staging-rw", "region": "eu-central-1" }
+      "acme-stg": { "name": "acme-dev", "context": "acme-staging-rw", "region": "eu-central-1" }
     }
   }
 }
 EOF
-  printf '{ "project_name": "demo", "kubectl": ["gete-stg"] }\n' \
+  printf '{ "project_name": "demo", "kubectl": ["acme-stg"] }\n' \
     > "${PROJECT}/.devbot.project.jsonc"
   write_kubeconfig
 
-  # The published `kctl-gete-stg` server launches with the key, and that is the
+  # The published `kctl-acme-stg` server launches with the key, and that is the
   # identifier the CLI takes: the AWS cluster name is not a lookup key.
-  run "${DEVBOT}" kctl exec gete-stg "${PROJECT}" -- get pods
+  run "${DEVBOT}" kctl exec "acme-stg" "${PROJECT}" -- get pods
 
   assert_success
-  assert_output --partial "kubectl context: gete-staging-rw"
+  assert_output --partial "kubectl context: acme-staging-rw"
 }

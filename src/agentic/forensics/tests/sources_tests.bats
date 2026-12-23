@@ -20,7 +20,7 @@ setup() {
 _init_repo_with_remote() {
   local dir="$1"
   git -C "$dir" init -q
-  git -C "$dir" remote add origin "git@github.com:GET-E/core.git"
+  git -C "$dir" remote add origin "git@github.com:<ORG>/core.git"
 }
 
 # Write an offline `gh` stub into $1/gh that answers the adapter's calls.
@@ -33,7 +33,7 @@ case "${1:-}" in
   --version) echo "gh version 2.86.0" ;;
   api)
     cat <<'JSON'
-{"data":{"repository":{"nameWithOwner":"GET-E/core"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":4819,"author":{"login":"hgraca"},"createdAt":"2026-09-25T14:13:33Z","mergedAt":"2026-09-25T14:36:11Z","additions":749,"deletions":179,"changedFiles":32,"url":"https://github.com/GET-E/core/pull/4819","commits":{"totalCount":7}}]}}}
+{"data":{"repository":{"nameWithOwner":"<ORG>/core"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":4819,"author":{"login":"hgraca"},"createdAt":"2026-09-25T14:13:33Z","mergedAt":"2026-09-25T14:36:11Z","additions":749,"deletions":179,"changedFiles":32,"url":"https://github.com/<ORG>/core/pull/4819","commits":{"totalCount":7}}]}}}
 JSON
     ;;
   *) exit 1 ;;
@@ -206,7 +206,7 @@ if [ "\$n" -le ${failures} ]; then
   exit 1
 fi
 cat <<'JSON'
-{"data":{"repository":{"nameWithOwner":"GET-E/core"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}
+{"data":{"repository":{"nameWithOwner":"<ORG>/core"},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}
 JSON
 EOF
   chmod +x "${bin}/gh"

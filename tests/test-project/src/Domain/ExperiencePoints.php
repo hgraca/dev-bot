@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Domain;
+namespace PokeParser\Domain;
 
 final class ExperiencePoints
 {

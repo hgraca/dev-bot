@@ -34,7 +34,7 @@ Progress:
 
 ### Step 1 — Confirm the essentials
 
-Ask in one round: **owner** (personal account or organisation such as `GET-E`), **name**,
+Ask in one round: **owner** (personal account or organisation such as `<ORG>`), **name**,
 **visibility** (default: private), and a one-line **description**. Never infer any of these from the
 current directory or from a previous repository — a repo created under the wrong owner is painful to
 move and may briefly leak content if it lands public.

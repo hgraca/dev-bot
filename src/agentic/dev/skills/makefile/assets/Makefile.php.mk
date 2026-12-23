@@ -8,7 +8,7 @@
 #
 ########################################################################################################################
 
-#DEV_APP_IMG := "get-e/${PROJECT_NAME}-dev-php-fpm-8.4"
+#DEV_APP_IMG := "acme/${PROJECT_NAME}-dev-php-fpm-8.4"
 PARATEST_PROCESSES ?= 4 # you can override this value in Makefile.vars.local.mk
 
 ########################################################################################################################
@@ -48,11 +48,11 @@ init-php:
 init-hosts: ## Set up project services in hosts file
 	echo -e "\n\n====== Ensure the project hosts are in the hosts file ====== \n"
 ifeq ($(filter $(OS),Linux Darwin),$(OS)) # Linux|Mac
-	@./scripts/ensure-hosts.sh ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local
+	@./scripts/ensure-hosts.sh ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.$(HOSTS_DOMAIN)
 else # windows
 	@powershell -Command \
-		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local' -Quiet)) { \
-			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local' \
+		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.$(HOSTS_DOMAIN)' -Quiet)) { \
+			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    ${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.$(HOSTS_DOMAIN)' \
 		}"
 endif
 	echo -e "Done! \n"
@@ -62,7 +62,7 @@ endif
 hosts-remove: ## Remove this checkout's host from the hosts file (worktree teardown)
 	echo -e "\n\n====== Remove the project host from the hosts file ====== \n"
 ifeq ($(filter $(OS),Linux Darwin),$(OS)) # Linux|Mac
-	@./scripts/ensure-hosts.sh --remove "${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local"
+	@./scripts/ensure-hosts.sh --remove "${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.$(HOSTS_DOMAIN)"
 else # windows
 	# Not `Set-Content`: its default is UTF-16LE, and rewriting the hosts file that way
 	# leaves a format the resolver does not parse. WriteAllLines/ReadAllLines round-trip
@@ -70,7 +70,7 @@ else # windows
 	# line containing the text, with the hostname's dots acting as wildcards.
 	@powershell -Command \
 		"$$p = '$$env:SystemRoot\System32\drivers\etc\hosts'; \
-		$$keep = [string[]]@([System.IO.File]::ReadAllLines($$p) | Where-Object { $$_ -notmatch ('^127\.0\.0\.1\s+' + [regex]::Escape('${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.get-e.local') + '\s*$$') }); \
+		$$keep = [string[]]@([System.IO.File]::ReadAllLines($$p) | Where-Object { $$_ -notmatch ('^127\.0\.0\.1\s+' + [regex]::Escape('${TRAEFIK_SUBDOMAIN_PREFIX}${PROJECT_BASE}.$(HOSTS_DOMAIN)') + '\s*$$') }); \
 		[System.IO.File]::WriteAllLines($$p, $$keep)"
 endif
 	echo -e "Done! \n"

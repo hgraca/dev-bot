@@ -77,49 +77,49 @@ class PrStoreTests(unittest.TestCase):
         prstore.upsert_prs(
             self.conn,
             "github",
-            "GET-E/core",
+            "<ORG>/core",
             [pr(1, "2026-09-21T09:00:00Z"), pr(2, "2026-09-25T14:36:11Z"), pr(3, "2026-10-02T10:00:00Z")],
         )
         rows = prstore.query_merged(
-            self.conn, "github", "GET-E/core", utc(2026, 9, 21), utc(2026, 9, 25, 23, 59, 59)
+            self.conn, "github", "<ORG>/core", utc(2026, 9, 21), utc(2026, 9, 25, 23, 59, 59)
         )
         self.assertEqual([row["number"] for row in rows], [1, 2])
 
     def test_query_merged_excludes_unmerged(self):
-        prstore.upsert_prs(self.conn, "github", "GET-E/core", [pr(1, "")])
-        rows = prstore.query_merged(self.conn, "github", "GET-E/core", utc(2026, 9, 1), utc(2026, 9, 30))
+        prstore.upsert_prs(self.conn, "github", "<ORG>/core", [pr(1, "")])
+        rows = prstore.query_merged(self.conn, "github", "<ORG>/core", utc(2026, 9, 1), utc(2026, 9, 30))
         self.assertEqual(rows, [])
 
     def test_upsert_is_idempotent_and_updates(self):
-        prstore.upsert_prs(self.conn, "github", "GET-E/core", [pr(1, "2026-09-25T14:36:11Z", commits=7)])
-        prstore.upsert_prs(self.conn, "github", "GET-E/core", [pr(1, "2026-09-25T14:36:11Z", commits=9)])
-        rows = prstore.query_merged(self.conn, "github", "GET-E/core", utc(2026, 9, 1), utc(2026, 9, 30))
+        prstore.upsert_prs(self.conn, "github", "<ORG>/core", [pr(1, "2026-09-25T14:36:11Z", commits=7)])
+        prstore.upsert_prs(self.conn, "github", "<ORG>/core", [pr(1, "2026-09-25T14:36:11Z", commits=9)])
+        rows = prstore.query_merged(self.conn, "github", "<ORG>/core", utc(2026, 9, 1), utc(2026, 9, 30))
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["commits"], 9)
 
     def test_sources_and_repos_are_isolated(self):
-        prstore.upsert_prs(self.conn, "github", "GET-E/core", [pr(1, "2026-09-25T14:36:11Z")])
+        prstore.upsert_prs(self.conn, "github", "<ORG>/core", [pr(1, "2026-09-25T14:36:11Z")])
         window = (utc(2026, 9, 1), utc(2026, 9, 30))
-        self.assertEqual(prstore.query_merged(self.conn, "gitlab", "GET-E/core", *window), [])
-        self.assertEqual(prstore.query_merged(self.conn, "github", "GET-E/other", *window), [])
+        self.assertEqual(prstore.query_merged(self.conn, "gitlab", "<ORG>/core", *window), [])
+        self.assertEqual(prstore.query_merged(self.conn, "github", "<ORG>/other", *window), [])
 
     def test_timestamps_are_normalised_to_utc(self):
-        prstore.upsert_prs(self.conn, "github", "GET-E/core", [pr(1, "2026-09-25T16:36:11+02:00")])
-        rows = prstore.query_merged(self.conn, "github", "GET-E/core", utc(2026, 9, 1), utc(2026, 9, 30))
+        prstore.upsert_prs(self.conn, "github", "<ORG>/core", [pr(1, "2026-09-25T16:36:11+02:00")])
+        rows = prstore.query_merged(self.conn, "github", "<ORG>/core", utc(2026, 9, 1), utc(2026, 9, 30))
         self.assertTrue(rows[0]["merged_at"].endswith("+00:00"))
 
     def test_coverage_round_trip(self):
         prstore.record_coverage(
-            self.conn, "github", "GET-E/core", utc(2026, 9, 21), utc(2026, 9, 25, 23, 59, 59)
+            self.conn, "github", "<ORG>/core", utc(2026, 9, 21), utc(2026, 9, 25, 23, 59, 59)
         )
-        intervals = prstore.covered(self.conn, "github", "GET-E/core")
+        intervals = prstore.covered(self.conn, "github", "<ORG>/core")
         self.assertEqual(intervals, [(utc(2026, 9, 21), utc(2026, 9, 25, 23, 59, 59))])
 
     def test_coverage_is_scoped_by_source_and_repo(self):
-        prstore.record_coverage(self.conn, "github", "GET-E/core", utc(2026, 9, 21), utc(2026, 9, 25))
-        self.assertEqual(prstore.covered(self.conn, "gitlab", "GET-E/core"), [])
-        self.assertEqual(prstore.covered(self.conn, "github", "GET-E/other"), [])
-        self.assertEqual(len(prstore.covered(self.conn, "github", "GET-E/core")), 1)
+        prstore.record_coverage(self.conn, "github", "<ORG>/core", utc(2026, 9, 21), utc(2026, 9, 25))
+        self.assertEqual(prstore.covered(self.conn, "gitlab", "<ORG>/core"), [])
+        self.assertEqual(prstore.covered(self.conn, "github", "<ORG>/other"), [])
+        self.assertEqual(len(prstore.covered(self.conn, "github", "<ORG>/core")), 1)
 
 
 if __name__ == "__main__":

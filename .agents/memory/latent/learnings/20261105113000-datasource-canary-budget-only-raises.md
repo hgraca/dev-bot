@@ -12,7 +12,7 @@ aliases: ["did not become ready within", "DATASOURCES_CANARY_TIMEOUT", "readines
 still **running** — `docker_canary` checks `State.Running` and only falls through to this branch
 when the container never exited — it simply never answered `/healthz`.
 
-On 2026-11-05 a healthy staging RDS source (`gete-dev-3.<zone>.rds.amazonaws.com`) was dropped this
+On 2026-11-05 a healthy staging RDS source (`<ORG>-dev-3.<zone>.rds.amazonaws.com`) was dropped this
 way while TCP 3306 connected fine and the pinned toolbox initialized it in 1.1–1.7s, measured over
 six standalone runs. So the 5s budget was a margin problem, not a reachability problem.
 

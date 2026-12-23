@@ -7,8 +7,8 @@ import { repoReference, runCommentCommand, runTickCommand } from "./cli.ts";
 import type { ManagedProject } from "../../../../_shared/autobot/config.ts";
 
 const projects: ManagedProject[] = [
-    { name: "core", path: "/gete/core", devbotDir: ".agents" },
-    { name: "dev-bot", path: "/gete/dev-bot", devbotDir: ".agents" },
+    { name: "core", path: "/<ORG>/core", devbotDir: ".agents" },
+    { name: "dev-bot", path: "/<ORG>/dev-bot", devbotDir: ".agents" },
 ];
 
 const dirs: string[] = [];

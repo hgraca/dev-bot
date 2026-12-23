@@ -377,10 +377,11 @@ When temporary file needed, use `devbot:thinking` skill.
 ## Referencing pull requests
 
 Write every pull request you mention as a markdown link whose text is the owner/repo and the number —
-`[GET-E/dev-bot#109](https://github.com/GET-E/dev-bot/pull/109)` — never a bare number (`#109`), a
+`[<ORG>/dev-bot#109](https://github.com/<ORG>/dev-bot/pull/109)` — never a bare number (`#109`), a
 bare name ("the devbot PR"), or a naked URL. That exact form is the only one that renders as a
 clickable, identifiable link in the UI, and a stakeholder holding several pull requests cannot act on
-a number alone.
+a number alone. `<ORG>` is a placeholder — the owner/repo is the real repository's, taken from
+`git remote -v` or `gh pr view <n> --json url`, never copied from this example.
 
 **Every handover that leaves pull requests open names each of them in that form** — a status report,
 a story or epic hand-back, a finish-flow summary, or a result relayed from a specialist. Verify each

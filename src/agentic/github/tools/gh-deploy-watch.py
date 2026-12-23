@@ -21,7 +21,7 @@ reporting the previous verdict; `--last` reports the newest existing run.
 
 Usage:
     gh-deploy-watch.py 1234567
-    gh-deploy-watch.py https://github.com/GET-E/core/actions/runs/1234567
+    gh-deploy-watch.py https://github.com/<ORG>/core/actions/runs/1234567
     gh-deploy-watch.py --workflow deploy-staging.yml --branch main
     gh-deploy-watch.py --workflow deploy-staging.yml --commit abc1234 --timeout 3600
 """

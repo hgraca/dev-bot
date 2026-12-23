@@ -2,14 +2,14 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Integration\PokeApi;
+namespace PokeParser\Test\Integration\PokeApi;
 
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider
- * @covers \Gete\PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider
- * @covers \Gete\PokeParser\Application\PokemonLevelService
+ * @covers \PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider
+ * @covers \PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider
+ * @covers \PokeParser\Application\PokemonLevelService
  */
 final class RunScriptTest extends TestCase
 {

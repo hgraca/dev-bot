@@ -1,11 +1,11 @@
 ---
 name: devbot:k8s-access
-description: "Use when reading, debugging, or deploying to a GET-E Kubernetes cluster, or when kubectl reports an expired SSO token. Triggers on 'kubectl', 'kubeconfig', 'get pods', 'cluster', 'pods/exec'."
+description: "Use when reading, debugging, or deploying to a <ORG> Kubernetes cluster, or when kubectl reports an expired SSO token. Triggers on 'kubectl', 'kubeconfig', 'get pods', 'cluster', 'pods/exec'."
 ---
 
 # Kubernetes Access
 
-How an agent reaches the GET-E clusters: the `kctl-<key>` MCP servers the `k8s`
+How an agent reaches the <ORG> clusters: the `kctl-<key>` MCP servers the `k8s`
 module registers, for reading, and the project's own commands, for changing
 anything. The kubeconfig is **generated per project** by the module's `init.sh`;
 never hand-edit it, never point `kubectl` at `~/.kube/config`, and never type
@@ -41,7 +41,7 @@ Use the MCP server named for the cluster to read it. Each selected cluster is it
 own server with one tool:
 
 ```jsonc
-// server: kctl-gete-dev   tool: kubectl
+// server: kctl-<ORG>-dev   tool: kubectl
 { "args": ["get", "pods", "-n", "core"] }
 { "args": ["logs", "-n", "core", "deploy/transfers", "--tail=100"] }
 { "args": ["get", "applications", "-n", "argocd"] }
@@ -63,10 +63,10 @@ fall back to a shell.
 
 `kubectl auth whoami` (through the MCP) shows the groups the credentials land in:
 
-| Group                  | Grants                                                                                                           |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `gete-agents-readonly` | cluster-wide `get/list/watch` — including `pods/log` — with **no** secrets, exec, port-forward or token creation |
-| `gete-agents-writer`   | staging only: create/update/patch/delete workloads in the **`default`** namespace                                |
+| Group                   | Grants                                                                                                           |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `<ORG>-agents-readonly` | cluster-wide `get/list/watch` — including `pods/log` — with **no** secrets, exec, port-forward or token creation |
+| `<ORG>-agents-writer`   | staging only: create/update/patch/delete workloads in the **`default`** namespace                                |
 
 Consequences worth remembering:
 
@@ -81,7 +81,7 @@ Consequences worth remembering:
 
 - The generated file is `~/.kube/devbot/<project_name>-<8-hex>.yaml`; the hash
   is derived from the absolute project path and is not guessable.
-- The generated contexts (`gete-prod-ro`, `gete-staging-rw`) use the devbot AWS
+- The generated contexts (`<ORG>-prod-ro`, `<ORG>-staging-rw`) use the devbot AWS
   profile. The contexts in `~/.kube/config` use **SSO**; when that session lapses
   they fail with `Token has expired and refresh failed`. That error means wrong
   kubeconfig, not no access.
@@ -98,11 +98,11 @@ Consequences worth remembering:
   `devbot reinit <path>`.** The kubeconfig is rendered, not read live, and the
   MCP servers are published from the rendered set — a stale project lists the
   previous selection.
-- **The default context is chosen by project name**, so `k8s-gete-dev` opens on
-  `gete-staging-rw` and `k8s-gete` on `gete-prod-ro`. Through the MCP this is
+- **The default context is chosen by project name**, so `k8s-<ORG>-dev` opens on
+  `<ORG>-staging-rw` and `k8s-<ORG>` on `<ORG>-prod-ro`. Through the MCP this is
   implicit: the server's cluster decides its context.
 - **Production is read-only.** There is no writable production context; manifest
-  changes go through the GitOps repo (`k8s-gete`) and ArgoCD.
+  changes go through the GitOps repo (`k8s-<ORG>`) and ArgoCD.
 - **Do not apply manifests on staging** unless the task says so — staging is also
-  ArgoCD-managed from `k8s-gete-dev`, and an imperative apply is reverted on the
+  ArgoCD-managed from `k8s-<ORG>-dev`, and an imperative apply is reverted on the
   next sync.

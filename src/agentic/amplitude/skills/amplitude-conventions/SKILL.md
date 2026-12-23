@@ -1,11 +1,11 @@
 ---
 name: devbot:amplitude-conventions
-description: "Use when working on Amplitude at Get-e or writing code that sends Amplitude events — event and property naming, the duplicate and reuse check, tracking-plan branches, chart naming and tracking checks. Triggers on 'tracking plan', 'event naming', 'amplitude.track', 'tracking spec', 'instrument this page'."
+description: "Use when working on Amplitude at <ORG> or writing code that sends Amplitude events — event and property naming, the duplicate and reuse check, tracking-plan branches, chart naming and tracking checks. Triggers on 'tracking plan', 'event naming', 'amplitude.track', 'tracking spec', 'instrument this page'."
 ---
 
-# Get-e Amplitude conventions
+# <ORG> Amplitude conventions
 
-These rules were agreed and tested during Get-e's invoice-tracking project on the Hotels Portal (Nov–Dec 2026). Most of them exist because something broke without them. Follow them for any Amplitude work at Get-e; if one doesn't fit, raise it with the person you work with instead of quietly working around it.
+These rules were agreed and tested during <ORG>'s invoice-tracking project on the Hotels Portal (Nov–Dec 2026). Most of them exist because something broke without them. Follow them for any Amplitude work at <ORG>; if one doesn't fit, raise it with the person you work with instead of quietly working around it.
 
 Read the reference files when the task needs them:
 
@@ -32,8 +32,8 @@ Read the reference files when the task needs them:
 
 | Project                                               | App id          |
 | ----------------------------------------------------- | --------------- |
-| Get-e (driver app)                                    | 390075          |
-| Get-e Portal — Production / Development               | 398687 / 398688 |
+| <ORG> (driver app)                                    | 390075          |
+| <ORG> Portal — Production / Development               | 398687 / 398688 |
 | Hotels Portal — Production / Development              | 428476 / 428475 |
 | Positioning Flights Portal — Production / Development | 431097 / 431077 |
 | CJ Meals Portal — Production / Development            | 431245 / 431244 |

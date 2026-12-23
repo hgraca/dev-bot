@@ -213,8 +213,8 @@ EOF
   "kubectl": {
     "profile": "devbot-agent",
     "clusters": [
-      { "name": "gete", "context": "gete-prod-ro", "region": "eu-central-1" },
-      { "name": "gete-dev", "context": "gete-staging-rw", "region": "eu-central-1" }
+      { "name": "<ORG>", "context": "<ORG>-prod-ro", "region": "eu-central-1" },
+      { "name": "<ORG>-dev", "context": "<ORG>-staging-rw", "region": "eu-central-1" }
     ]
   }
 }
@@ -225,11 +225,11 @@ JSONC
 
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" kubectl clusters
   assert_success
-  assert_output --partial '"gete":'
-  assert_output --partial '"gete-dev":'
+  assert_output --partial '"<ORG>":'
+  assert_output --partial '"<ORG>-dev":'
   # The array's one name was both identifiers, so the object keeps it as the AWS
   # cluster and uses the same string as the key.
-  assert_output --partial '"name": "gete"'
+  assert_output --partial '"name": "<ORG>"'
   # The rewrite is textual, so the comment above the block survives.
   run grep -c '// machine-wide catalogue' "${CONFIG}"
   assert_output "1"
@@ -243,7 +243,7 @@ JSONC
   run migration_down-1.20.0 "${CONFIG}"
   assert_success
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" kubectl clusters
-  assert_output --partial '"name": "gete-dev"'
+  assert_output --partial '"name": "<ORG>-dev"'
 }
 
 # ── 1.25.0: the herdr and ghostty modules ship disabled ─────────────────────
@@ -627,7 +627,7 @@ JSONC
   assert_output --partial "SEEDED signoz.mcp_url"
 
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
-  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+  assert_output --partial "https://signoz-mcp.internal.example/mcp"
   # The comment survives the rewrite.
   run grep -q '// machine config' "${CONFIG}"
   assert_success
@@ -657,7 +657,7 @@ JSONC
   cat > "${CONFIG}" <<'JSONC'
 {
   "signoz": {
-    "mcp_url": "https://mcp-signoz.get-e.com/mcp"
+    "mcp_url": "https://signoz-mcp.internal.example/mcp"
   }
 }
 JSONC
@@ -700,7 +700,7 @@ JSONC
 
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
   assert_output --partial '"note": "internal"'
-  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+  assert_output --partial "https://signoz-mcp.internal.example/mcp"
 }
 
 @test "the 1.28.0 seed finds the real root, not a brace inside a comment" {
@@ -718,7 +718,7 @@ JSONC
 
   # The rewrite parses, and the comment is untouched.
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
-  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+  assert_output --partial "https://signoz-mcp.internal.example/mcp"
   run grep -q 'example: { "signoz"' "${CONFIG}"
   assert_success
 }
@@ -738,7 +738,7 @@ JSONC
     assert_output --partial "REPLACED"
 
     run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz mcp_url
-    assert_output "https://mcp-signoz.get-e.com/mcp"
+    assert_output "https://signoz-mcp.internal.example/mcp"
   done
 }
 
@@ -758,7 +758,7 @@ JSONC
   assert_output --partial "REPLACED"
 
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" signoz
-  assert_output --partial "https://mcp-signoz.get-e.com/mcp"
+  assert_output --partial "https://signoz-mcp.internal.example/mcp"
 }
 
 @test "the 1.28.0 migration keeps the config's mode and leaves no temp file" {

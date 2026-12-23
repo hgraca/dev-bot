@@ -45,7 +45,7 @@ one. `devbot tool refactor --help` prints the live option list.
 Two sources of Rector, in order:
 
 1. **The project's own `vendor/bin/rector`.** Preferred: it is the version the
-   project actually runs, with the project's `vendor/autoload.php`. The GET-e PHP
+   project actually runs, with the project's `vendor/autoload.php`. The <ORG> PHP
    projects ship Rector already, so this is the normal path.
 2. **A pinned scoped install** in the dev-bot scratch dir, for projects without
    Rector. Provisioned with `plugin.sh provision` (Composer is Rector's official

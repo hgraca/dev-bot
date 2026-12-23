@@ -68,14 +68,14 @@ describe("parsePullRequests", () => {
         const payload = JSON.stringify([
             {
                 number: 7,
-                url: "https://github.com/GET-E/core/pull/7",
+                url: "https://github.com/<ORG>/core/pull/7",
                 state: "OPEN",
             },
         ]);
         expect(parsePullRequests(payload)).toEqual([
             {
                 number: 7,
-                url: "https://github.com/GET-E/core/pull/7",
+                url: "https://github.com/<ORG>/core/pull/7",
                 state: "OPEN",
             },
         ]);

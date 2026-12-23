@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Application;
+namespace PokeParser\Application;
 
-use GetE\MessageBus\Adapter\Dummy\QueryDispatcher;
-use Gete\PokeParser\Domain\GrowthRateLevelTable;
-use Gete\PokeParser\Domain\Pokemon;
-use Gete\PokeParser\Domain\PokemonName;
+use PokeParser\Bus\QueryDispatcher;
+use PokeParser\Domain\GrowthRateLevelTable;
+use PokeParser\Domain\Pokemon;
+use PokeParser\Domain\PokemonName;
 
 final readonly class PokemonLevelService
 {
@@ -32,7 +32,7 @@ final readonly class PokemonLevelService
 
             $results[] = new Pokemon(
                 $dataResult->name,
-                new \Gete\PokeParser\Domain\ExperiencePoints($dataResult->experience),
+                new \PokeParser\Domain\ExperiencePoints($dataResult->experience),
                 $dataResult->species,
                 $level,
             );

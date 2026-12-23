@@ -110,9 +110,9 @@ describe("parseJirabotConfig", () => {
 
     test("resolves a profile declared in the global config", () => {
         const profiles = parseJirabotProfiles({
-            jirabot: { gete: { poll_jira: true, ...CONN, jira_assignees: [] } },
+            jirabot: { "<ORG>": { poll_jira: true, ...CONN, jira_assignees: [] } },
         });
-        expect(parseJirabotConfig({ jirabot: "gete" }, "p", profiles)).toEqual({
+        expect(parseJirabotConfig({ jirabot: "<ORG>" }, "p", profiles)).toEqual({
             pollJira: true,
             pollGithub: false,
             jiraAssignees: [],
@@ -324,8 +324,8 @@ describe("loadCleanupProjects", () => {
 
     test("sees a Slack connection declared through a global profile", () => {
         const root = fixture(
-            { slackbot: "gete-slack" },
-            { slackbot: { "gete-slack": { slack_bot_token: "t" } } },
+            { slackbot: "<ORG>-slack" },
+            { slackbot: { "<ORG>-slack": { slack_bot_token: "t" } } },
         );
         expect(loadCleanupProjects(root).projects[0]?.slackConfigured).toBe(
             true,

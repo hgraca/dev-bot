@@ -1,11 +1,11 @@
 ---
 tags: [bootstrap, project]
-description: dev-bot — agentic dev toolkit for GET-E, multi-agent orchestration on opencode / claude code
+description: dev-bot — agentic dev toolkit for <ORG>, multi-agent orchestration on opencode / claude code
 ---
 
 ## What this project is
 
-dev-bot is the GET-E engineering team's agentic development toolkit: 12 first-party agent definitions (devbot, designer, expert, teamlead + 8 devteam specialists) plus capability modules (skills, tools, lifecycle hooks, MCP servers) that install into an opencode or claude code harness. Written in Bash, TypeScript, Python, and Markdown. Handles planning, implementation, testing, review, architecture, security, and memory for AI-assisted development workflows.
+dev-bot is the <ORG> engineering team's agentic development toolkit: 12 first-party agent definitions (devbot, designer, expert, teamlead + 8 devteam specialists) plus capability modules (skills, tools, lifecycle hooks, MCP servers) that install into an opencode or claude code harness. Written in Bash, TypeScript, Python, and Markdown. Handles planning, implementation, testing, review, architecture, security, and memory for AI-assisted development workflows.
 
 ## Sibling projects
 

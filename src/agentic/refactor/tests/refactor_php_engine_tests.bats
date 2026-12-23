@@ -75,13 +75,13 @@ assert "promote-readonly" not in m["ops"], m
   printf '#!/usr/bin/env bash\necho stub\n' > "${project}/vendor/bin/rector"
   chmod +x "${project}/vendor/bin/rector"
   printf '{"require":{"php":"^8.2"}}' > "${project}/composer.json"
-  printf 'services:\n  app:\n    image: gete/php-runtime:8.2\n' > "${project}/docker-compose.yml"
+  printf 'services:\n  app:\n    image: <ORG>/php-runtime:8.2\n' > "${project}/docker-compose.yml"
 
   run bash "${PHP_PLUGIN}" doctor --project "${project}"
   rm -rf "${project}"
 
   assert_success
-  assert_output --partial '"image": "gete/php-runtime:8.2"'
+  assert_output --partial '"image": "<ORG>/php-runtime:8.2"'
 }
 
 @test "php plugin: doctor falls back to php:<version>-cli without a compose file" {

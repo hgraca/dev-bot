@@ -20,7 +20,7 @@ setup() {
   export GH_SETTINGS="$(mktemp)"
   export GH_RULESET_BODY="$(mktemp)"
   export GH_CHECKS_BODY="$(mktemp)"
-  export GH_REPO="GET-E/small-repo"
+  export GH_REPO="<ORG>/small-repo"
   export GH_BRANCH="main"
   export GH_ADMIN="true"
   export GH_CLASSIC="false"
@@ -218,7 +218,7 @@ STUB
 }
 
 _run() {
-  run env PATH="${BIN}:${PATH}" bash "$TOOL" "GET-E/small-repo" "$@"
+  run env PATH="${BIN}:${PATH}" bash "$TOOL" "<ORG>/small-repo" "$@"
 }
 
 # ── Safety ───────────────────────────────────────────────────────────────────
@@ -541,7 +541,7 @@ _run() {
 }
 
 @test "checks from a ruleset being reset are carried before it is deleted" {
-  export GH_PRE_RULES_JSON='[{"type":"required_status_checks","ruleset_id":99,"ruleset_source_type":"Repository","ruleset_source":"GET-E/small-repo","parameters":{"required_status_checks":[{"context":"legacy-ci","integration_id":15368}]}}]'
+  export GH_PRE_RULES_JSON='[{"type":"required_status_checks","ruleset_id":99,"ruleset_source_type":"Repository","ruleset_source":"<ORG>/small-repo","parameters":{"required_status_checks":[{"context":"legacy-ci","integration_id":15368}]}}]'
   export GH_EXPECT_CHECKS="true"
 
   _run --apply --reset-other-rulesets
@@ -757,7 +757,7 @@ _flatten() {
 # ── Other rulesets ──────────────────────────────────────────────────────────
 
 @test "another repository ruleset on the branch is kept by default" {
-  export GH_PRE_RULES_JSON='[{"type":"non_fast_forward","ruleset_id":99,"ruleset_source_type":"Repository","ruleset_source":"GET-E/small-repo"}]'
+  export GH_PRE_RULES_JSON='[{"type":"non_fast_forward","ruleset_id":99,"ruleset_source_type":"Repository","ruleset_source":"<ORG>/small-repo"}]'
 
   _run --apply
 
@@ -767,7 +767,7 @@ _flatten() {
 }
 
 @test "--reset-other-rulesets deletes another repository ruleset" {
-  export GH_PRE_RULES_JSON='[{"type":"non_fast_forward","ruleset_id":99,"ruleset_source_type":"Repository","ruleset_source":"GET-E/small-repo"}]'
+  export GH_PRE_RULES_JSON='[{"type":"non_fast_forward","ruleset_id":99,"ruleset_source_type":"Repository","ruleset_source":"<ORG>/small-repo"}]'
 
   _run --apply --reset-other-rulesets
 
@@ -776,7 +776,7 @@ _flatten() {
 }
 
 @test "an organization ruleset is reported and never deleted" {
-  export GH_PRE_RULES_JSON='[{"type":"non_fast_forward","ruleset_id":55,"ruleset_source_type":"Organization","ruleset_source":"GET-E"}]'
+  export GH_PRE_RULES_JSON='[{"type":"non_fast_forward","ruleset_id":55,"ruleset_source_type":"Organization","ruleset_source":"<ORG>"}]'
 
   _run --apply --reset-other-rulesets
 

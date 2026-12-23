@@ -270,7 +270,7 @@ JSONC
 
 # The project name, not the list position, says which environment the project
 # is about: every project on a machine lists the same clusters in the same
-# order, so position 1 is a copy-paste artefact. `k8s-gete-dev` reading
+# order, so position 1 is a copy-paste artefact. `k8s-acme-dev` reading
 # production by default is how a prod answer gets reported as staging.
 @test "the project name decides the default context, not the selection order" {
   cat > "$DEV_BOT_GLOBAL_CONFIG" <<'JSONC'
@@ -282,14 +282,14 @@ JSONC
       "AWS_SECRET_ACCESS_KEY": "${AWS_SECRET}"
     },
     "clusters": {
-      "gete": { "name": "gete", "context": "gete-prod-ro", "region": "eu-central-1" },
-      "gete-dev": { "name": "gete-dev", "context": "gete-staging-rw", "region": "eu-central-1" }
+      "acme": { "name": "acme", "context": "acme-prod-ro", "region": "eu-central-1" },
+      "acme-dev": { "name": "acme-dev", "context": "acme-staging-rw", "region": "eu-central-1" }
     }
   }
 }
 JSONC
   cat > "$BATS_TEST_TMPDIR/project/.devbot.project.jsonc" <<'JSONC'
-{ "project_name": "k8s-gete-dev", "kubectl": ["gete", "gete-dev"] }
+{ "project_name": "k8s-acme-dev", "kubectl": ["acme", "acme-dev"] }
 JSONC
 
   run bash "$INIT" "$BATS_TEST_TMPDIR/project"
@@ -297,9 +297,9 @@ JSONC
 
   assert_success
   # The default is also announced, so a reinit says which cluster it chose.
-  assert_output --partial "context gete-staging-rw (default)"
+  assert_output --partial "context acme-staging-rw (default)"
   run grep current-context "$KUBECONFIG_FILE"
-  assert_output --partial "current-context: gete-staging-rw"
+  assert_output --partial "current-context: acme-staging-rw"
 }
 
 @test "an array-shaped catalogue is refused by name, not read as empty" {

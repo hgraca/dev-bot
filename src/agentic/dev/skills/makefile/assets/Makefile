@@ -69,14 +69,26 @@ ifneq ("$(wildcard Makefile.vars.local.mk)","")
   include Makefile.vars.local.mk
 endif
 
+# The vendored dev-tools checkout. Pin it in Makefile.proj.mk when your Composer
+# vendor namespace differs, e.g. `DEV_TOOLS_DIR ?= vendor/acme/dev-tools`.
+DEV_TOOLS_DIR ?= vendor/dev-tools
+
+# Domain suffix of the local hosts this project publishes. Pin it in
+# Makefile.proj.mk when your stack has its own, e.g. `HOSTS_DOMAIN ?= acme.local`.
+HOSTS_DOMAIN ?= localhost
+
+# The shared docker network the dev-tools compose stack creates. Pin it in
+# Makefile.proj.mk to match the name that stack declares.
+SHARED_NETWORK ?= shared-dev
+
 # The project's stable host base. Declare it in Makefile.proj.mk (PROJECT_BASE ?= <base>)
 # when the project's name differs from its main checkout directory. Otherwise it comes from
 # PROJECT_NAME, which for an unpinned project is already the main checkout's directory — so
-# a worktree host is "<worktree-dir>.<main-dir>.get-e.local", never "<dir>.<dir>".
+# a worktree host is "<worktree-dir>.<main-dir>.$(HOSTS_DOMAIN)", never "<dir>.<dir>".
 ifndef PROJECT_BASE
   PROJECT_BASE := $(PROJECT_NAME)
 endif
-# PROJECT_BASE becomes "<base>.get-e.local", so it is normalised here and every consumer
+# PROJECT_BASE becomes "<base>.$(HOSTS_DOMAIN)", so it is normalised here and every consumer
 # (compose and the init-hosts recipes alike) sees the same dashed value.
 _PROJECT_BASE_RAW := $(PROJECT_BASE)
 override PROJECT_BASE := $(subst _,-,$(_PROJECT_BASE_RAW))
@@ -110,14 +122,14 @@ endif
 # It is NOT worktree-scoped, so a project that SETS TRAEFIK_SUBDOMAIN gets this prefix in
 # the main checkout too; a worktree needs a separate prefix for its host.
 ENV_VARS += TRAEFIK_SUBDOMAIN_PREFIX=${TRAEFIK_SUBDOMAIN_PREFIX}
-# PROJECT_BASE is used to build "<base>.get-e.local", and DNS labels cannot contain
+# PROJECT_BASE is used to build "<base>.$(HOSTS_DOMAIN)", and DNS labels cannot contain
 # underscores, so the exported value is the dashed form.
 _HOST_PROJECT_BASE := $(PROJECT_BASE)
 ENV_VARS += PROJECT_BASE=${_HOST_PROJECT_BASE}
 
 # Empty in the main checkout, "<worktree-dir>." inside a worktree, with underscores dashed
 # because the value becomes a hostname label. Prefix the literal
-# main host with it in a Traefik rule — Host(`${WORKTREE_PREFIX}api.hotels.get-e.local`) —
+# main host with it in a Traefik rule — Host(`${WORKTREE_PREFIX}api.hotels.$(HOSTS_DOMAIN)`) —
 # so a worktree is scoped to "<dir>.<main-host>" while the main checkout is unchanged.
 # Use it instead of TRAEFIK_SUBDOMAIN_PREFIX when the project has its own subdomain or
 # more than one host.
@@ -227,7 +239,7 @@ else
 		echo -e "\n\n====== Starting the workers in the background (log: $${WORKERS_LOG})... ====== \n"; \
 		$(MAKE) workers > "$${WORKERS_LOG}" 2>&1 & \
 	fi
-	echo -e "\n\nNOTE: If your browser doesn't trust the certificate, ignore it, or install 'vendor/get-e/dev-tools/src/Docker/traefik/ca/rootCA.pem'.\n\n"
+	echo -e "\n\nNOTE: If your browser doesn't trust the certificate, ignore it, or install '$(DEV_TOOLS_DIR)/src/Docker/traefik/ca/rootCA.pem'.\n\n"
 endif
 
 down-worktree: ## Shut down a linked worktree and remove its host from the hosts file
@@ -254,7 +266,7 @@ ifeq ($(_IS_WORKTREE),1)
 	@echo -e "\033[31mERROR: run 'make shared-up' from the main checkout.\033[0m"; \
 	exit 1
 else
-	$(ENV_VARS) docker compose -f vendor/get-e/dev-tools/src/Docker/compose.shared.yml up -d
+	$(ENV_VARS) docker compose -f $(DEV_TOOLS_DIR)/src/Docker/compose.shared.yml up -d
 	echo -e "\n\n====== Waiting for Redis cluster to be ready... ====== \n"
 	./scripts/wait-for-redis.sh
 endif
@@ -299,7 +311,7 @@ up: ## Start the development environment, installs/updates all tools and depende
 		echo -e "\n\n====== Starting the workers in the background (log: $${WORKERS_LOG})... ====== \n"; \
 		$(MAKE) workers > "$${WORKERS_LOG}" 2>&1 & \
 	fi
-	echo -e "\n\nNOTE: If your browser doesn't trust the certificate, ignore it, or install 'vendor/get-e/dev-tools/src/Docker/traefik/ca/rootCA.pem'.\n\n"
+	echo -e "\n\nNOTE: If your browser doesn't trust the certificate, ignore it, or install '$(DEV_TOOLS_DIR)/src/Docker/traefik/ca/rootCA.pem'.\n\n"
 
 down: ## Shut down the development environment
 	$(ENV_VARS) docker compose --profile workers --profile frontend -f .docker/compose.dev.yml down
@@ -311,7 +323,7 @@ ifeq ($(_IS_WORKTREE),1)
 	@exit 1
 else
 	$(MAKE) down
-	$(ENV_VARS) docker compose -f vendor/get-e/dev-tools/src/Docker/compose.shared.yml down
+	$(ENV_VARS) docker compose -f $(DEV_TOOLS_DIR)/src/Docker/compose.shared.yml down
 endif
 
 purge: ## Remove all containers and volumes of development environment
@@ -328,7 +340,7 @@ else
 	@echo -e "\033[33mAll projects sharing these services will be affected.\033[0m"
 	@read -p "Are you sure? [y/N] " confirm && [ "$$confirm" = "y" ] || (echo "Aborted."; exit 1)
 	$(MAKE) purge
-	$(ENV_VARS) docker compose -f vendor/get-e/dev-tools/src/Docker/compose.shared.yml down --remove-orphans
+	$(ENV_VARS) docker compose -f $(DEV_TOOLS_DIR)/src/Docker/compose.shared.yml down --remove-orphans
 	docker volume rm shared_mysql_data shared_mongo_data shared_opensearch_data 2>/dev/null || true
 endif
 
@@ -393,7 +405,7 @@ init-vendor-dev-tools:
 	# immediately when the checkout already matches, so it is the only thing that decides. A
 	# Composer-managed vendor has no VERSION file and is left alone: replacing it would delete what
 	# the package manager installed.
-	@if [ -f vendor/get-e/dev-tools/VERSION ] || [ ! -d vendor/get-e/dev-tools ]; then \
+	@if [ -f "$(DEV_TOOLS_DIR)/VERSION" ] || [ ! -d "$(DEV_TOOLS_DIR)" ]; then \
 		./scripts/install-dev-tools.sh; \
 	else \
 		echo "Present and package-managed, continuing..."; \
@@ -407,8 +419,8 @@ init-env:
 	echo -e "Done! \n"
 
 init-docker-network:
-	echo -e "\n\n====== Ensure the get-e-dev docker network is created ====== \n"
-	docker network inspect get-e-dev >/dev/null 2>&1 || docker network create get-e-dev
+	echo -e "\n\n====== Ensure the $(SHARED_NETWORK) docker network is created ====== \n"
+	docker network inspect $(SHARED_NETWORK) >/dev/null 2>&1 || docker network create $(SHARED_NETWORK)
 	echo -e "Done! \n"
 
 init-docker-volumes:
@@ -421,23 +433,23 @@ init-docker-volumes:
 init-shared-hosts: ## Set up shared services in hosts file
 	echo -e "\n\n====== Ensure the shared hosts are in the hosts file ====== \n"
 ifeq ($(filter $(OS),Linux Darwin),$(OS)) # Linux|Mac
-	@./scripts/ensure-hosts.sh traefik.get-e.local mailpit.get-e.local gotenberg.get-e.local opensearch.get-e.local
+	@./scripts/ensure-hosts.sh traefik.$(HOSTS_DOMAIN) mailpit.$(HOSTS_DOMAIN) gotenberg.$(HOSTS_DOMAIN) opensearch.$(HOSTS_DOMAIN)
 else # windows
 	@powershell -Command \
-		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    traefik.get-e.local' -Quiet)) { \
-			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    traefik.get-e.local' \
+		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    traefik.$(HOSTS_DOMAIN)' -Quiet)) { \
+			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    traefik.$(HOSTS_DOMAIN)' \
 		}"
 	@powershell -Command \
-		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    mailpit.get-e.local' -Quiet)) { \
-			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    mailpit.get-e.local' \
+		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    mailpit.$(HOSTS_DOMAIN)' -Quiet)) { \
+			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    mailpit.$(HOSTS_DOMAIN)' \
 		}"
 	@powershell -Command \
-		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    gotenberg.get-e.local' -Quiet)) { \
-			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    gotenberg.get-e.local' \
+		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    gotenberg.$(HOSTS_DOMAIN)' -Quiet)) { \
+			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    gotenberg.$(HOSTS_DOMAIN)' \
 		}"
 	@powershell -Command \
-		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    opensearch.get-e.local' -Quiet)) { \
-			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    opensearch.get-e.local' \
+		"if (-not (Select-String -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Pattern '127.0.0.1    opensearch.$(HOSTS_DOMAIN)' -Quiet)) { \
+			Add-Content -Path '$$env:SystemRoot\System32\drivers\etc\hosts' -Value '127.0.0.1    opensearch.$(HOSTS_DOMAIN)' \
 		}"
 endif
 	echo -e "Done! \n"
@@ -481,7 +493,7 @@ hooks-uninstall: ## Uninstall Git hooks
 init-local-ca: install-local-ca ## Install the local CA in the host OS (runs automatically on make up)
 
 install-local-ca: ## Install the local CA in the host OS (guarded for vendor availability)
-	@if [ -f ./vendor/get-e/dev-tools/src/Docker/traefik/ca/rootCA.pem ]; then \
+	@if [ -f "./$(DEV_TOOLS_DIR)/src/Docker/traefik/ca/rootCA.pem" ]; then \
 		echo -e "\n\n====== Installing local CA certificate ======\n"; \
 		ROOT_PATH=${ROOT_PATH} ./scripts/host-requirements/local-ca/install.sh; \
 	else \
@@ -503,7 +515,6 @@ decode:
 	@./scripts/functions/base64_decode.sh $(BASE64_DECODE_INPUT) > $(BASE64_DECODE_OUTPUT)
 	@echo "✅ Encoded values written to $(BASE64_DECODE_OUTPUT)"
 
-REPO    ?= git@github.com:GET-E/dev-tools.git
 DIR     ?= ../dev-tools.ai
 CONTEXT ?= php.monolith
 AGENT   ?= opencode

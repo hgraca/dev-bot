@@ -2,17 +2,17 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Infrastructure\PokeApi;
+namespace PokeParser\Test\Infrastructure\PokeApi;
 
-use Gete\PokeParser\Application\GrowthRateLevelProvider;
-use Gete\PokeParser\Domain\GrowthRateLevel;
-use Gete\PokeParser\Domain\GrowthRateLevelTable;
-use Gete\PokeParser\Domain\GrowthRateReference;
-use Gete\PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider;
+use PokeParser\Application\GrowthRateLevelProvider;
+use PokeParser\Domain\GrowthRateLevel;
+use PokeParser\Domain\GrowthRateLevelTable;
+use PokeParser\Domain\GrowthRateReference;
+use PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider
+ * @covers \PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider
  */
 final class HttpGrowthRateLevelProviderTest extends TestCase
 {

@@ -33,7 +33,7 @@ share a session store and nothing else.
 // .devbot.global.jsonc — declare the configuration once, and name it from a project
 {
   "slackbot": {
-    "gete-slack": {
+    "<ORG>-slack": {
       "poll_slack": true,
       "slack_user_email": "you@example.com",
       "slack_bot_token": "${SLACK_BOT_TOKEN}",
@@ -52,7 +52,7 @@ share a session store and nothing else.
 ```jsonc
 // <project>/.devbot.project.jsonc — name the profile…
 {
-  "slackbot": "gete-slack"
+  "slackbot": "<ORG>-slack"
 }
 
 // …or configure this project inline

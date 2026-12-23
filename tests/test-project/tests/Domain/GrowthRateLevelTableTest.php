@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Domain;
+namespace PokeParser\Test\Domain;
 
-use Gete\PokeParser\Domain\GrowthRateLevel;
-use Gete\PokeParser\Domain\GrowthRateLevelTable;
-use Gete\PokeParser\Domain\Level;
+use PokeParser\Domain\GrowthRateLevel;
+use PokeParser\Domain\GrowthRateLevelTable;
+use PokeParser\Domain\Level;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Domain\GrowthRateLevelTable
+ * @covers \PokeParser\Domain\GrowthRateLevelTable
  */
 final class GrowthRateLevelTableTest extends TestCase
 {

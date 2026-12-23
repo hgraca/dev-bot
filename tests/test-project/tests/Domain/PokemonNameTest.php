@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Domain;
+namespace PokeParser\Test\Domain;
 
-use Gete\PokeParser\Domain\PokemonName;
+use PokeParser\Domain\PokemonName;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Domain\PokemonName
+ * @covers \PokeParser\Domain\PokemonName
  */
 final class PokemonNameTest extends TestCase
 {

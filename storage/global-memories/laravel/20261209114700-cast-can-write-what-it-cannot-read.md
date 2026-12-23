@@ -5,7 +5,7 @@ keywords: ["laravel", "eloquent", "caster", "money", "brick"]
 
 ## A cast can write a value it cannot read back
 
-`GetE\PhpOverlay\Casters\MoneyCaster` implements both directions asymmetrically: `set()` writes
+`<ORG>\PhpOverlay\Casters\MoneyCaster` implements both directions asymmetrically: `set()` writes
 `$value->amount->getFloat()` with no scale validation, while `get()` rebuilds `new Money($value, $currency)`,
 which Brick rejects when the stored scale exceeds the currency's decimals
 (`CurrencyDecimalsExceededException`). The asymmetry is deliberate — a draft may hold an over-precise

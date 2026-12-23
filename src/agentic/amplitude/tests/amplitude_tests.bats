@@ -325,7 +325,7 @@ print("OK")
   assert_success
 }
 
-@test "ships the Get-e conventions skill with its references and lists it in docs.md" {
+@test "ships the <ORG> conventions skill with its references and lists it in docs.md" {
   local skill="${MODULE_DIR}/skills/amplitude-conventions"
   run grep -qx 'name: devbot:amplitude-conventions' "${skill}/SKILL.md"
   assert_success

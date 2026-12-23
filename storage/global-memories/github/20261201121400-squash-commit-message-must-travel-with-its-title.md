@@ -13,7 +13,7 @@ trigger-on: ["github-repository-merge-settings", "squash-merge-configuration"]
 the same request body:
 
 ```bash
-gh api -X PATCH repos/GET-E/dev-bot \
+gh api -X PATCH repos/<ORG>/dev-bot \
   -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
 ```
 

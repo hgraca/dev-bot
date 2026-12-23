@@ -39,7 +39,7 @@ tool_grades_shared = importlib.util.module_from_spec(_shared_spec)
 _shared_spec.loader.exec_module(tool_grades_shared)
 
 NOW = "2026-01-02 03:04:05"
-PROJECT = "Get-e/positioning-activities"
+PROJECT = "<ORG>/positioning-activities"
 
 
 class RecordGradesTest(unittest.TestCase):
@@ -47,7 +47,7 @@ class RecordGradesTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = self._tmp.name
         # A project root two levels deep, so the derived name is deterministic.
-        self.project_root = os.path.join(self.root, "Get-e", "positioning-activities")
+        self.project_root = os.path.join(self.root, "<ORG>", "positioning-activities")
         os.makedirs(self.project_root, exist_ok=True)
         self.csv_path = os.path.join(self.root, ".agents", "logs", "tools-grades.csv")
 
@@ -173,7 +173,7 @@ class RecordGradesTest(unittest.TestCase):
         self.assertIn("recorded ses_test-01", out)
         self.assertIn("tools-grades.csv", out)
         self.assertIn("mcp:signoz=5", out)
-        self.assertIn("project: Get-e/positioning-activities", out)
+        self.assertIn("project: <ORG>/positioning-activities", out)
 
     def test_silent_writes_the_row_and_prints_nothing(self) -> None:
         out = self.run_main_stdout("--mcp", "signoz=5", "--notes", "", "--silent")
@@ -299,7 +299,7 @@ class RecordGradesTest(unittest.TestCase):
 
     def test_project_name_is_the_project_parent_folder_and_folder(self) -> None:
         self.assertEqual(
-            record_grades.project_name("/home/herberto/Development/Get-e/positioning-activities"),
+            record_grades.project_name("/home/herberto/Development/<ORG>/positioning-activities"),
             PROJECT,
         )
 
@@ -629,7 +629,7 @@ class AgentGradesTest(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = self._tmp.name
-        self.project_root = os.path.join(self.root, "Get-e", "positioning-activities")
+        self.project_root = os.path.join(self.root, "<ORG>", "positioning-activities")
         os.makedirs(self.project_root, exist_ok=True)
         self.db = os.path.join(self.root, "opencode.db")
         self.agent_csv = os.path.join(self.root, ".agents", "logs", "agent-delegations.csv")

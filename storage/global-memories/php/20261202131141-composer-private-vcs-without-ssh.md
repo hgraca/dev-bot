@@ -7,7 +7,7 @@ trigger-on: ["composer-private-vcs", "composer-no-ssh"]
 
 ## Installing private `git@github.com:` composer deps where SSH is absent
 
-A project whose `composer.json` pins private dependencies as `git@github.com:GET-E/<repo>.git` cannot resolve them in a container that ships `git` but no `ssh` — the error is `Failed to clone … git was not found` or `cannot run ssh: No such file or directory`. Installing `openssh-client` does not help: there are no keys in the image either.
+A project whose `composer.json` pins private dependencies as `git@github.com:<ORG>/<repo>.git` cannot resolve them in a container that ships `git` but no `ssh` — the error is `Failed to clone … git was not found` or `cannot run ssh: No such file or directory`. Installing `openssh-client` does not help: there are no keys in the image either.
 
 Two env vars make it work with an HTTPS token, no SSH anywhere:
 

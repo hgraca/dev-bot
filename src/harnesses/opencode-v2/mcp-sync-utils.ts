@@ -121,7 +121,7 @@ export function summary(map: Map<string, McpStatus>): string {
  * `opencode serve` — those differ: `project.canonical` answered the ancestor
  * while the session ran in the nested project, so the sync rewrote the
  * ancestor's `opencode.jsonc` and never touched this project's (audit-01
- * FAIL-2: `loaded for /…/Get-e` in the ancestor's log, a 0-byte log here).
+ * FAIL-2: `loaded for /…/<ORG>` in the ancestor's log, a 0-byte log here).
  */
 export interface LocationLike {
   directory?: string

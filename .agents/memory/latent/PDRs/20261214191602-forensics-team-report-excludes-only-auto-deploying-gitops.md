@@ -2,7 +2,7 @@
 date: 2026-12-14
 keywords: ["forensics", "team-report", "gitops", "repo-scope", "gitops-exclusion"]
 aliases: ["exclude gitops repos from portfolio report", "team report repo scope"]
-see: ["learnings/20261214191602-gete-github-repo-landscape-for-team-reports.md"]
+see: ["learnings/20261214191602-<ORG>-github-repo-landscape-for-team-reports.md"]
 ---
 
 ## The forensics team report excludes only auto-deploying GitOps repos, never infra on its own

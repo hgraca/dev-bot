@@ -8,7 +8,7 @@ date: 2026-10-17
 
 Use this note as the **before** snapshot. Re-run the assessment around **2026-11-17** and write a sibling report; the comparison is the point, not the raw numbers alone.
 
-The changes described here are on PR **GET-E/dev-bot#2** (`feat/devbot-tool-quality`, 20 commits, squashed fixups). Merge and deploy before the re-assessment, otherwise the grades still describe the old tooling.
+The changes described here are on PR **<ORG>/dev-bot#2** (`feat/devbot-tool-quality`, 20 commits, squashed fixups). Merge and deploy before the re-assessment, otherwise the grades still describe the old tooling.
 
 ## 1. How the baseline was taken
 
@@ -130,7 +130,7 @@ The changes described here are on PR **GET-E/dev-bot#2** (`feat/devbot-tool-qual
 1. **Deploy first.** Merge PR #2, run `devbot update` and `devbot reinit` in the projects that should get the new behavior. Confirm `devbot list skills` shows the reduced preload list.
 2. **Capture the same views:**
    ```bash
-   cd /home/herberto/Development/Get-e/dev-bot
+   cd /home/herberto/Development/<ORG>/dev-bot
    devbot stats --days=90  > /tmp/tool-quality-90d.md
    devbot stats --days=30  > /tmp/tool-quality-30d.md
    devbot stats --days=90 --project "$PWD" > /tmp/tool-quality-devbot-90d.md

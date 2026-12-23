@@ -32,7 +32,7 @@ setup() {
 @test "install.sh --print-url uses canonical defaults" {
   run env -u DEV_BOT_ORG -u DEV_BOT_REPO -u DEV_BOT_HOST bash "${INSTALL_SH}" --print-url
   [ "$status" -eq 0 ]
-  [ "$output" == "https://github.com/GET-E/dev-bot.git" ]
+  [ "$output" == "https://github.com/hgraca/dev-bot.git" ]
 }
 
 @test "install.sh --print-url honors --org/--repo/--host" {
@@ -56,13 +56,13 @@ setup() {
 @test "install.sh --print-url --ssh uses SSH protocol with canonical defaults" {
   run env -u DEV_BOT_ORG -u DEV_BOT_REPO -u DEV_BOT_HOST -u DEV_BOT_SSH bash "${INSTALL_SH}" --print-url --ssh
   [ "$status" -eq 0 ]
-  [ "$output" == "git@github.com:GET-E/dev-bot.git" ]
+  [ "$output" == "git@github.com:hgraca/dev-bot.git" ]
 }
 
 @test "install.sh --print-url honors DEV_BOT_SSH env var" {
   run env DEV_BOT_SSH=true bash "${INSTALL_SH}" --print-url
   [ "$status" -eq 0 ]
-  [ "$output" == "git@github.com:GET-E/dev-bot.git" ]
+  [ "$output" == "git@github.com:hgraca/dev-bot.git" ]
 }
 
 @test "install.sh --print-url --ssh honors --org/--repo/--host" {

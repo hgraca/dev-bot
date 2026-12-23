@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Domain;
+namespace PokeParser\Test\Domain;
 
-use Gete\PokeParser\Domain\Level;
+use PokeParser\Domain\Level;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Domain\Level
+ * @covers \PokeParser\Domain\Level
  */
 final class LevelTest extends TestCase
 {

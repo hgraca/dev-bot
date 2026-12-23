@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Application;
+namespace PokeParser\Application;
 
-use Gete\PokeParser\Domain\GrowthRateReference;
-use Gete\PokeParser\Domain\PokemonName;
-use Gete\PokeParser\Domain\Species;
+use PokeParser\Domain\GrowthRateReference;
+use PokeParser\Domain\PokemonName;
+use PokeParser\Domain\Species;
 
 final class PokemonDataResult
 {

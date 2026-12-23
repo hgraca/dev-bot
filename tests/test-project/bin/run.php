@@ -5,16 +5,16 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
-use GetE\MessageBus\Adapter\Dummy\HandlerResolver;
-use GetE\MessageBus\Adapter\Dummy\QueryDispatcher;
-use Gete\PokeParser\Application\FetchGrowthRateLevels;
-use Gete\PokeParser\Application\FetchGrowthRateLevelsHandler;
-use Gete\PokeParser\Application\FetchPokemonData;
-use Gete\PokeParser\Application\FetchPokemonDataHandler;
-use Gete\PokeParser\Application\PokemonLevelService;
-use Gete\PokeParser\Domain\PokemonName;
-use Gete\PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider;
-use Gete\PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider;
+use PokeParser\Bus\HandlerResolver;
+use PokeParser\Bus\QueryDispatcher;
+use PokeParser\Application\FetchGrowthRateLevels;
+use PokeParser\Application\FetchGrowthRateLevelsHandler;
+use PokeParser\Application\FetchPokemonData;
+use PokeParser\Application\FetchPokemonDataHandler;
+use PokeParser\Application\PokemonLevelService;
+use PokeParser\Domain\PokemonName;
+use PokeParser\Infrastructure\PokeApi\HttpGrowthRateLevelProvider;
+use PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider;
 
 $httpGetter = static function (string $url): string {
     $stream = fopen($url, 'r');
@@ -62,7 +62,7 @@ $names = array_map(
 $results = $service->calculateLevels(...$names);
 
 $out = array_map(
-    static fn(\Gete\PokeParser\Domain\Pokemon $p): string => sprintf(
+    static fn(\PokeParser\Domain\Pokemon $p): string => sprintf(
         '%s %d %s %d',
         $p->name->value,
         $p->experience->value,

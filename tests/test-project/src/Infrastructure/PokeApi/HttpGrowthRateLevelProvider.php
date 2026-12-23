@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Infrastructure\PokeApi;
+namespace PokeParser\Infrastructure\PokeApi;
 
-use Gete\PokeParser\Application\GrowthRateLevelProvider;
-use Gete\PokeParser\Domain\GrowthRateLevel;
-use Gete\PokeParser\Domain\GrowthRateLevelTable;
-use Gete\PokeParser\Domain\GrowthRateReference;
-use Gete\PokeParser\Domain\Level;
+use PokeParser\Application\GrowthRateLevelProvider;
+use PokeParser\Domain\GrowthRateLevel;
+use PokeParser\Domain\GrowthRateLevelTable;
+use PokeParser\Domain\GrowthRateReference;
+use PokeParser\Domain\Level;
 
 final readonly class HttpGrowthRateLevelProvider implements GrowthRateLevelProvider
 {

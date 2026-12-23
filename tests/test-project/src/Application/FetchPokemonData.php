@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Application;
+namespace PokeParser\Application;
 
-use GetE\MessageBus\Port\QueryBus\Query;
-use Gete\PokeParser\Domain\PokemonName;
+use PokeParser\Bus\Query;
+use PokeParser\Domain\PokemonName;
 
 /** @implements Query<PokemonDataResult> */
 final readonly class FetchPokemonData implements Query

@@ -8,7 +8,7 @@ trigger-on: ["eloquent-orwhere-multiple-joins", "or-across-joins-performance"]
 
 When using `orWhere` to filter across two or more independent join paths (e.g., `->leftJoin('table_a', ...)->leftJoin('table_b', ...)->where('a.col', X)->orWhere('b.col', X)`), MySQL must join all tables before evaluating the OR. Each row in the driving table multiplies by the rows in each joined path, creating N×M rows.
 
-Fix: split into separate query builders, each only joining tables on a single path, then unite with `->union()`. UNION DISTINCT handles deduplication. Example from `get-e/core` billing handler:
+Fix: split into separate query builders, each only joining tables on a single path, then unite with `->union()`. UNION DISTINCT handles deduplication. Example from `<ORG>/core` billing handler:
 
 ```php
 // BROKEN: 5-table cartesian explosion

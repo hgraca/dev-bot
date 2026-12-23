@@ -12,7 +12,7 @@ description — never guess them.
 
 ## Steps
 
-1. Confirm with the user, in one round: **owner** (personal account or organisation such as `GET-E`),
+1. Confirm with the user, in one round: **owner** (personal account or organisation such as `<ORG>`),
    **name**, **visibility** (default private), and a one-line **description**.
 2. Create the repository following the skill's Step 2:
 

@@ -20,4 +20,4 @@ Re-deriving "is this module enabled" from the two `modules` maps is **wrong**. T
 - the non-selected memory-search engine (`qmd` vs `mdctx`, by `memory_search_provider`);
 - every harness the root `harness` key did not select.
 
-At the Get-e root it returns **11** disabled modules where the `modules` maps name 3. Ask the resolver rather than duplicating it: `bash -c 'source "$1"; _devbot_get_disabled_modules "$2"' _ "$functions" "$project"` — pass the paths as **arguments**, never interpolated into the script, or a workspace path containing `$(…)` executes.
+At the <ORG> root it returns **11** disabled modules where the `modules` maps name 3. Ask the resolver rather than duplicating it: `bash -c 'source "$1"; _devbot_get_disabled_modules "$2"' _ "$functions" "$project"` — pass the paths as **arguments**, never interpolated into the script, or a workspace path containing `$(…)` executes.

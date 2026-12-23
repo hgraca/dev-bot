@@ -1,17 +1,17 @@
 ---
 date: 2026-12-14
 keywords: ["forensics", "team-report", "github-org", "gitops", "repo-landscape"]
-aliases: ["gete github repos", "portfolio repo list"]
+aliases: ["<ORG> github repos", "portfolio repo list"]
 ---
 
-# GET-E GitHub org landscape for the forensics team report
+# <ORG> GitHub org landscape for the forensics team report
 
 ## What the org looks like (2026-12-14)
 
 - 89 repositories; 79 are non-archived and non-fork — the set the command offers before exclusions.
 - **Topics are null org-wide**, so a topic-based classifier cannot be used; classify by name hints and
   file contents.
-- Auto-deploying GitOps repos: `k8s-gete`, `k8s-gete-dev`. `observability` is Helm/k3d dashboards and
+- Auto-deploying GitOps repos: `k8s-<ORG>`, `k8s-<ORG>-dev`. `observability` is Helm/k3d dashboards and
   stays in scope per the PDR — it is infrastructure, not a push-to-deploy repo.
 - `terraform` and `aws-terraform` exist org-side (not in the local workspace); archived
   `infrastructure` is excluded by the archived filter already.

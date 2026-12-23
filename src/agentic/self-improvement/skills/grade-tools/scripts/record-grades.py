@@ -348,8 +348,8 @@ def normalise_notes(raw: str) -> str:
 def project_name(project_root: str) -> str:
     """`<parent folder>/<folder>` for the project a session belongs to.
 
-    From /home/me/Get-e/positioning-activities that is
-    `Get-e/positioning-activities`: enough to tell sibling checkouts apart
+    From /home/me/<ORG>/positioning-activities that is
+    `<ORG>/positioning-activities`: enough to tell sibling checkouts apart
     without carrying an absolute path into the CSV. A root with a single
     component yields just that component.
     """

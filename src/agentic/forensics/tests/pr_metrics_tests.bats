@@ -19,14 +19,14 @@ setup() {
 _init_repo_with_remote() {
   local dir="$1"
   git -C "$dir" init -q
-  git -C "$dir" remote add origin "git@github.com:GET-E/core.git"
+  git -C "$dir" remote add origin "git@github.com:<ORG>/core.git"
 }
 
 # An offline `gh` stub: logs every call to $2 and answers `api` with one merged PR.
 _write_fake_gh() {
   local bin="$1" log="$2" repository="${3:-}"
   if [ -z "$repository" ]; then
-    repository='{"nameWithOwner":"GET-E/core"}'
+    repository='{"nameWithOwner":"<ORG>/core"}'
   fi
   cat >"${bin}/gh" <<SH
 #!/usr/bin/env bash
@@ -34,7 +34,7 @@ echo "\$*" >> "${log}"
 case "\${1:-}" in
   api)
     cat <<'JSON'
-{"data":{"repository":${repository},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":4819,"author":{"login":"hgraca"},"createdAt":"2026-09-25T14:13:33Z","mergedAt":"2026-09-25T14:36:11Z","additions":749,"deletions":179,"changedFiles":32,"url":"https://github.com/GET-E/core/pull/4819","commits":{"totalCount":7}}]}}}
+{"data":{"repository":${repository},"search":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"number":4819,"author":{"login":"hgraca"},"createdAt":"2026-09-25T14:13:33Z","mergedAt":"2026-09-25T14:36:11Z","additions":749,"deletions":179,"changedFiles":32,"url":"https://github.com/<ORG>/core/pull/4819","commits":{"totalCount":7}}]}}}
 JSON
     ;;
   *) exit 1 ;;
@@ -187,7 +187,7 @@ assert doc["authors"][0]["prs"] == 1, doc["authors"]
 
   run env PATH="${bin}:${PATH}" bash "${TOOL}" prs --refresh "$repo" --since 2026-09-21 --until 2026-09-25 --format json
   assert_success
-  run grep -F "repo:GET-E/core" "$log"
+  run grep -F "repo:<ORG>/core" "$log"
   assert_success
   rm -rf "$repo" "$bin"
 }
@@ -254,8 +254,8 @@ SH
   bin="$(mktemp -d)"
   log="${bin}/calls.log"
   git -C "$repo" init -q
-  git -C "$repo" remote add origin "git@github.com:GET-E/exchange-rate.git"
-  _write_fake_gh_renamed "$bin" "$log" "GET-E/exchange-rates"
+  git -C "$repo" remote add origin "git@github.com:<ORG>/exchange-rate.git"
+  _write_fake_gh_renamed "$bin" "$log" "<ORG>/exchange-rates"
 
   _run_prs "$repo" "$bin" --since 2026-09-21 --until 2026-09-25 --format json
   assert_success
@@ -265,7 +265,7 @@ doc = json.load(sys.stdin)
 assert doc["ok"] is True, doc
 assert doc["total"]["prs"] == 1, doc["total"]   # not zero from the superseded name
 '
-  run grep -F "repo:GET-E/exchange-rates" "$log"
+  run grep -F "repo:<ORG>/exchange-rates" "$log"
   assert_success
   run grep -c "^api" "$log"
   assert_output "2"   # the superseded name once, then the canonical one
@@ -383,7 +383,7 @@ key = gitmine.toplevel(sys.argv[1])
 conn = prstore.connect(sys.argv[1] + "/.forensics/prs.sqlite")
 prstore.init(conn)
 prstore.record_coverage(conn, "github", key, "2026-09-21T00:00:00+00:00",
-                        "2026-09-25T23:59:59+00:00", "GET-E/core-old")
+                        "2026-09-25T23:59:59+00:00", "<ORG>/core-old")
 conn.close()
 PY
 
@@ -413,12 +413,12 @@ spec = importlib.util.spec_from_file_location("forensics_lib", os.path.join(lib,
 fl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fl)
 cases = {
-    "git@github.com:GET-E/core.git": "GET-E/core",
-    "https://github.com/GET-E/core.git": "GET-E/core",
-    "https://github.com/GET-E/core": "GET-E/core",
-    "ssh://git@github.com:22/GET-E/core.git": "GET-E/core",
-    "https://github.com:443/GET-E/core": "GET-E/core",
-    "https://gitlab.com/GET-E/core.git": "",
+    "git@github.com:<ORG>/core.git": "<ORG>/core",
+    "https://github.com/<ORG>/core.git": "<ORG>/core",
+    "https://github.com/<ORG>/core": "<ORG>/core",
+    "ssh://git@github.com:22/<ORG>/core.git": "<ORG>/core",
+    "https://github.com:443/<ORG>/core": "<ORG>/core",
+    "https://gitlab.com/<ORG>/core.git": "",
 }
 for url, want in cases.items():
     subprocess.run(["git", "-C", repo, "remote", "remove", "origin"], capture_output=True)

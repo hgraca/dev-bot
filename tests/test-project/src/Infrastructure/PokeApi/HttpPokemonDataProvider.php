@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Infrastructure\PokeApi;
+namespace PokeParser\Infrastructure\PokeApi;
 
-use Gete\PokeParser\Application\PokemonDataProvider;
-use Gete\PokeParser\Application\PokemonDataResult;
-use Gete\PokeParser\Domain\GrowthRateReference;
-use Gete\PokeParser\Domain\PokemonName;
-use Gete\PokeParser\Domain\Species;
+use PokeParser\Application\PokemonDataProvider;
+use PokeParser\Application\PokemonDataResult;
+use PokeParser\Domain\GrowthRateReference;
+use PokeParser\Domain\PokemonName;
+use PokeParser\Domain\Species;
 
 final readonly class HttpPokemonDataProvider implements PokemonDataProvider
 {

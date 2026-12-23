@@ -45,7 +45,7 @@ const review = (id: string): GhReview => ({
 });
 const pullRequest = (over: Partial<GhPullRequest> = {}): GhPullRequest => ({
     number: 1,
-    url: "https://github.com/GET-e/core/pull/1",
+    url: "https://github.com/<ORG>/core/pull/1",
     state: "OPEN",
     reviews: [],
     ...over,
@@ -87,7 +87,7 @@ function fakeDeps(overrides: Partial<ExecutorDeps> = {}) {
             calls.push(`record:${id}`);
         },
         resolveProject() {
-            return { name: "core", path: "/gete/core" };
+            return { name: "core", path: "/<ORG>/core" };
         },
         ...overrides,
     };

@@ -25,4 +25,4 @@ see: ["ADRs/20261129113000-codebase-index-facade-owns-the-engine-slot.md"]
 
 ## Consequence for tests and audits
 
-Any assertion on a facade verb must state the **property** (a count above zero, a file under the project, a source body) and, when it must be concrete, name both schemas. Asserting `status: "ready"` or a `source` key is a `codebase-memory` assertion wearing an engine-agnostic label — the BLOCKER that `@reviewer` caught in GET-E/dev-bot#246.
+Any assertion on a facade verb must state the **property** (a count above zero, a file under the project, a source body) and, when it must be concrete, name both schemas. Asserting `status: "ready"` or a `source` key is a `codebase-memory` assertion wearing an engine-agnostic label — the BLOCKER that `@reviewer` caught in <ORG>/dev-bot#246.

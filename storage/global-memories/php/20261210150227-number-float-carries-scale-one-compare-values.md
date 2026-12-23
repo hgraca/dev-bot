@@ -6,7 +6,7 @@ aliases: ["phantom decimal", "trailing zero scale", "too many decimals"]
 
 ## `new Number(float 14.0)` carries a scale-1 "14.0" — compare values, never `getScale()`
 
-`GetE\PhpOverlay\Math\Number::__construct` converts any whole float with
+`<ORG>\PhpOverlay\Math\Number::__construct` converts any whole float with
 `sprintf('%.1F', $n)`, so `new Number(14.0)` holds `"14.0"` with `getScale() === 1`, while
 `new Number(14)` (int) and `new Number("14")` are scale 0. Anything that validates decimals with
 `getScale() > $currency->getDecimalPlaces()` therefore rejects an amount that carries no real

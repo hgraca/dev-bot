@@ -39,7 +39,7 @@
 #
 # Usage:
 #   gh-pr-watch.mcp.sh 172
-#   gh-pr-watch.mcp.sh 172 --repo GET-E/dev-bot --timeout 600 --interval 30
+#   gh-pr-watch.mcp.sh 172 --repo <ORG>/dev-bot --timeout 600 --interval 30
 #   gh-pr-watch.mcp.sh 172 --no-request --json
 #   gh-pr-watch.mcp.sh 172 --no-request --ignore-check deploy-check
 #   gh-pr-watch.mcp.sh 172 --until green

@@ -217,7 +217,7 @@ _refuse_overrides() {
 
 # Announce the target and verify what the exec wrapper will need at call time.
 # The target goes to stderr, named with its catalogue cluster: the context alone
-# (`gete-prod-ro`) is easy to skim past, and an answer read from the wrong
+# (`<ORG>-prod-ro`) is easy to skim past, and an answer read from the wrong
 # cluster is reported as the other environment's until someone notices.
 _preflight() {
   local current="$1" cluster

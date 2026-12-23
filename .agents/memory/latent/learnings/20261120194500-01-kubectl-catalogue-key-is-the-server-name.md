@@ -10,8 +10,8 @@ Final shape of `kubectl.clusters`, after the roles were swapped once and settled
 
 ```jsonc
 "clusters": {
-  "gete":      { "name": "gete" },       // kctl-gete,      AWS gete
-  "get-e-prd": { "name": "gete-prd" }    // kctl-get-e-prd, AWS gete-prd
+  "<ORG>":      { "name": "<ORG>" },       // kctl-<ORG>,      AWS <ORG>
+  "<ORG>-prd": { "name": "<ORG>-prd" }    // kctl-<ORG>-prd, AWS <ORG>-prd
 }
 ```
 

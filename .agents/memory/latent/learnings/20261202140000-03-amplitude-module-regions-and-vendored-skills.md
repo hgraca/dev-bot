@@ -10,7 +10,7 @@ Amplitude runs two hosted MCP servers, one per data-residency region:
 `https://mcp.amplitude.com/mcp` (US) and `https://mcp.eu.amplitude.com/mcp` (EU). The wrong host
 does not error — OAuth fails and the client lists no projects — which is why `init.sh` validates
 `amplitude.host` and registers nothing on an unknown value instead of guessing. `amplitude.host`
-defaults to `eu` (GET-E's residency), and the token endpoint for service accounts lives on the
+defaults to `eu` (<ORG>'s residency), and the token endpoint for service accounts lives on the
 same host at `/token`.
 
 The server is `amplitude-<region>`, never `amplitude`: OpenCode keys MCP authentication by server

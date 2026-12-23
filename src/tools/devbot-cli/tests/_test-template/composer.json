@@ -1,5 +1,5 @@
 {
-    "name": "get-e/kata-pokeapi_parser_refactoring",
+    "name": "acme/kata-pokeapi_parser_refactoring",
     "version": "1.0.0",
     "description": "A kata to practice refactoring, tests and polymorphism",
     "license": "MIT",
@@ -16,12 +16,12 @@
     },
     "autoload": {
         "psr-4": {
-            "Gete\\PokeParser\\": "src/"
+            "acme\\PokeParser\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "Gete\\PokeParser\\Test\\": "tests/"
+            "acme\\PokeParser\\Test\\": "tests/"
         }
     },
     "scripts": {

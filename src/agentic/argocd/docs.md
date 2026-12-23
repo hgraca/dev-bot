@@ -17,7 +17,7 @@ Operational scripts for an Argo CD installation. Each is a normal CLI a human ca
 
 ## Upgrades
 
-Argo CD's own installation is managed in the k8s GitOps repos (`k8s-gete-dev`, `k8s-gete`): the version is pinned in `src/manifests/argocd/argocd/kustomization.yaml`. Upgrade by bumping that pin — applying upstream manifests by hand is no longer supported here.
+Argo CD's own installation is managed in the k8s GitOps repos (`k8s-<ORG>-dev`, `k8s-<ORG>`): the version is pinned in `src/manifests/argocd/argocd/kustomization.yaml`. Upgrade by bumping that pin — applying upstream manifests by hand is no longer supported here.
 
 ## How agents use it
 

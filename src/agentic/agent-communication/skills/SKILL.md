@@ -133,11 +133,11 @@ creep in. Keep the URL as the link text and the table stays readable:
 ```markdown
 | Repo        | PR                                                                     |
 | ----------- | ---------------------------------------------------------------------- |
-| core        | [GET-E/core#4988](https://github.com/GET-E/core/pull/4988)             |
-| message-bus | [GET-E/message-bus#183](https://github.com/GET-E/message-bus/pull/183) |
+| core        | [<ORG>/core#4988](https://github.com/<ORG>/core/pull/4988)             |
+| message-bus | [<ORG>/message-bus#183](https://github.com/<ORG>/message-bus/pull/183) |
 ```
 
-A prose reference takes the same form: `[GET-E/core#4988](https://github.com/GET-E/core/pull/4988)`.
+A prose reference takes the same form: `[<ORG>/core#4988](https://github.com/<ORG>/core/pull/4988)`.
 `gh pr create` prints the URL; `gh pr view <pr> --json url` recovers it afterwards.
 
 The `agent-communication` tool enforces this: a message that mentions a PR and carries a bare `#<n>`

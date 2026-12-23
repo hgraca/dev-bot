@@ -98,7 +98,7 @@ write_renamed_config() {
       "AWS_ACCESS_KEY_ID": "\${AWS_KEY}"
     },
     "clusters": {
-      "gete": { "name": "gete-prd", "context": "gete-prod-ro", "region": "eu-central-1" }
+      "acme": { "name": "acme-prd", "context": "acme-prod-ro", "region": "eu-central-1" }
     }
   }
 }
@@ -106,7 +106,7 @@ JSONC
   cat > "$BATS_TEST_TMPDIR/project/.devbot.project.jsonc" <<'JSONC'
 {
   "project_name": "demo",
-  "kubectl": ["gete"]
+  "kubectl": ["acme"]
 }
 JSONC
 }

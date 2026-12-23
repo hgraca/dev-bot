@@ -7,7 +7,7 @@ Find every category of database issue in production, then produce a delegation-r
 
 **Technology mapping — the method is stack-agnostic; names in this command are the current production stack used as examples, substitute your own equivalents:**
 
-- **Relational database** — the production instance whose live processes you inspect. Example: MariaDB/MySQL on a shared AWS RDS instance (`gete-prod`), reached via a read-only connection (`prod-mariadb-read`). The introspection SQL below is MariaDB/MySQL dialect (`information_schema`, `performance_schema`).
+- **Relational database** — the production instance whose live processes you inspect. Example: MariaDB/MySQL on a shared AWS RDS instance (`<ORG>-prod`), reached via a read-only connection (`prod-mariadb-read`). The introspection SQL below is MariaDB/MySQL dialect (`information_schema`, `performance_schema`).
 - **Observability platform** — traces + DB metrics for the workload profile and per-query ranking. Example: SigNoz MCP — trace aggregation (`signoz_aggregate_traces`) and exported server metrics (`mysql_global_status_*`, `aws_rds_*`), filtered by environment label (`deployment.environment = 'production'`).
 - **Direct SQL access** — database tools for the live processlist (use whatever is connected — e.g. a database MCP server such as JetBrains MCP's `list_database_connections` / `execute_sql_query`).
 
@@ -15,7 +15,7 @@ Find every category of database issue in production, then produce a delegation-r
 
 ## 0. Investigate the live DB first — running processes, duration, repetition, resource consumption
 
-Access is **direct SQL through your database tools** (e.g. JetBrains MCP: `list_database_connections` → pick the read-only production connection such as `prod-mariadb-read` → `execute_sql_query`) — the observability platform cannot see running processes. The relational database instance (e.g. MariaDB/MySQL on RDS) is usually shared and hosts several applications' schemas (`gete_prod`, `drivers`, `hotels`, `audit_log`, `positioning_*`, …). The processlist is instance-wide — **attribute findings by schema/user**. Keep the connection read-only: report live thread IDs as kill candidates for a write connection; never kill from here.
+Access is **direct SQL through your database tools** (e.g. JetBrains MCP: `list_database_connections` → pick the read-only production connection such as `prod-mariadb-read` → `execute_sql_query`) — the observability platform cannot see running processes. The relational database instance (e.g. MariaDB/MySQL on RDS) is usually shared and hosts several applications' schemas (`<ORG>_prod`, `drivers`, `hotels`, `audit_log`, `positioning_*`, …). The processlist is instance-wide — **attribute findings by schema/user**. Keep the connection read-only: report live thread IDs as kill candidates for a write connection; never kill from here.
 
 ### 0.1 Running processes and duration
 
@@ -179,7 +179,7 @@ Aggregate `count` grouped by the span's SQL-text attribute (e.g. `db.query.text`
 
 ## 6. Write backlogs + report
 
-- For each application with query-related findings, create a work folder `.agents/memory/work/todo/<YYYYMMDD-HHMMSS-NN>-<app_slug>/` containing a `backlog.md` under that application's repo (e.g. `~/Development/Get-e/core`, `~/Development/Get-e/hotels-api`), one per application, all in parallel. The user will deliver each backlog to the owning project.
+- For each application with query-related findings, create a work folder `.agents/memory/work/todo/<YYYYMMDD-HHMMSS-NN>-<app_slug>/` containing a `backlog.md` under that application's repo (e.g. `~/Development/<ORG>/core`, `~/Development/<ORG>/hotels-api`), one per application, all in parallel. The user will deliver each backlog to the owning project.
 - Hardware / resource / lock / replication findings do not belong to an app repo — list them in a separate section of the report instead.
 - Print a **global simplified report directly to the user**: a summary table grouped by category, each row = app · query (or signal) · category · **count/day · median · p95** · evidence · one-line fix.
 

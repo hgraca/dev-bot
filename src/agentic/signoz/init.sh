@@ -55,8 +55,8 @@ cat <<'EOF'
 
   SigNoz MCP server wired into every enabled harness.
   Auto-registered by the harness inits from src/agentic/signoz/mcp.json, which
-  defaults to https://mcp-signoz.get-e.com/mcp — our own SigNoz stack's MCP
-  server. Override the endpoint per project (or globally) with:
+  defaults to https://signoz-mcp.internal.example/mcp — point it at your own
+  SigNoz stack's MCP server. Override the endpoint per project (or globally) with:
 
       { "signoz": { "mcp_url": "https://..." } }
 

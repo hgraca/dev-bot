@@ -63,19 +63,19 @@ print('HDR:OK')
   local translate="${PROJECT_ROOT}/src/_shared/mcp_translate.py"
   local sandbox
   sandbox="$(mktemp -d)"
-  printf '{ "signoz": { "mcp_url": "https://mcp-signoz.get-e.com/mcp" } }\n' \
+  printf '{ "signoz": { "mcp_url": "https://mcp-signoz.<ORG>.com/mcp" } }\n' \
     > "${sandbox}/global.jsonc"
 
   run python3 "${translate}" "${MODULE_DIR}/mcp.json" opencode \
     --project "${sandbox}" --global-config "${sandbox}/global.jsonc"
   assert_success
-  assert_output --partial '"url": "https://mcp-signoz.get-e.com/mcp"'
+  assert_output --partial '"url": "https://mcp-signoz.<ORG>.com/mcp"'
   assert_output --partial '"{env:SIGNOZ_AUTH_TOKEN}"'
 
   run python3 "${translate}" "${MODULE_DIR}/mcp.json" claudecode \
     --project "${sandbox}" --global-config "${sandbox}/global.jsonc"
   assert_success
-  assert_output --partial '"url": "https://mcp-signoz.get-e.com/mcp"'
+  assert_output --partial '"url": "https://mcp-signoz.<ORG>.com/mcp"'
   # Claude Code's native spelling of the same indirection.
   assert_output --partial '"${SIGNOZ_AUTH_TOKEN}"'
 
@@ -94,7 +94,7 @@ print('HDR:OK')
     --project "${sandbox}/proj" --global-config /dev/null
   assert_success
   assert_output --partial '"url": "https://signoz-mcp.internal.example/mcp"'
-  refute_output --partial 'mcp-signoz.get-e.com'
+  refute_output --partial 'mcp-signoz.<ORG>.com'
 
     rm -rf "${sandbox}"
 }

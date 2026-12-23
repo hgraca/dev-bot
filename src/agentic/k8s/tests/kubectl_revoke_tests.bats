@@ -25,13 +25,13 @@ setup() {
     },
     "clusters": {
       "dev": { "name": "dev", "context": "dev-ro", "region": "eu-central-1" },
-      "gete-dev": { "name": "gete-dev", "context": "gete-staging-rw", "region": "eu-central-1" }
+      "acme-dev": { "name": "acme-dev", "context": "acme-staging-rw", "region": "eu-central-1" }
     }
   }
 }
 JSONC
   cat > "$BATS_TEST_TMPDIR/project/.devbot.project.jsonc" <<'JSONC'
-{ "project_name": "k8s-gete-dev", "kubectl": ["dev", "gete-dev"] }
+{ "project_name": "k8s-acme-dev", "kubectl": ["dev", "acme-dev"] }
 JSONC
 
   run bash "$INIT" "$BATS_TEST_TMPDIR/project"
@@ -39,7 +39,7 @@ JSONC
 
   assert_success
   run grep current-context "$KUBECONFIG_FILE"
-  assert_output --partial "current-context: gete-staging-rw"
+  assert_output --partial "current-context: acme-staging-rw"
 }
 
 @test "a name match outside the project's selection is ignored" {

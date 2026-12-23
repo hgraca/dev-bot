@@ -134,7 +134,7 @@ Before writing or reviewing code, identify the stack, then **read** the matching
 | PHP (any)                  | `annexes/php/php-rules.md`                                                                         |
 | Laravel                    | `annexes/php/php-rules.md` + `annexes/php/laravel.md`                                              |
 | Message bus (any language) | `annexes/system-design/message-bus.md`                                                             |
-| `get-e/message-bus` (PHP)  | `annexes/php/php-rules.md` + `annexes/system-design/message-bus.md` + `annexes/php/message-bus.md` |
+| `<ORG>/message-bus` (PHP)  | `annexes/php/php-rules.md` + `annexes/system-design/message-bus.md` + `annexes/php/message-bus.md` |
 | PHPUnit tests              | `annexes/php/php-rules.md` + `annexes/php/phpunit.md`                                              |
 
 Read the annex _before_ implementing or reviewing — not after. Stack detection is per task, so re-check when the task changes stack.
@@ -145,7 +145,7 @@ When the task touches a message bus, never assume command and event handlers run
 transaction: read the bus configuration — the project's own file **and** the framework or package
 default it falls back to — and know which way it is before writing or reviewing a handler.
 `annexes/system-design/message-bus.md` carries the rule, the pipeline facts that break it, and the
-consequences for each answer; `annexes/php/message-bus.md` carries the `get-e/message-bus` keys.
+consequences for each answer; `annexes/php/message-bus.md` carries the `<ORG>/message-bus` keys.
 
 ## Preemptive Context Skill Loading
 
@@ -307,7 +307,7 @@ PHP:
 
 - `annexes/php/php-rules.md` — PHP coding rules
 - `annexes/php/laravel.md` — Laravel application conventions
-- `annexes/php/message-bus.md` — `get-e/message-bus` integration, keys and templates
+- `annexes/php/message-bus.md` — `<ORG>/message-bus` integration, keys and templates
 - `annexes/php/phpunit.md` — PHPUnit test conventions
 
 Foundational context skills loaded preemptively (see [Preemptive Context Skill Loading](#preemptive-context-skill-loading)).

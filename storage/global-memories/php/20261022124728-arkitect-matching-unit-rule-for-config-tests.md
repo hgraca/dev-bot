@@ -6,7 +6,7 @@ aliases: ["matching unit violation", "testsWithoutSut", "HaveCorrespondingUnit",
 
 ## A config-file test has no SUT — arkitect and Rector both object
 
-Adding a test that asserts a **config array** (rather than a class) trips two GET-E/dev-tools CI gates at once:
+Adding a test that asserts a **config array** (rather than a class) trips two <ORG>/dev-tools CI gates at once:
 
 1. **PHPArkitect `HaveCorrespondingUnit`** (`TestsRules::create()`): any TestCase under the `Tests\Unit` / `Tests\Integration` / `Tests\Functional` category must map to a real `App\…` class, so `Tests\Unit\Config\MessageBusConfigTest` demands `App\Config\MessageBusConfig` and fails with *"should have a matching unit named …"*. Two ways out: pass the test to the rule's exclusion parameter — `TestsRules::create(testsWithoutSut: new Orx(new IsA(MyTest::class)))` (the established pattern in these repos; `zendesk-synchronizer` already excludes `MessageBusTelemetryConfigTest` this way) — or move the test to a namespace the rule does not scan, such as `Tests\Feature` (core's `phparkitect.php` scopes its rule to `Tests\Console|Integration|Unit`). Note the rule strips a category prefix, so `Tests\Integration` is *not* a safe haven; and if you must edit `phparkitect.php`, remember it is outside Rector's scope but a fresh worktree may be missing generated dirs it lists.
 

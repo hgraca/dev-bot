@@ -38,7 +38,7 @@ When the Makefile has per-file targets (`make t FILE=...`, `make ut`, `make unit
 
 ## Makefiles structure
 
-The canonical makefiles live in `/home/herberto/Development/Get-e/dev-tools/src/Make/`. The same files are bundled as reference templates in this skill's `assets/` directory.
+The canonical makefiles live in `/home/herberto/Development/<ORG>/dev-tools/src/Make/`. The same files are bundled as reference templates in this skill's `assets/` directory.
 
 | File                     | Role                                                                     |
 | ------------------------ | ------------------------------------------------------------------------ |
@@ -80,7 +80,7 @@ The main `Makefile` `include`s `Makefile.proj.mk`, `Makefile.local.mk`, and `Mak
 ## Assets
 
 Reference makefiles (templates) are bundled in this skill, copied verbatim from the canonical
-`get-e/dev-tools` `src/Make/` at tag **`0.7.79.0`** — compare that tag against dev-tools' latest
+`<ORG>/dev-tools` `src/Make/` at tag **`0.7.79.0`** — compare that tag against dev-tools' latest
 before trusting a bundled copy, nothing keeps them in sync automatically:
 
 - `assets/Makefile`

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Application;
+namespace PokeParser\Application;
 
-use GetE\MessageBus\Port\QueryBus\QueryHandler;
+use PokeParser\Bus\QueryHandler;
 
 /** @implements QueryHandler<FetchPokemonData> */
 final readonly class FetchPokemonDataHandler implements QueryHandler

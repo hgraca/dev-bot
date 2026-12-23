@@ -34,8 +34,8 @@ case "\$*" in
       printf '%s\n' "\${COMMIT_SUBJECTS:-feat: a thing}" ;;
   "rev-parse --verify --quiet "*)
       [ "\${UP_TO_DATE:-}" = "1" ] && echo "\${HEAD_SHA:-aaa111}" || exit 1 ;;
-  "remote get-url "*"--push"*) echo "\${PUSH_URL:-\${REMOTE_URL:-git@github.com:GET-E/dev-bot.git}}" ;;
-  "remote get-url "*) echo "\${REMOTE_URL:-git@github.com:GET-E/dev-bot.git}" ;;
+  "remote get-url "*"--push"*) echo "\${PUSH_URL:-\${REMOTE_URL:-git@github.com:<ORG>/dev-bot.git}}" ;;
+  "remote get-url "*) echo "\${REMOTE_URL:-git@github.com:<ORG>/dev-bot.git}" ;;
   *) exit 0 ;;
 esac
 GITSTUB
@@ -75,7 +75,7 @@ case "\$*" in
       exit 0
       ;;
   "repo view"*"--json nameWithOwner"*)
-      if [ -f ./.stub-slug ]; then cat ./.stub-slug; else echo "\${REPO_SLUG:-GET-E/dev-bot}"; fi
+      if [ -f ./.stub-slug ]; then cat ./.stub-slug; else echo "\${REPO_SLUG:-<ORG>/dev-bot}"; fi
       ;;
   "repo view"*"--json url"*)
       slug=""
@@ -83,10 +83,10 @@ case "\$*" in
           case "\$arg" in repo|view|-*|.*) continue ;; esac
           [ -z "\$slug" ] && slug="\$arg"
       done
-      echo "https://github.com/\${slug:-\${REPO_SLUG:-GET-E/dev-bot}}"
+      echo "https://github.com/\${slug:-\${REPO_SLUG:-<ORG>/dev-bot}}"
       ;;
   "repo view"*"--json defaultBranchRef"*) echo "\${DEFAULT_BRANCH:-main}" ;;
-  "repo view"*) echo "GET-E/dev-bot" ;;
+  "repo view"*) echo "<ORG>/dev-bot" ;;
   "api user --jq .login") echo "octocat" ;;
   "api users/"*) echo "BOT_NODE_ID" ;;
   "api --paginate"*"timeline"*)
@@ -113,7 +113,7 @@ GHSTUB
 make_dev_bot_root() {
     export DEV_BOT_ROOT="$BATS_TEST_TMPDIR/devbot"
     mkdir -p "$DEV_BOT_ROOT/.git"
-    printf '%s\n' "${1:-GET-E/dev-bot}" >"$DEV_BOT_ROOT/.stub-slug"
+    printf '%s\n' "${1:-<ORG>/dev-bot}" >"$DEV_BOT_ROOT/.stub-slug"
 }
 
 @test "mcp-meta describes the tool" {
@@ -259,32 +259,32 @@ make_dev_bot_root() {
 
 @test "--type proj-memories opens the vault PR against the project with its fixed title" {
     make_dev_bot_root
-    export REPO_SLUG="GET-E/consumer"
-    export REMOTE_URL="git@github.com:GET-E/consumer.git"
+    export REPO_SLUG="<ORG>/consumer"
+    export REMOTE_URL="git@github.com:<ORG>/consumer.git"
 
     run bash "$TOOL" --type proj-memories --cwd "$BATS_TEST_TMPDIR"
     assert_success
     assert_output --partial '"type": "proj-memories"'
-    assert_output --partial '"repo": "GET-E/consumer"'
+    assert_output --partial '"repo": "<ORG>/consumer"'
     assert_output --partial '"pr": "opened"'
     assert_output --partial '"review": "skipped"'
     run cat "$CALLS"
     assert_output --partial "git push -u origin feat/x"
     assert_output --partial "gh pr create"
     assert_output --partial "--title chore(agents): commit memories and lessons learned"
-    assert_output --partial "--repo GET-E/consumer"
+    assert_output --partial "--repo <ORG>/consumer"
     assert_output --partial "--head feat/x"
     assert_output --partial "session memories stay on a local branch no one reviews"
     refute_output --partial "api graphql"
 }
 
 @test "--type global-memories opens against the dev-bot repository" {
-    make_dev_bot_root GET-E/dev-bot
-    export REMOTE_URL="git@github.com:GET-E/dev-bot.git"
+    make_dev_bot_root "<ORG>/dev-bot"
+    export REMOTE_URL="git@github.com:<ORG>/dev-bot.git"
 
     run bash "$TOOL" --type global-memories --cwd "$BATS_TEST_TMPDIR"
     assert_success
-    assert_output --partial '"repo": "GET-E/dev-bot"'
+    assert_output --partial '"repo": "<ORG>/dev-bot"'
     run cat "$CALLS"
     assert_output --partial "--title chore(global-memories): commit global memories and lessons learned"
     assert_output --partial "global lessons accumulate untracked in the toolkit"
@@ -314,13 +314,13 @@ make_dev_bot_root() {
 }
 
 @test "--type refuses a push remote that is not the pull request's repository" {
-    make_dev_bot_root GET-E/dev-bot
-    export REMOTE_URL="git@github.com:GET-E/consumer.git"
+    make_dev_bot_root "<ORG>/dev-bot"
+    export REMOTE_URL="git@github.com:<ORG>/consumer.git"
 
     run bash "$TOOL" --type global-memories --cwd "$BATS_TEST_TMPDIR"
     assert_equal "$status" 1
-    assert_output --partial "get-e/consumer"
-    assert_output --partial "get-e/dev-bot"
+    assert_output --partial "<org>/consumer"
+    assert_output --partial "<org>/dev-bot"
     run cat "$CALLS"
     refute_output --partial "git push"
     refute_output --partial "gh pr create"
@@ -328,12 +328,12 @@ make_dev_bot_root() {
 
 @test "--type creates against an explicit --repo the remote matches" {
     make_dev_bot_root
-    export REMOTE_URL="git@github.com:GET-E/other.git"
+    export REMOTE_URL="git@github.com:<ORG>/other.git"
 
-    run bash "$TOOL" --type global-memories --cwd "$BATS_TEST_TMPDIR" --repo GET-E/other
+    run bash "$TOOL" --type global-memories --cwd "$BATS_TEST_TMPDIR" --repo "<ORG>/other"
     assert_success
     run cat "$CALLS"
-    assert_output --partial "--repo GET-E/other"
+    assert_output --partial "--repo <ORG>/other"
 }
 
 @test "--type appends to the standing pull request already on this branch" {
@@ -399,8 +399,8 @@ make_dev_bot_root() {
 }
 
 @test "--remote pushes to the named remote and is checked against the repo" {
-    make_dev_bot_root GET-E/dev-bot
-    export REMOTE_URL="git@github.com:GET-E/dev-bot.git"
+    make_dev_bot_root "<ORG>/dev-bot"
+    export REMOTE_URL="git@github.com:<ORG>/dev-bot.git"
 
     run bash "$TOOL" --type global-memories --cwd "$BATS_TEST_TMPDIR" --remote upstream
     assert_success
@@ -493,15 +493,15 @@ make_dev_bot_root() {
     unset DEV_BOT_ROOT
     local toolkit="$BATS_TEST_TMPDIR/toolkit"
     mkdir -p "$toolkit/src/agentic/github/tools" "$toolkit/.git"
-    printf 'GET-E/dev-bot\n' >"$toolkit/.stub-slug"
+    printf '<ORG>/dev-bot\n' >"$toolkit/.stub-slug"
     cp "$MODULE_DIR/tools/gh-pr-open.py" "$toolkit/src/agentic/github/tools/"
     # A caller repo that is not dev-bot: the fallback would refuse this call.
-    export REPO_SLUG="GET-E/consumer"
-    export REMOTE_URL="git@github.com:GET-E/dev-bot.git"
+    export REPO_SLUG="<ORG>/consumer"
+    export REMOTE_URL="git@github.com:<ORG>/dev-bot.git"
 
     run python3 "$toolkit/src/agentic/github/tools/gh-pr-open.py" --type global-memories --cwd "$BATS_TEST_TMPDIR"
     assert_success
-    assert_output --partial '"repo": "GET-E/dev-bot"'
+    assert_output --partial '"repo": "<ORG>/dev-bot"'
 }
 
 @test "--type refuses a draft standing pull request" {
@@ -531,8 +531,8 @@ make_dev_bot_root() {
 }
 
 @test "--type compares the remote's host, not just its owner and name" {
-    make_dev_bot_root GET-E/dev-bot
-    export REMOTE_URL="git@gitlab.com:GET-E/dev-bot.git"
+    make_dev_bot_root "<ORG>/dev-bot"
+    export REMOTE_URL="git@gitlab.com:<ORG>/dev-bot.git"
 
     run bash "$TOOL" --type global-memories --cwd "$BATS_TEST_TMPDIR"
     assert_equal "$status" 1
@@ -542,13 +542,13 @@ make_dev_bot_root() {
 }
 
 @test "--type validates the push URL, not the fetch URL" {
-    make_dev_bot_root GET-E/dev-bot
-    export REMOTE_URL="git@github.com:GET-E/dev-bot.git"
-    export PUSH_URL="git@github.com:GET-E/elsewhere.git"
+    make_dev_bot_root "<ORG>/dev-bot"
+    export REMOTE_URL="git@github.com:<ORG>/dev-bot.git"
+    export PUSH_URL="git@github.com:<ORG>/elsewhere.git"
 
     run bash "$TOOL" --type global-memories --cwd "$BATS_TEST_TMPDIR"
     assert_equal "$status" 1
-    assert_output --partial "get-e/elsewhere"
+    assert_output --partial "<org>/elsewhere"
     run cat "$CALLS"
     refute_output --partial "git push"
 }

@@ -3,14 +3,14 @@ date: 2026-11-11
 keywords: ["composer", "dev-tools", "prefer-dist", "private-repo", "no-install"]
 ---
 
-# Bumping a private VCS package (get-e/dev-tools) in a downstream project
+# Bumping a private VCS package (<ORG>/dev-tools) in a downstream project
 
 ## The command
 
-Run `composer require --dev "get-e/dev-tools:^X.Y.Z" -W` inside the project's app container.
+Run `composer require --dev "<ORG>/dev-tools:^X.Y.Z" -W` inside the project's app container.
 
 - A plain `composer require` (no `--dev`) moves the package from `require-dev` to `require`, and
-  `composer-dependency-analyser` then fails with `Found 1 unused dependency: get-e/dev-tools`.
+  `composer-dependency-analyser` then fails with `Found 1 unused dependency: <ORG>/dev-tools`.
 - `-W` (`--with-all-dependencies`) is required when the project's lock pins a transitive dependency
   that the new version constrains; without it composer refuses and tells you to use `-W`.
 - When the image lacks `ext-zip` (no libzip), add `--ignore-platform-req=ext-zip` so composer can
@@ -18,7 +18,7 @@ Run `composer require --dev "get-e/dev-tools:^X.Y.Z" -W` inside the project's ap
 
 ## CI: `--prefer-dist` cannot download private repos
 
-Regenerating the lock adds GitHub zipball `dist` URLs for `get-e/*` and `phparkitect/*`. A CI job
+Regenerating the lock adds GitHub zipball `dist` URLs for `<ORG>/*` and `phparkitect/*`. A CI job
 running `composer install --prefer-dist` without a GitHub token gets HTTP 404 on those zipballs (the
 composer cache masks it until the lock hash changes). The repos' SSH deploy keys are already set up,
 so install the private packages from source and drop `--prefer-dist` (it overrides
@@ -26,7 +26,7 @@ so install the private packages from source and drop `--prefer-dist` (it overrid
 
 ```yaml
 run: |
-  composer config preferred-install.'get-e/*' source
+  composer config preferred-install.'<ORG>/*' source
   composer config preferred-install.'phparkitect/*' source
   composer install --no-ansi --no-progress --no-interaction
 ```

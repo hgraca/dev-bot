@@ -61,10 +61,10 @@ describe("parseManagedProjects", () => {
 
     test("maps paths to name, path and runtime directory", () => {
         expect(
-            parseManagedProjects({ projects: ["/gete/core", "/gete/dev-bot"] }),
+            parseManagedProjects({ projects: ["/<ORG>/core", "/<ORG>/dev-bot"] }),
         ).toEqual([
-            { name: "core", path: "/gete/core", devbotDir: ".agents" },
-            { name: "dev-bot", path: "/gete/dev-bot", devbotDir: ".agents" },
+            { name: "core", path: "/<ORG>/core", devbotDir: ".agents" },
+            { name: "dev-bot", path: "/<ORG>/dev-bot", devbotDir: ".agents" },
         ]);
     });
 
@@ -72,14 +72,14 @@ describe("parseManagedProjects", () => {
         expect(
             parseManagedProjects({
                 devbot_dir: ".devbot",
-                projects: ["/gete/core"],
+                projects: ["/<ORG>/core"],
             }),
-        ).toEqual([{ name: "core", path: "/gete/core", devbotDir: ".devbot" }]);
+        ).toEqual([{ name: "core", path: "/<ORG>/core", devbotDir: ".devbot" }]);
     });
 
     test("drops a trailing slash", () => {
-        expect(parseManagedProjects({ projects: ["/gete/core/"] })).toEqual([
-            { name: "core", path: "/gete/core", devbotDir: ".agents" },
+        expect(parseManagedProjects({ projects: ["/<ORG>/core/"] })).toEqual([
+            { name: "core", path: "/<ORG>/core", devbotDir: ".agents" },
         ]);
     });
 
@@ -87,13 +87,13 @@ describe("parseManagedProjects", () => {
         expect(() =>
             parseManagedProjects({
                 devbot_dir: "../etc",
-                projects: ["/gete/core"],
+                projects: ["/<ORG>/core"],
             }),
         ).toThrow(/relative path without/);
         expect(() =>
             parseManagedProjects({
                 devbot_dir: "/etc",
-                projects: ["/gete/core"],
+                projects: ["/<ORG>/core"],
             }),
         ).toThrow(/relative path without/);
     });
@@ -102,15 +102,15 @@ describe("parseManagedProjects", () => {
         expect(
             parseManagedProjects({
                 devbot_dir: ".state/autobot",
-                projects: ["/gete/core"],
+                projects: ["/<ORG>/core"],
             }),
         ).toEqual([
-            { name: "core", path: "/gete/core", devbotDir: ".state/autobot" },
+            { name: "core", path: "/<ORG>/core", devbotDir: ".state/autobot" },
         ]);
     });
 
     test("rejects a non-array projects value", () => {
-        expect(() => parseManagedProjects({ projects: "/gete/core" })).toThrow(
+        expect(() => parseManagedProjects({ projects: "/<ORG>/core" })).toThrow(
             /"projects" must be an array/,
         );
     });

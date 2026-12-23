@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Domain;
+namespace PokeParser\Test\Domain;
 
-use Gete\PokeParser\Domain\GrowthRateReference;
+use PokeParser\Domain\GrowthRateReference;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Domain\GrowthRateReference
+ * @covers \PokeParser\Domain\GrowthRateReference
  */
 final class GrowthRateReferenceTest extends TestCase
 {

@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Application;
+namespace PokeParser\Application;
 
-use Gete\PokeParser\Domain\GrowthRateReference;
-use Gete\PokeParser\Domain\GrowthRateLevelTable;
+use PokeParser\Domain\GrowthRateReference;
+use PokeParser\Domain\GrowthRateLevelTable;
 
 interface GrowthRateLevelProvider
 {

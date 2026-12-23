@@ -1,10 +1,10 @@
 ---
 date: 2026-08-31
 keywords: ["php", "message-bus", "phpunit", "test-harness", "dispatch"]
-trigger-on: ["get-e-message-bus-test-harness"]
+trigger-on: ["<ORG>-message-bus-test-harness"]
 ---
 
-## get-e/message-bus test harness records commands instead of executing them — assert the dispatch, not the DB
+## <ORG>/message-bus test harness records commands instead of executing them — assert the dispatch, not the DB
 
 `MessageBusTestCaseTrait::setUpMessageBus()` wraps the container's `CommandDispatcher` (and `EventDispatcher`) in a recording decorator: commands are **logged, not executed** (the "nested messages logged but not executed" behavior). Consequences for tests that drive the bus through a CLI command or HTTP controller:
 

@@ -26,8 +26,8 @@ BASE = '''{
       "AWS_SECRET_ACCESS_KEY": "${AWS_SECRET}"
     },
     "clusters": [
-      { "name": "gete", "context": "gete-prod-ro", "region": "eu-central-1" },
-      { "name": "gete-dev", "context": "gete-staging-rw", "region": "eu-central-1" }
+      { "name": "<ORG>", "context": "<ORG>-prod-ro", "region": "eu-central-1" },
+      { "name": "<ORG>-dev", "context": "<ORG>-staging-rw", "region": "eu-central-1" }
     ]
   },
   "datasources": {
@@ -58,12 +58,12 @@ class MigrateTest(unittest.TestCase):
     def test_up_keys_the_catalogue_by_cluster_and_names_it(self):
         self.assertTrue(migrate(self.path))
         clusters = load_jsonc(self.path)["kubectl"]["clusters"]
-        self.assertEqual(sorted(clusters), ["gete", "gete-dev"])
+        self.assertEqual(sorted(clusters), ["<ORG>", "<ORG>-dev"])
         self.assertEqual(
-            clusters["gete"],
+            clusters["<ORG>"],
             {
-                "name": "gete",
-                "context": "gete-prod-ro",
+                "name": "<ORG>",
+                "context": "<ORG>-prod-ro",
                 "region": "eu-central-1",
             },
         )
@@ -87,8 +87,8 @@ class MigrateTest(unittest.TestCase):
         self.assertTrue(migrate(self.path, down=True))
         clusters = load_jsonc(self.path)["kubectl"]["clusters"]
         self.assertIsInstance(clusters, list)
-        self.assertEqual([entry["name"] for entry in clusters], ["gete", "gete-dev"])
-        self.assertEqual(clusters[1]["context"], "gete-staging-rw")
+        self.assertEqual([entry["name"] for entry in clusters], ["<ORG>", "<ORG>-dev"])
+        self.assertEqual(clusters[1]["context"], "<ORG>-staging-rw")
 
     def test_round_trip_restores_the_original(self):
         original = load_jsonc(self.path)
@@ -101,29 +101,29 @@ class MigrateTest(unittest.TestCase):
         # only `name`, and that is the AWS cluster — the functional one.
         self._write(
             '{\n  "kubectl": {\n    "clusters": {\n'
-            '      "get-e-prd": { "name": "gete-prd", "context": "gete-prod-ro" }\n'
+            '      "<ORG>-prd": { "name": "<ORG>-prd", "context": "<ORG>-prod-ro" }\n'
             "    }\n  }\n}\n"
         )
         migrate(self.path, down=True)
         entry = load_jsonc(self.path)["kubectl"]["clusters"][0]
-        self.assertEqual(entry["name"], "gete-prd")
+        self.assertEqual(entry["name"], "<ORG>-prd")
 
     def test_down_rewrites_project_selections_to_the_aws_name(self):
         # The selection lists keys; after the downgrade the key no longer exists.
         project = os.path.join(self.tmp.name, ".devbot.project.jsonc")
         self._write(
             '{\n  "kubectl": {\n    "clusters": {\n'
-            '      "get-e-prd": { "name": "gete-prd", "region": "eu-central-1" },\n'
-            '      "get-e-stg": { "name": "gete-stg", "region": "eu-central-1" }\n'
+            '      "<ORG>-prd": { "name": "<ORG>-prd", "region": "eu-central-1" },\n'
+            '      "<ORG>-stg": { "name": "<ORG>-stg", "region": "eu-central-1" }\n'
             "    }\n  }\n}\n"
         )
         with open(project, "w", encoding="utf-8") as handle:
-            handle.write('{\n  "kubectl": ["get-e-prd", "unrelated"]\n}\n')
+            handle.write('{\n  "kubectl": ["<ORG>-prd", "unrelated"]\n}\n')
 
         migrate(self.path, down=True, projects=[project])
 
         self.assertEqual(
-            load_jsonc(project)["kubectl"], ["gete-prd", "unrelated"]
+            load_jsonc(project)["kubectl"], ["<ORG>-prd", "unrelated"]
         )
 
     def test_up_leaves_project_selections_alone(self):
@@ -131,18 +131,18 @@ class MigrateTest(unittest.TestCase):
         # keep working unchanged across the upgrade.
         project = os.path.join(self.tmp.name, ".devbot.project.jsonc")
         with open(project, "w", encoding="utf-8") as handle:
-            handle.write('{\n  "kubectl": ["gete"]\n}\n')
+            handle.write('{\n  "kubectl": ["<ORG>"]\n}\n')
 
         migrate(self.path, projects=[project])
 
-        self.assertEqual(load_jsonc(project)["kubectl"], ["gete"])
+        self.assertEqual(load_jsonc(project)["kubectl"], ["<ORG>"])
 
     def test_down_fails_when_a_project_config_cannot_be_read(self):
         # Reporting success after rewriting the catalogue while a selection was
         # left on a now-missing key leaves the two configs inconsistent.
         project = os.path.join(self.tmp.name, ".devbot.project.jsonc")
         with open(project, "w", encoding="utf-8") as handle:
-            handle.write('{ "kubectl": ["gete"],, }\n')
+            handle.write('{ "kubectl": ["<ORG>"],, }\n')
         migrate(self.path)
 
         with self.assertRaises(ValueError):
@@ -154,9 +154,9 @@ class MigrateTest(unittest.TestCase):
         good = os.path.join(self.tmp.name, "good.jsonc")
         bad = os.path.join(self.tmp.name, "bad.jsonc")
         with open(good, "w", encoding="utf-8") as handle:
-            handle.write('{ "kubectl": ["gete"] }\n')
+            handle.write('{ "kubectl": ["<ORG>"] }\n')
         with open(bad, "w", encoding="utf-8") as handle:
-            handle.write('{ "kubectl": ["gete"],, }\n')
+            handle.write('{ "kubectl": ["<ORG>"],, }\n')
         good_before = open(good, encoding="utf-8").read()
         migrate(self.path)
 
@@ -170,7 +170,7 @@ class MigrateTest(unittest.TestCase):
         # object form, so a retry still has the mapping it needs.
         project = os.path.join(self.tmp.name, ".devbot.project.jsonc")
         with open(project, "w", encoding="utf-8") as handle:
-            handle.write('{ "kubectl": ["gete"],, }\n')
+            handle.write('{ "kubectl": ["<ORG>"],, }\n')
         migrate(self.path)
         before = self._text()
 
@@ -187,7 +187,7 @@ class MigrateTest(unittest.TestCase):
             handle.write(b"\xef\xbb\xbf" + raw)
         self.assertTrue(migrate(self.path))
         clusters = load_jsonc(self.path)["kubectl"]["clusters"]
-        self.assertEqual(sorted(clusters), ["gete", "gete-dev"])
+        self.assertEqual(sorted(clusters), ["<ORG>", "<ORG>-dev"])
 
     def test_the_rewrite_keeps_the_config_mode(self):
         os.chmod(self.path, 0o600)
@@ -215,13 +215,13 @@ class MigrateTest(unittest.TestCase):
         self._write(
             "{\n  \"kubectl\": {\n    \"clusters\": [\n"
             "      // production, read-only\n"
-            "      { \"name\": \"gete\", \"region\": \"eu-central-1\" }\n"
+            "      { \"name\": \"<ORG>\", \"region\": \"eu-central-1\" }\n"
             "    ]\n  }\n}\n"
         )
         self.assertTrue(migrate(self.path))
         self.assertEqual(
             load_jsonc(self.path)["kubectl"]["clusters"],
-            {"gete": {"name": "gete", "region": "eu-central-1"}},
+            {"<ORG>": {"name": "<ORG>", "region": "eu-central-1"}},
         )
 
 

@@ -6,7 +6,7 @@ aliases: ["copilot reviewed the old commit", "review on previous head", "stale c
 
 ## After a force-push, a Copilot review can land on the previous head
 
-Requesting a review on a force-pushed branch does not guarantee it reviews the current head: the review carries the commit it was actually generated from, and that can be the pre-push SHA. Observed on GET-E/dev-bot#50 — the fourth review was recorded against `5bdf017` while the PR head had already moved to `e569bc19`, so it re-raised a finding that was fixed on the newer head and added three false positives about the new code.
+Requesting a review on a force-pushed branch does not guarantee it reviews the current head: the review carries the commit it was actually generated from, and that can be the pre-push SHA. Observed on <ORG>/dev-bot#50 — the fourth review was recorded against `5bdf017` while the PR head had already moved to `e569bc19`, so it re-raised a finding that was fixed on the newer head and added three false positives about the new code.
 
 Check `commit_id` before acting on findings:
 

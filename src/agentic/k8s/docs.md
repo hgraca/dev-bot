@@ -43,9 +43,9 @@ name is guessable — resolve them with `devbot kctl` rather than listing the
 directory.
 
 The context names come from each catalogue entry's `context` field. In the
-default catalogue that is `gete-prod-ro` (read-only production) and
-`gete-staging-rw` (staging); the identity lands in the `gete-agents-readonly` and
-`gete-agents-writer` groups. **Do not use `~/.kube/config`** — its contexts are
+default catalogue that is `<ORG>-prod-ro` (read-only production) and
+`<ORG>-staging-rw` (staging); the identity lands in the `<ORG>-agents-readonly` and
+`<ORG>-agents-writer` groups. **Do not use `~/.kube/config`** — its contexts are
 SSO exec contexts that expire; these use the devbot profile.
 
 ### MCP servers — one per cluster
@@ -120,8 +120,8 @@ The generated config is **not** merged into `~/.kube/config`. For human
 inspection, point kubectl at the generated file explicitly:
 
 ```sh
-devbot kctl env ~/Development/Get-e/core   # prints the KUBECONFIG path
-kubectl --kubeconfig <path> --context gete-staging-rw get pods -n core
+devbot kctl env ~/Development/<ORG>/core   # prints the KUBECONFIG path
+kubectl --kubeconfig <path> --context <ORG>-staging-rw get pods -n core
 ```
 
 The files are rendered, not read live: after changing the project's `kubectl`

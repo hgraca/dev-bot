@@ -2,16 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Application;
+namespace PokeParser\Test\Application;
 
-use Gete\PokeParser\Application\PokemonDataResult;
-use Gete\PokeParser\Domain\GrowthRateReference;
-use Gete\PokeParser\Domain\PokemonName;
-use Gete\PokeParser\Domain\Species;
+use PokeParser\Application\PokemonDataResult;
+use PokeParser\Domain\GrowthRateReference;
+use PokeParser\Domain\PokemonName;
+use PokeParser\Domain\Species;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Application\PokemonDataResult
+ * @covers \PokeParser\Application\PokemonDataResult
  */
 final class PokemonDataResultTest extends TestCase
 {

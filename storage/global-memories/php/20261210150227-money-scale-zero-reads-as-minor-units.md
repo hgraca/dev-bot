@@ -6,7 +6,7 @@ aliases: ["100x money error", "scale zero means cents", "ofMinor trap"]
 
 ## `new Money(new Number(80), EUR)` is **0.80** — a scale-0 amount is read as minor units
 
-`GetE\PhpOverlay\Finance\Money::__construct` branches on `hasDecimals()`: a `Number` with scale 0
+`<ORG>\PhpOverlay\Finance\Money::__construct` branches on `hasDecimals()`: a `Number` with scale 0
 goes to `BrickMoney::ofMinor(...)`, so `80` means 80 cents. Measured: `Money(Number(80), EUR)` is
 `0.80`, `Money(Number("80.00"), EUR)` is `80.00`, and both are `80` in a zero-decimal currency such
 as JPY.

@@ -36,7 +36,7 @@
   "kubectl": [],
   // JiraBot: works Jira tickets labelled `auto-bot` to an open pull request.
   // Instead of the block below, name a profile declared in .devbot.global.jsonc:
-  //   "jirabot": "gete-jira"
+  //   "jirabot": "<ORG>-jira"
   // An all-defaults block does nothing; omit the key when this project works no tickets.
   "jirabot": {
     "poll_jira": false,
@@ -49,7 +49,7 @@
     "jira_assignees": []
   },
   // SlackBot: recurring agent tasks, talking to one person over Slack.
-  //   "slackbot": "gete-slack"
+  //   "slackbot": "<ORG>-slack"
   "slackbot": {
     "poll_slack": false,
     // Both or neither.

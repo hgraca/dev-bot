@@ -398,7 +398,7 @@ _migrate_legacy() {
 # Index of the cluster whose catalogue name the project name names, or -1.
 # The name decides, not the position: every project lists the same clusters in
 # the same order, so position says nothing about which one it works on. The
-# longest match wins (`gete-dev` over `gete`); -1 hands the caller its
+# longest match wins (`<ORG>-dev` over `<ORG>`); -1 hands the caller its
 # first-rendered fallback.
 #
 # Args: <project-name> <cluster-name>...

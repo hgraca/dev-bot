@@ -605,10 +605,10 @@ lives here, not in the module, and a project overrides it with the same node.
 
 ```jsonc
 // .devbot.global.jsonc — machine default (seeded by the 1.28.0 migration)
-"signoz": { "mcp_url": "https://mcp-signoz.get-e.com/mcp" }
+"signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" }
 
 // .devbot.project.jsonc — point one project elsewhere
-"signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" }
+"signoz": { "mcp_url": "https://signoz-mcp.staging.internal.example/mcp" }
 ```
 
 `mcp_url` is the whole endpoint the harness dials. The module's canonical
@@ -894,12 +894,12 @@ kubectl itself.
   "clusters": {
     "k8s-prod": { "name": "k8s-prod", "context": "k8s-prod-ro", "region": "eu-central-1" },
     "k8s-stg": { "name": "k8s-stg", "context": "k8s-stg-rw", "region": "eu-central-1" },
-    "get-e-prd": { "name": "gete-prd", "context": "gete-prod-ro", "region": "eu-central-1" }
+    "<ORG>-prd": { "name": "<ORG>-prd", "context": "<ORG>-prod-ro", "region": "eu-central-1" }
   }
 }
 
 // .devbot.project.jsonc — opt in by catalogue key; nothing is rendered without it
-"kubectl": ["k8s-prod", "k8s-stg", "get-e-prd"]
+"kubectl": ["k8s-prod", "k8s-stg", "<ORG>-prd"]
 ```
 
 **Key or AWS name.** The key is what this config and everything generated from it
@@ -908,8 +908,8 @@ the `devbot-<key>` user, the context fallback, and the entry the project
 selection lists. The `name` field is the **AWS EKS cluster name** — the string
 `aws eks describe-cluster --name` and `aws eks get-token --cluster-name`
 receive. Both are required: the key names the tool, `name` names the cluster at
-AWS, and a config may rename either without touching the other — `"get-e-prd":
-{ "name": "gete-prd" }` publishes `kctl-get-e-prd` for the `gete-prd` cluster.
+AWS, and a config may rename either without touching the other — `"<ORG>-prd":
+{ "name": "<ORG>-prd" }` publishes `kctl-<ORG>-prd` for the `<ORG>-prd` cluster.
 The pre-1.20.0 array form is rejected by name — `devbot update` migrates it,
 where its single `name` becomes both the key and `name`, so no `kctl-*` server
 changes its name across the upgrade.

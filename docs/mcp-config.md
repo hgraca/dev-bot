@@ -119,7 +119,7 @@ Gateways bind `127.0.0.1` only (never exposed off the machine), in the `18500–
 | 18520+ | `datasources` sidecars — one per `opensearch`/`s3` datasource, allocated by sorted name |
 
 SigNoz is no longer one of them: its MCP server runs in the SigNoz stack itself and the harness
-connects to `https://mcp-signoz.get-e.com/mcp`, so port `18502` is retired and no container is
+connects to the endpoint set in `signoz.mcp_url`, so port `18502` is retired and no container is
 started for that module. The endpoint is the `signoz.mcp_url` node in the project or global config
 (see [`signoz`](/configuration#signoz)) — the module itself carries no literal.
 

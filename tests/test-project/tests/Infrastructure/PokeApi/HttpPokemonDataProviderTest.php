@@ -2,15 +2,15 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Infrastructure\PokeApi;
+namespace PokeParser\Test\Infrastructure\PokeApi;
 
-use Gete\PokeParser\Application\PokemonDataResult;
-use Gete\PokeParser\Domain\PokemonName;
-use Gete\PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider;
+use PokeParser\Application\PokemonDataResult;
+use PokeParser\Domain\PokemonName;
+use PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider
+ * @covers \PokeParser\Infrastructure\PokeApi\HttpPokemonDataProvider
  */
 final class HttpPokemonDataProviderTest extends TestCase
 {

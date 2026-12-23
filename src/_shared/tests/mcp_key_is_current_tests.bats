@@ -298,7 +298,7 @@ JSONC_EOF
     "signoz": {
       "type": "stdio",
       "command": ["signoz-mcp-server"],
-      "env": { "SIGNOZ_URL": "https://signoz.get-e.com", "SIGNOZ_API_KEY": "{env:SIGNOZ_AUTH_TOKEN}" }
+      "env": { "SIGNOZ_URL": "https://signoz.<ORG>.com", "SIGNOZ_API_KEY": "{env:SIGNOZ_AUTH_TOKEN}" }
     }
   }
 }
@@ -309,7 +309,7 @@ JSON_EOF
 {
   "mcp": {
     "signoz": { "type": "local", "command": ["signoz-mcp-server"], "environment": {
-      "SIGNOZ_URL": "https://signoz.get-e.com", "SIGNOZ_API_KEY": "{env:SIGNOZ_AUTH_TOKEN}" } }
+      "SIGNOZ_URL": "https://signoz.<ORG>.com", "SIGNOZ_API_KEY": "{env:SIGNOZ_AUTH_TOKEN}" } }
   }
 }
 JSONC_EOF
@@ -322,7 +322,7 @@ JSONC_EOF
 {
   "mcpServers": {
     "signoz": { "type": "stdio", "command": "signoz-mcp-server", "env": {
-      "SIGNOZ_URL": "https://signoz.get-e.com", "SIGNOZ_API_KEY": "${SIGNOZ_AUTH_TOKEN}" } }
+      "SIGNOZ_URL": "https://signoz.<ORG>.com", "SIGNOZ_API_KEY": "${SIGNOZ_AUTH_TOKEN}" } }
   }
 }
 JSONC_EOF
@@ -333,7 +333,7 @@ JSONC_EOF
   cat > "$WORK/signoz-claude-noenv.json" <<'JSONC_EOF'
 {
   "mcpServers": {
-    "signoz": { "type": "stdio", "command": "signoz-mcp-server", "env": { "SIGNOZ_URL": "https://signoz.get-e.com" } }
+    "signoz": { "type": "stdio", "command": "signoz-mcp-server", "env": { "SIGNOZ_URL": "https://signoz.<ORG>.com" } }
   }
 }
 JSONC_EOF

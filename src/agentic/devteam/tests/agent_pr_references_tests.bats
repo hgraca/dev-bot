@@ -37,11 +37,23 @@ setup() {
 @test "the rule mandates the owner/repo#number markdown link, never a bare handle" {
   local flat
   for flat in "${DEVBOOT_FLAT}" "${TEAMLEAD_FLAT}"; do
-    run grep -qF '[GET-E/dev-bot#109](https://github.com/GET-E/dev-bot/pull/109)' "${flat}"
+    run grep -qF '[<ORG>/dev-bot#109](https://github.com/<ORG>/dev-bot/pull/109)' "${flat}"
     assert_success
     run grep -qF 'never a bare number' "${flat}"
     assert_success
     run grep -qF 'or a naked URL' "${flat}"
+    assert_success
+  done
+}
+
+@test "the example's owner/repo is a placeholder, taken from the repository's remote" {
+  local flat
+  for flat in "${DEVBOOT_FLAT}" "${TEAMLEAD_FLAT}"; do
+    run grep -qF '`<ORG>` is a placeholder' "${flat}"
+    assert_success
+    run grep -qF 'git remote -v' "${flat}"
+    assert_success
+    run grep -qF 'never copied from this example' "${flat}"
     assert_success
   done
 }

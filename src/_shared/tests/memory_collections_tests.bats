@@ -324,7 +324,7 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
 @test "polyrepo: a polyrepo session's child resolves its collections from the polyrepo" {
   local poly="$SANDBOX_DIR/poly" child="$SANDBOX_DIR/child"
   mkdir -p "$poly" "$child"
-  printf '{ "project_name": "Get-e", "workspace": { "type": "polyrepo" }, "devbot_dir": ".shared", "memory_collections": { "notes": { "path": "/poly/notes" } } }\n' \
+  printf '{ "project_name": "<ORG>", "workspace": { "type": "polyrepo" }, "devbot_dir": ".shared", "memory_collections": { "notes": { "path": "/poly/notes" } } }\n' \
     > "$poly/.devbot.project.jsonc"
   printf '{ "project_name": "child", "devbot_dir": ".child", "memory_collections": { "notes": { "path": "/child/notes" } } }\n' \
     > "$child/.devbot.project.jsonc"
@@ -340,7 +340,7 @@ print(",".join(c["key"] for c in json.load(sys.stdin)["collections"]))
 @test "polyrepo: a session in the child uses the child's own collections" {
   local poly="$SANDBOX_DIR/poly" child="$SANDBOX_DIR/child"
   mkdir -p "$poly" "$child"
-  printf '{ "project_name": "Get-e", "workspace": { "type": "polyrepo" }, "devbot_dir": ".shared", "memory_collections": { "notes": { "path": "/poly/notes" } } }\n' \
+  printf '{ "project_name": "<ORG>", "workspace": { "type": "polyrepo" }, "devbot_dir": ".shared", "memory_collections": { "notes": { "path": "/poly/notes" } } }\n' \
     > "$poly/.devbot.project.jsonc"
   printf '{ "project_name": "child", "devbot_dir": ".child", "memory_collections": { "notes": { "path": "/child/notes" } } }\n' \
     > "$child/.devbot.project.jsonc"

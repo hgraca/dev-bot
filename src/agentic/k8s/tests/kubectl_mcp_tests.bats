@@ -90,14 +90,14 @@ setup() {
   assert_success
 
   # Both describe queries carry the AWS cluster name.
-  assert_equal "$(grep -c -- '--name gete-prd' "$BATS_TEST_TMPDIR/aws-describe.log")" 2
+  assert_equal "$(grep -c -- '--name acme-prd' "$BATS_TEST_TMPDIR/aws-describe.log")" 2
 
   # The key names the server, the manifest group and what kctl.sh resolves.
-  run jq -r '.mcp | keys[0]' "$(runtime_manifest gete)"
-  assert_output "kctl-gete"
-  run jq -r '.mcp."kctl-gete".command[2]' "$(runtime_manifest gete)"
-  assert_output --partial "kctl-mcp.sh gete"
-  refute [ -e "$(harness_manifest gete-prd)" ]
+  run jq -r '.mcp | keys[0]' "$(runtime_manifest "acme")"
+  assert_output "kctl-acme"
+  run jq -r '.mcp."kctl-acme".command[2]' "$(runtime_manifest "acme")"
+  assert_output --partial "kctl-mcp.sh acme"
+  refute [ -e "$(harness_manifest "acme"-prd)" ]
 }
 
 @test "a renamed entry renders the key as the kubeconfig cluster object" {
@@ -108,10 +108,10 @@ setup() {
 
   assert_success
   run grep -E '^  - name: ' "$KUBECONFIG_FILE"
-  assert_output --partial "- name: gete"
-  refute_output --partial "- name: gete-prd"
+  assert_output --partial "- name: acme"
+  refute_output --partial "- name: acme-prd"
   run grep current-context "$KUBECONFIG_FILE"
-  assert_output --partial "current-context: gete-prod-ro"
+  assert_output --partial "current-context: acme-prod-ro"
 }
 
 @test "a renamed entry's exec args name the AWS cluster, not the label" {
@@ -124,7 +124,7 @@ setup() {
 
   assert_success
   run grep -o 'args: \[[^]]*\]' "$KUBECONFIG_FILE"
-  assert_output --partial '"eu-central-1", "gete-prd"'
+  assert_output --partial '"eu-central-1", "acme-prd"'
 }
 
 @test "a catalogue key that is not a plain name is refused before it is published" {
@@ -190,12 +190,12 @@ JSONC
   "kubectl": {
     "profile": "devbot-agent",
     "credential_env": { "AWS_ACCESS_KEY_ID": "${AWS_KEY}" },
-    "clusters": { "gete-prd": { "name": "team: prod", "region": "eu-central-1" } }
+    "clusters": { "acme-prd": { "name": "team: prod", "region": "eu-central-1" } }
   }
 }
 JSONC
   cat > "$BATS_TEST_TMPDIR/project/.devbot.project.jsonc" <<'JSONC'
-{ "project_name": "demo", "kubectl": ["gete-prd"] }
+{ "project_name": "demo", "kubectl": ["acme-prd"] }
 JSONC
 
   run bash "$INIT" "$BATS_TEST_TMPDIR/project"
@@ -443,17 +443,17 @@ JSONC
     "profile": "devbot-agent",
     "credential_env": { "AWS_ACCESS_KEY_ID": "${AWS_KEY}" },
     "clusters": {
-      "get-e-prd": { "name": "gete-prd", "region": "eu-central-1" },
-      "get-e-stg": { "name": "gete-stg", "region": "eu-central-1" }
+      "acme-prd": { "name": "acme-prod-eu", "region": "eu-central-1" },
+      "acme-stg": { "name": "acme-staging-eu", "region": "eu-central-1" }
     }
   }
 }
 JSONC
   cat > "$BATS_TEST_TMPDIR/project/.devbot.project.jsonc" <<'JSONC'
-{ "project_name": "acme-get-e-prd", "kubectl": ["get-e-stg"] }
+{ "project_name": "my-acme-prd", "kubectl": ["acme-stg"] }
 JSONC
 
   run bash "$INIT" "$BATS_TEST_TMPDIR/project"
 
-  assert_output --partial "names cluster 'get-e-prd', which this project does not select"
+  assert_output --partial "names cluster 'acme-prd', which this project does not select"
 }

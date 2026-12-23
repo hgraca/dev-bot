@@ -23,4 +23,4 @@ Assert the extraction stops where it should — `grep -qF 'Vault cold-start prot
 
 ## Pin clauses, not just vocabulary
 
-Naming the four verbs proves the probe is mentioned; it does not prove it still requires a non-zero count, a file under the project, a source body, a single retry, or the two verdicts. Copilot's remote rounds on GET-E/dev-bot#246 made this point three times in three different shapes — each round was a narrower version of "the test pins words, not behaviour". Listing the behavioural clauses in the assertion loop closes all three at once.
+Naming the four verbs proves the probe is mentioned; it does not prove it still requires a non-zero count, a file under the project, a source body, a single retry, or the two verdicts. Copilot's remote rounds on <ORG>/dev-bot#246 made this point three times in three different shapes — each round was a narrower version of "the test pins words, not behaviour". Listing the behavioural clauses in the assertion loop closes all three at once.

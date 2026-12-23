@@ -1,12 +1,12 @@
 ---
 date: 2026-08-31
-keywords: ["php", "phparkitect", "get-e-dev-tools", "controller-test", "module-decoupling"]
+keywords: ["php", "phparkitect", "<ORG>-dev-tools", "controller-test", "module-decoupling"]
 trigger-on: ["phparkitect-controller-folder-naming", "phparkitect-core-port-inheritance", "phparkitect-component-decoupling"]
 ---
 
-## PHPArkitect (get-e/dev-tools) rules that bite during ports
+## PHPArkitect (<ORG>/dev-tools) rules that bite during ports
 
-Three PHPArkitect behaviors from `GetE\DevTools\Php\Arkitect\*` that are non-obvious:
+Three PHPArkitect behaviors from `<ORG>\DevTools\Php\Arkitect\*` that are non-obvious:
 
 1. **Controller test-correspondence rule uses naive `str_replace('Controller', 'ControllerTest')` over the whole FQCN** — every occurrence is replaced, so a controller's _folder_ must not contain the substring `Controller`. `App\...\Login\LoginController` → test `Tests\...\Login\LoginControllerTest` (fine); `App\...\SamlAuthController\SamlAuthController` → expected test `Tests\...\SamlAuthControllerTest\SamlAuthControllerTest` (impossible — the folder is rewritten too, and the test→SUT rule then maps back to a non-existent class). Rename the folder to avoid the token (`SamlAuth`).
 

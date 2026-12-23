@@ -67,7 +67,7 @@ Registry:
 // .devbot.global.jsonc
 "kafka_connections": {
   "staging": {
-    "bootstrap_servers": "broker.staging.get-e.local:9092",
+    "bootstrap_servers": "broker.staging.<ORG>.local:9092",
     "auth": {
       "type": "api_key",
       "key": "${DEV_KAFKA_STAGING_USER}",

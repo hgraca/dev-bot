@@ -27,13 +27,13 @@ that can only `sts:AssumeRole` the read-only role:
 # ~/.aws/config
 [profile aws-prod-ro]
 role_arn       = arn:aws:iam::<account-id>:role/ReadOnlyAgent
-source_profile = gete-source
+source_profile = <ORG>-source
 region         = eu-central-1
 ```
 
 ```ini
 # ~/.aws/credentials — the only long-lived secret
-[gete-source]
+[<ORG>-source]
 aws_access_key_id     = ...
 aws_secret_access_key = ...
 ```

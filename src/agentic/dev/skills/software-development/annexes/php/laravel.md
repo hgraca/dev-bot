@@ -150,7 +150,7 @@ every expected recycle, reintroducing the failure the supervisor removed.
 
 Incident 2026-11-19 (POS-348): `positioning-activities` exited every ~20 s on `--max-jobs=1000`;
 kubelet restarted the pod each time, `availableReplicas` flapped, and Argo held the Application's
-sync. Reference implementation and shell test: [GET-E/positioning-activities#447](https://github.com/GET-E/positioning-activities/pull/447).
+sync. A reference implementation and its shell test exist upstream.
 
 ## Do Not
 

@@ -1,13 +1,13 @@
 ---
 name: message-bus
-description: "get-e/message-bus (PHP/Laravel) integration: dispatching commands/events/queries, transaction middleware keys, handler testing patterns, test traits, and generating CQRS use cases (Command/CommandHandler/Validator + tests). Read this annex when working with this project's message bus; the stack-independent rules are in annexes/system-design/message-bus.md."
+description: "<ORG>/message-bus (PHP/Laravel) integration: dispatching commands/events/queries, transaction middleware keys, handler testing patterns, test traits, and generating CQRS use cases (Command/CommandHandler/Validator + tests). Read this annex when working with this project's message bus; the stack-independent rules are in annexes/system-design/message-bus.md."
 ---
 
 # PHP Message Bus
 
 ## When to Apply
 
-- Working with `get-e/message-bus` (dispatching commands, events, or queries)
+- Working with `<ORG>/message-bus` (dispatching commands, events, or queries)
 - Writing or modifying command handlers, event listeners, or query handlers
 - Reading or changing a project's message bus configuration, including its middleware stacks
 - Writing integration tests for handlers
@@ -24,13 +24,13 @@ rules (transaction boundaries, delivery guarantees, idempotency) see
 ## MUST
 
 - Before any work involving message bus (dispatching commands/events/queries, writing handlers/listeners, writing bus-related tests),
-  read `vendor/get-e/message-bus/README.ai.md` in full
+  read `vendor/<ORG>/message-bus/README.ai.md` in full
 
 ## Transactions
 
 The design rule — verify, never assume; the pipeline is configuration and a project can lose the
 wrapper — is in [`annexes/system-design/message-bus.md`](../system-design/message-bus.md). This is
-where the answer lives for `get-e/message-bus`:
+where the answer lives for `<ORG>/message-bus`:
 
 1. The project's own `config/message_bus.php`, where the wrapper lives in
    `command_bus.sync_middlewares` (sync commands),
@@ -39,7 +39,7 @@ where the answer lives for `get-e/message-bus`:
    (`command_bus.async_middlewares.dispatch_middlewares`, `event_bus.dispatch_middlewares`) carry
    logging and context only — never the wrapper.
 2. The package default, which applies wherever the key is omitted —
-   `vendor/get-e/message-bus/config/message_bus.php`, and the `DEFAULT_SYNC_MIDDLEWARES` /
+   `vendor/<ORG>/message-bus/config/message_bus.php`, and the `DEFAULT_SYNC_MIDDLEWARES` /
    `DEFAULT_ASYNC_EXECUTION_TIME_MIDDLEWARES` / `DEFAULT_EXECUTION_TIME_MIDDLEWARES` constants.
 3. `TransactionMiddleware` itself, and any substitute or decorator of it — `agent-service` replaces
    it with `LongRunningCommandTransactionMiddleware`, which delegates to the real middleware for every
@@ -56,18 +56,18 @@ package. It can still run inside a transaction — a query dispatched from an HT
 can add its own query middlewares. Verify the project's query pipeline before relying on either.
 
 When the handler must own a savepoint, implement
-`GetE\MessageBus\Port\MessageBus\RequiresNestedDbTransaction` **on the message class** — it extends
+`<ORG>\MessageBus\Port\MessageBus\RequiresNestedDbTransaction` **on the message class** — it extends
 `Message`, so it is a marker, not something a handler body calls.
 
 ## Handler Integration Tests
 
-- Must dispatch messages through actual `get-e/message-bus` — never instantiate handlers directly
-- Use `GetE\MessageBus\Support\Laravel\Test\MessageBusTestCaseTrait` and `QueueTestCaseTrait`:
+- Must dispatch messages through actual `<ORG>/message-bus` — never instantiate handlers directly
+- Use `<ORG>\MessageBus\Support\Laravel\Test\MessageBusTestCaseTrait` and `QueueTestCaseTrait`:
   - **Command handlers**: `dispatchCommandAsync($command)`, process with `runQueueWorker($queueName)`, assert with `assertDispatched()`
   - **Event listeners**: `dispatchEvent($event, ListenerClass::class)`, assert with `assertDispatched()`
   - **Query handlers**: `dispatchQuery($query)`, assert returned read model
 - Nested messages (dispatched by handler under test) logged but not executed — assert with `assertDispatched()`, `assertDispatchedAsync()`, `assertNotDispatched()`
-- Use `\GetE\MessageBus\Port\Context\MessageBusContext` when `Context` implementation needed in tests
+- Use `\<ORG>\MessageBus\Port\Context\MessageBusContext` when `Context` implementation needed in tests
 
 ## Creating a Use Case
 
@@ -75,25 +75,25 @@ _(shamelessly stolen from [Nickita Kirichenko](https://github.com/Kirich11))_
 
 Generate complete CQRS UseCase folder containing:
 
-- **Command** class implementing `GetE\MessageBus\Port\CommandBus\Command`
-- **CommandHandler** class implementing `GetE\MessageBus\Port\CommandBus\CommandHandler`
+- **Command** class implementing `<ORG>\MessageBus\Port\CommandBus\Command`
+- **CommandHandler** class implementing `<ORG>\MessageBus\Port\CommandBus\CommandHandler`
 - **Integration test** for CommandHandler
 - **Unit tests** covering any additional services introduced by UseCase
-- **CommandValidator** class implementing `GetE\MessageBus\Port\CommandBus\CommandValidator`. If argument is entity id - it should exist.
+- **CommandValidator** class implementing `<ORG>\MessageBus\Port\CommandBus\CommandValidator`. If argument is entity id - it should exist.
 
 Optionally generate support classes to get needed data in UseCase:
 
-- **Event** class implementing `GetE\MessageBus\Port\EventBus\Event` to throw event in CommandHandler
-- **EventHandler** class implementing `GetE\MessageBus\Port\EventBus\EventHandler` to handle event
-- **Query** class implementing `GetE\MessageBus\Port\QueryBus\Query` to fetch data needed in CommandHandler
-- **QueryHandler** class implementing `GetE\MessageBus\Port\QueryBus\QueryHandler` to execute query to fetch data needed in CommandHandler
+- **Event** class implementing `<ORG>\MessageBus\Port\EventBus\Event` to throw event in CommandHandler
+- **EventHandler** class implementing `<ORG>\MessageBus\Port\EventBus\EventHandler` to handle event
+- **Query** class implementing `<ORG>\MessageBus\Port\QueryBus\Query` to fetch data needed in CommandHandler
+- **QueryHandler** class implementing `<ORG>\MessageBus\Port\QueryBus\QueryHandler` to execute query to fetch data needed in CommandHandler
 
 ### Required Information
 
 Before generating, gather from user:
 
 1. **Component name** (e.g. `AutomaticBooking`, `User`)
-2. **Command interface** - defaulted to `GetE\MessageBus\Port\CommandBus\Command`, but can be changed by user input
+2. **Command interface** - defaulted to `<ORG>\MessageBus\Port\CommandBus\Command`, but can be changed by user input
 3. **UseCase name** (e.g., `RejectBooking`, `CancelFlight`)
 4. **Command properties** - what data command needs
 5. **Handler logic** - what handler should do
@@ -127,7 +127,7 @@ declare(strict_types=1);
 
 namespace App\Core\Component\{ComponentName}\Application\UseCase\{UseCaseName};
 
-use GetE\MessageBus\Port\CommandBus\Command;
+use <ORG>\MessageBus\Port\CommandBus\Command;
 
 /** @implements Command<{ReturnType}> */
 readonly class {UseCaseName}Command implements Command
@@ -176,7 +176,7 @@ declare(strict_types=1);
 
 namespace App\Core\Component\{ComponentName}\Application\UseCase\{UseCaseName};
 
-use GetE\MessageBus\Port\CommandBus\CommandHandler;
+use <ORG>\MessageBus\Port\CommandBus\CommandHandler;
 
 /** @implements CommandHandler<{UseCaseName}Command> */
 readonly class {UseCaseName}CommandHandler implements CommandHandler
@@ -200,7 +200,7 @@ declare(strict_types=1);
 
 namespace App\Core\Component\{ComponentName}\Application\UseCase\{UseCaseName};
 
-use GetE\MessageBus\Port\CommandBus\CommandValidator
+use <ORG>\MessageBus\Port\CommandBus\CommandValidator
 
 /** @implements CommandValidator<{UseCaseName}Command> */
 readonly class {UseCaseName}CommandValidator implements CommandValidator
@@ -222,9 +222,9 @@ readonly class {UseCaseName}CommandValidator implements CommandValidator
 Import and inject as needed:
 
 ```php
-use GetE\MessageBus\Port\QueryBus\QueryDispatcher;
-use GetE\MessageBus\Port\CommandBus\CommandDispatcher;
-use GetE\MessageBus\Port\EventBus\EventDispatcher;
+use <ORG>\MessageBus\Port\QueryBus\QueryDispatcher;
+use <ORG>\MessageBus\Port\CommandBus\CommandDispatcher;
+use <ORG>\MessageBus\Port\EventBus\EventDispatcher;
 ```
 
 **QueryDispatcher** - to fetch data via queries:
@@ -428,16 +428,16 @@ When generating UseCase:
 Common imports for Commands:
 
 ```php
-use GetE\MessageBus\Port\CommandBus\Command;
+use <ORG>\MessageBus\Port\CommandBus\Command;
 ```
 
 Common imports for Handlers:
 
 ```php
-use GetE\MessageBus\Port\CommandBus\CommandHandler;
-use GetE\MessageBus\Port\QueryBus\QueryDispatcher;
-use GetE\MessageBus\Port\EventBus\EventDispatcher;
-use GetE\MessageBus\Port\CommandBus\CommandDispatcher;
+use <ORG>\MessageBus\Port\CommandBus\CommandHandler;
+use <ORG>\MessageBus\Port\QueryBus\QueryDispatcher;
+use <ORG>\MessageBus\Port\EventBus\EventDispatcher;
+use <ORG>\MessageBus\Port\CommandBus\CommandDispatcher;
 ```
 
 Common imports for Tests:

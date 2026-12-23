@@ -16,14 +16,14 @@ endpoint, the header the API key travels in, and the skills.
 
 ## Configuration
 
-| Setting             | Where                                                    | Default                            |
-| ------------------- | -------------------------------------------------------- | ---------------------------------- |
-| `signoz.mcp_url`    | `.devbot.project.jsonc` (wins) or `.devbot.global.jsonc` | `https://mcp-signoz.get-e.com/mcp` |
-| `SIGNOZ_AUTH_TOKEN` | the shell that launches `devbot` (profile)               | —                                  |
+| Setting             | Where                                                    | Default                                   |
+| ------------------- | -------------------------------------------------------- | ----------------------------------------- |
+| `signoz.mcp_url`    | `.devbot.project.jsonc` (wins) or `.devbot.global.jsonc` | `https://signoz-mcp.internal.example/mcp` |
+| `SIGNOZ_AUTH_TOKEN` | the shell that launches `devbot` (profile)               | —                                         |
 
 ```jsonc
-// .devbot.project.jsonc
-{ "signoz": { "mcp_url": "https://signoz-mcp.internal.example/mcp" } }
+// .devbot.project.jsonc — point one project at its own stack
+{ "signoz": { "mcp_url": "https://signoz-mcp.staging.internal.example/mcp" } }
 ```
 
 The endpoint is deployment configuration, so it lives in the config — the shipped global default is

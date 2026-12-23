@@ -149,7 +149,7 @@ JSON_EOF
     "signoz": {
       "type": "stdio",
       "command": ["signoz-mcp-server"],
-      "env": { "SIGNOZ_URL": "https://signoz.get-e.com", "SIGNOZ_API_KEY": "{env:SIGNOZ_AUTH_TOKEN}" }
+      "env": { "SIGNOZ_URL": "https://signoz.<ORG>.com", "SIGNOZ_API_KEY": "{env:SIGNOZ_AUTH_TOKEN}" }
     }
   }
 }

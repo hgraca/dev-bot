@@ -5,7 +5,7 @@ keywords: ["copilot", "review", "work-autonomously", "threads"]
 
 # A Copilot review's intro prose can name findings the structured sections do not
 
-Copilot review bodies open with a one-line verdict paragraph, then the structured sections (`open issues`, `previously missed issues`, `resolved since last review`, file table). On GET-E/dev-bot#20 and #22 the intro paragraph named concrete findings — "reload can falsely succeed for malformed manifests", "custom fixup! bodies bypass the checklist", "three unresolved moderate issues" — while the structured sections reported **No open issues 🎉**, listed no rows, and carried no inline comments. Zero threads, nothing to reply to or resolve.
+Copilot review bodies open with a one-line verdict paragraph, then the structured sections (`open issues`, `previously missed issues`, `resolved since last review`, file table). On <ORG>/dev-bot#20 and #22 the intro paragraph named concrete findings — "reload can falsely succeed for malformed manifests", "custom fixup! bodies bypass the checklist", "three unresolved moderate issues" — while the structured sections reported **No open issues 🎉**, listed no rows, and carried no inline comments. Zero threads, nothing to reply to or resolve.
 
 ## What to do
 

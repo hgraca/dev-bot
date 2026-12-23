@@ -13,7 +13,7 @@ Proven on the Hotels Portal invoice page. To track another flow (bookings, reque
 | `hotelId`, `hotelName`, `airportCode`, `customerId`, `customerName` | number / text                          | Who the record belongs to.                                                                                                                    |
 | `bookingCount`, `lineItemCount`, `assignedCount`, `unassignedCount` | number                                 | Size and progress of the record. Send them as they are **after** the change is saved.                                                         |
 
-Hotels Portal status enum (as stored): `DRAFT`, `UNDER_REVIEW`, `READY_FOR_APPROVAL`, `APPROVED`, `DISPUTED_BY_GETE`, `DISPUTED_BY_CUSTOMER`, `REJECTED_BY_GETE`, `EXPORTED`.
+Hotels Portal status enum (as stored): `DRAFT`, `UNDER_REVIEW`, `READY_FOR_APPROVAL`, `APPROVED`, `DISPUTED_BY_<ORG>`, `DISPUTED_BY_CUSTOMER`, `REJECTED_BY_<ORG>`, `EXPORTED`.
 
 ## Time on a page — three events
 

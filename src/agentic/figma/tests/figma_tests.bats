@@ -184,7 +184,7 @@ PY
   for dir in commands skills/design-qa skills/design-qa-all; do
     [[ -d "${MODULE}/${dir}" ]] || fail "missing workflow directory: ${dir}"
   done
-  run grep -RInE 'hotels\.get-e\.local|backoffice|customer|hotel|develop|pnpm|src/pages|theme\.ts|COLORS|sign-in|Pusher|LaunchDarkly|MuiSkeleton|#launcher|chmln' \
+  run grep -RInE 'hotels\.<ORG>\.local|backoffice|customer|hotel|develop|pnpm|src/pages|theme\.ts|COLORS|sign-in|Pusher|LaunchDarkly|MuiSkeleton|#launcher|chmln' \
     "${MODULE}/commands" "${MODULE}/skills/design-qa" "${MODULE}/skills/design-qa-all"
   assert_failure
   # 1 = no match; 2 means grep failed (missing path, bad pattern) — not evidence.

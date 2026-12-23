@@ -2,13 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Test\Domain;
+namespace PokeParser\Test\Domain;
 
-use Gete\PokeParser\Domain\ExperiencePoints;
+use PokeParser\Domain\ExperiencePoints;
 use PHPUnit\Framework\TestCase;
 
 /**
- * @covers \Gete\PokeParser\Domain\ExperiencePoints
+ * @covers \PokeParser\Domain\ExperiencePoints
  */
 final class ExperiencePointsTest extends TestCase
 {

@@ -16,7 +16,7 @@ description: "Message bus and CQRS design rules that hold in any stack: transact
 
 This file is an annex of the `devbot:software-development` hub. For generic craft — code-quality
 principles, tests-first discipline, commit protocol — see `devbot:software-development`. Concrete
-configuration keys, classes, and test tooling for the `get-e/message-bus` package are in the
+configuration keys, classes, and test tooling for the `<ORG>/message-bus` package are in the
 [PHP annex](../php/message-bus.md).
 
 ## No assumptions about the bus
@@ -83,5 +83,5 @@ Consequences once the answer is known:
 
 ## See also
 
-- `annexes/php/message-bus.md` — the `get-e/message-bus` package: keys, classes, handler templates
+- `annexes/php/message-bus.md` — the `<ORG>/message-bus` package: keys, classes, handler templates
 - `devbot:software-development` — the hub

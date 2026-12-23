@@ -383,7 +383,7 @@ class ResolveSettingTest(unittest.TestCase):
         os.makedirs(child, exist_ok=True)
         self._write(
             os.path.join(poly, ".devbot.project.jsonc"),
-            '{"project_name": "Get-e", "devbot_dir": ".state", '
+            '{"project_name": "<ORG>", "devbot_dir": ".state", '
             '"workspace": {"type": "polyrepo", "workflow": "trunk"}}',
         )
         self._write(os.path.join(child, ".devbot.project.jsonc"), child_body)

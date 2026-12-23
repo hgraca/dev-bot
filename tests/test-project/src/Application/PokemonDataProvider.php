@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Gete\PokeParser\Application;
+namespace PokeParser\Application;
 
-use Gete\PokeParser\Domain\PokemonName;
+use PokeParser\Domain\PokemonName;
 
 interface PokemonDataProvider
 {

@@ -25,7 +25,7 @@ So the invariant has two writers, and they disagree:
 
 Because reset runs first, a project that configured its own MCP server under a module's name loses it
 on the next reinit, while init's own comment states the opposite intent. A patch adding a _second_
-conditional prune to `init.sh` was written and dropped in [GET-E/dev-bot#225](https://github.com/GET-E/dev-bot/pull/225):
+conditional prune to `init.sh` was written and dropped in [<ORG>/dev-bot#225](https://github.com/<ORG>/dev-bot/pull/225):
 it duplicated a live mechanism, covered less (canonical manifests only — invisible to `kctl-*`,
 `ds-*`, `jetbrains`, `netsuite`), and was a no-op on the reinit path.
 

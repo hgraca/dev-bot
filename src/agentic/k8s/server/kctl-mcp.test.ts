@@ -14,7 +14,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 const SERVER = path.resolve(import.meta.dir, "kctl-mcp.ts");
-const CLUSTER = "gete-dev";
+const CLUSTER = "acme-dev";
 
 let tmpDir: string;
 let proc: ReturnType<typeof spawn>;
