@@ -175,7 +175,7 @@ laravel.md 16
 make.md 3
 packaging-checks.md 24
 php.md 12
-shell-checks.md 30
+shell-checks.md 31
 storage-checks.md 29
 test-checks.md 32
 ui-checks.md 14

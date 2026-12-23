@@ -7,7 +7,7 @@ description: "Review checks: exit codes, pipelines, argv, timeouts and portabili
 
 Read when the diff touches scripts, CLIs, a Makefile or workflows.
 
-Numbered 1..28 within this file. Report a finding with the check's
+Numbered 1..31 within this file. Report a finding with the check's
 own text, not its number, because numbers differ between slices.
 
 1. **A documented command runs under the shell mode it will run in** — when the change ships a shell recipe in a document, runbook or skill:
@@ -219,3 +219,10 @@ own text, not its number, because numbers differ between slices.
 - Refuse an unbalanced pair and change nothing — fail closed rather than deleting from the first start to the end of the file.
 - Test a file carrying a duplicate start marker, a file with an unbalanced section and one with an orphan end marker: text outside the first balanced pair must stay untouched.
 - WARNING; BLOCKER when the file is user-owned and a malformed pair deletes unrelated lines.
+
+31. **A new distinct exit status reaches every caller that branches on the script's status** — when a change gives a script, helper or Makefile recipe a new exit code or verdict:
+
+- Enumerate every caller that inspects the status and check each handles the new code: a caller written `cmd || fallback` treats all non-zero statuses alike, so a code carrying its own instruction is swallowed by a fallback that cannot act on it and reports success with the condition still in place.
+- A code meaning "fix the input first" must reach the user as that message instead of the generic fallback; the handling of the existing codes stays unchanged.
+- Require a test or check per caller shape, or one pinning the new code against the generic non-zero path.
+- WARNING; BLOCKER when the swallowed code leaves the reported condition unresolved while the caller succeeds.
