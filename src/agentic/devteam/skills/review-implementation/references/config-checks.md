@@ -276,3 +276,11 @@ own text, not its number, because numbers differ between slices.
 - Put the preflight in the one invocation every path shares, not in a wrapper only one path uses, and find what the workload really references by rendering the chart, not by reading the values source.
 - Have the automated path defer or skip while the dependency is absent, and say in the report which manual step has to run first.
 - WARNING; BLOCKER when an install or automated path applies the configuration without its dependency.
+
+41. **A shipped default is a value its consumer can use, never a placeholder** — when a change edits a default value, a seed or migration default, a fallback in generated code, or a template copied verbatim into other repositories:
+
+- Name the consumer of the value (a URL a client dials, a shell command, a package name, a namespace or DNS label) and pass the literal through it: an angle-bracket or template placeholder is unusable there — `<` opens a redirection in the shell, it falls outside a package name's or DNS label's alphabet, and it never resolves.
+- Keep every carrier of the default aligned — the distributed config, the migration or seed that writes it into an existing file, the user-facing message and the documentation table — and check that a fallback in generated code reads the same value, never a placeholder beside a real one.
+- When the value is deployment-specific, prefer shipping no default (the consumer sets it) or a syntactically valid reserved example (a `.example` domain); never a value that only reads as a placeholder.
+- Test the value as shipped: the generated artefact parses and the command runs with the default unchanged.
+- WARNING; BLOCKER when a shipped default, copied template or migration writes a value its consumer cannot use.
