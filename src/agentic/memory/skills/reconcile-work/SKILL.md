@@ -192,7 +192,7 @@ Worktrees follow the same rule but are found differently: each sits under its **
 
 6. **Update each touched item's delivery record before moving it.** A work item is the vault's answer to "what happened to this?", and the folder it sits in only says where it is. Rewrite the item's own `backlog.md` so it matches what this session actually did:
 
-   - **Write one `**Delivery**` line beside `**Status**`** — never repurpose `**Status**`, which is the planning contract's (`DRAFT` | `IN REVIEW` | `FINAL`, owned by `devbot:make-plan`; a plan-only item keeps `DRAFT`). The line says what shipped and in which form, because the workflow in use decides that: `merged` with the pull request (`[GET-E/dev-bot#151](…)`) under the worktrees and branch-fallback-worktrees workflows, `landed` with the commit on the default branch under the trunk workflow. Add `— partial:` naming what remains when only part shipped, `— stopped by decision (date)` when work ended without meeting the criteria, and `— none: started, nothing landed yet` when the session began the item and delivered nothing at all. **Exactly one such line exists**: when it is already there, rewrite it in place — never append a second, or the item accumulates conflicting histories.
+   - **Write one `**Delivery**` line beside `**Status**`** — never repurpose `**Status**`, which is the planning contract's (`DRAFT` | `IN REVIEW` | `FINAL`, owned by `devbot:make-plan`; a plan-only item keeps `DRAFT`). The line says what shipped and in which form, because the workflow in use decides that: `merged` with the pull request (`[GET-E/dev-bot#151](…)`) under the worktrees and branch-fallback-worktrees workflows, `landed` with the commit on the default branch under the trunk workflow. Add `— partial:` naming what remains when only part shipped, `— stopped by decision (date)` when work ended without meeting the criteria, and `— none: started, nothing landed yet` when the session began the item and delivered nothing at all. **Exactly one such line exists**: when it is already there, rewrite it in place — never append a second, or the item accumulates conflicting histories. An item archived without one gets the minimal `<outcome> <date>` line `work-item-archive` writes (`done` or `abandoned`), which this step leaves as written.
    - **What changed underneath it** — when a session only delivered part of an item, say which findings/acceptance criteria are now met and which remain, rather than leaving the original brief to imply nothing happened.
    - **The ticket, when the item has one** — a Jira ticket gets the same treatment through `devbot:jira-workflow`: move it when its status changed, and append what landed. A ticket is not closed by a landed pull request alone; close it when the work is finished.
 
@@ -208,9 +208,18 @@ Worktrees follow the same rule but are found differently: each sits under its **
    | already in `active/`, unfinished  | leave in `work/active/`                              |
 
 8. **Decide "finished".** An item is finished when every acceptance criterion in its `backlog.md` is met and its work is committed and proven. When the state is genuinely ambiguous, leave the item where it is and name it in the wrap-up report — the finish flow never waits for an answer.
-9. **Move each item** with `mkdir -p <dest>` then `mv <src> <dest>`, preserving the folder name:
-   - unfinished → `work/active/`
-   - finished → `work/archive/YYYY/MM/`, using the **completion** year and month (`date +%Y/%m`).
+9. **Move each item** with the lifecycle tools — never by hand:
+   - unfinished → `devbot tool work-item-promote --root <root>` (it refuses a story folder named on its own, naming the epic root to promote instead)
+   - finished → `devbot tool work-item-archive --root <root> --outcome done` (the completion year and month come from the tool's clock, `work/archive/YYYY/MM/`)
+   - abandoned by decision → `devbot tool work-item-archive --root <root> --outcome abandoned`
+
+   Add one `--branch <branch>` per branch the item owns when its worktree is still standing: the tool
+   applies the landed gate to it, removes the worktree with its compose environment through
+   `worktree.sh remove`, deletes the local ref, and only then moves the root. It runs none of step 1's
+   pre-removal work — no `git fetch --prune`, no `make down-worktree`, no per-worktree databases, no
+   `init-hosts` entries — so clear those first exactly as step 1 read the project, and let the tool do
+   the rest; a branch step 1 kept refuses the archive and the item stays in `active/`.
+
 10. **Stop** once every touched item sits in its correct state and its record says why.
 
 ## MUST
@@ -227,7 +236,7 @@ Worktrees follow the same rule but are found differently: each sits under its **
 - Reconcile only work **items** this session touched; leave all others alone — a worktree is gated by its state, not by who created it.
 - **Update every touched item's delivery record, then move it** — a `DRAFT` left beside a merged pull request makes the next session re-derive what happened, and the folder alone never says why an item is unfinished. Write the `**Delivery**` line; never repurpose the planning `**Status**`.
 - Move the work-item **root**; never split a folder's files across states.
-- Use plain `mkdir -p` + `mv` — `work/` is gitignored local scratch, never `git add` or commit it.
+- Call `work-item-promote` / `work-item-archive` for the moves — `work/` is gitignored local scratch, never `git add` or commit it.
 - Place new archives at `work/archive/YYYY/MM/`; never restructure existing archive layouts.
 - When an item's finished / unfinished state, or a worktree's abandoned work, is genuinely ambiguous, keep it and report it — never ask during the finish flow.
 
@@ -238,8 +247,8 @@ Worktrees follow the same rule but are found differently: each sits under its **
 - Do not re-home existing `archive/` folders to the `YYYY/MM` shape.
 - Do not delete a branch that has an open pull request, commits not on `origin`, or a worktree still standing.
 - Do not delete a remote branch, and do not force `git worktree remove` or discard changes to make one removable.
-- Do not remove a worktree outside `<devbot_dir>/worktrees/` — the main checkout is not one to clean up.
-- Do not bring down the environment of a worktree that is still standing, or of anything outside `<devbot_dir>/worktrees/` — the main checkout's stack and the shared services are other sessions' to keep.
+- Remove no worktree by hand outside `<devbot_dir>/worktrees/` — the main checkout is not one to clean up. `work-item-archive --branch` removes the worktree registered for the branch it was given, wherever that is; excluding the main checkout is what both enforce.
+- Do not bring down an environment by hand — only what a removal tears down with its own worktree goes: never a worktree that is still standing, and never the main checkout's stack or the shared services, which are other sessions' to keep.
 - Do not hand-remove a compose volume or network yourself — `remove` owns that, and it keeps a volume another container still mounts, and one no container of this worktree used. Two checkouts can share a project name, so one you delete by hand may be a stopped sibling's.
 - Do not remove a throwaway container another session labelled, or one with no throwaway label — report it instead.
 - Do not leave one of this session's `thinking/` files behind — and do not delete one this session did not write, or `thinking/.auto-recover-*`, which is runtime state.

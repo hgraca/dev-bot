@@ -24,13 +24,13 @@ This skill absorbs the former `devbot:make-plan` skill. The technical implementa
 
 ## Artifacts
 
-Place all artifacts in a single `<work-folder>` under `.agents/memory/work/todo/`. Planning artifacts not committed to git.
+Place all artifacts in a single `<work-folder>` under `.agents/memory/work/todo/`, created by the `work-item-create` tool (`devbot tool work-item-create --title "<title>"` prints the path) — the work-item root is never made with `mkdir`. Planning artifacts not committed to git.
 
 ### Folder naming
 
 `.agents/memory/work/todo/YYYYMMDD-HHMMSS-NN-<title_slug>/`
 
-`YYYYMMDD-HHMMSS` = current UTC timestamp. `NN` = zero-padded sequential number. Check existing folders, use next available. Timestamp prefix orders chronologically; sequence disambiguates same-second folders.
+`YYYYMMDD-HHMMSS` = current UTC timestamp. `NN` = zero-padded sequential number. `work-item-create` applies the naming and takes the next free number for its timestamp; a root already holding the same slug under `todo/` or `active/` is reused instead of duplicated.
 
 ### Folder structure
 
@@ -278,7 +278,7 @@ Inline warnings later in the body are acceptable as reinforcement but not as the
 ### Step 0: Pre-flight
 
 1. Read latent/ notes per `devbot:search-memory` skill. Include applicable lessons in all delegations.
-2. **Check existing work folder**: list `.agents/memory/work/todo/` (and `.agents/memory/work/active/` for an initiative already promoted to implementation). If a folder matches the current initiative, reuse it — NEVER create new. If multiple folders exist for the same initiative, consolidate into the correctly-named one and delete the duplicate.
+2. **Check existing work folder**: create it with `work-item-create --title "<title>"` — the tool reuses the root already holding that slug under `todo/` or `active/` and prints its path. If multiple folders exist for the same initiative, consolidate into the correctly-named one and delete the duplicate.
 
 ### Step 1: Detect prompt shape
 
@@ -299,7 +299,7 @@ The orchestrator judges the prompt. NEVER delegate this. Use the table:
 ### Step 2: Trivial path
 
 1. Skip backlog, technical plan, and critic review entirely.
-2. Hand the brief + obvious context (file paths, patterns) directly to `devbot:implement-story`. Use `<work-folder>` as `<issue-folder>`; trivial work has no planning phase, so its work folder is created **directly in `.agents/memory/work/active/`** (the documented exemption from "born in todo").
+2. Hand the brief + obvious context (file paths, patterns) directly to `devbot:implement-story`. Use `<work-folder>` as `<issue-folder>`; trivial work has no planning phase, so create its folder with `work-item-create --title "<title>"` and promote it at once with `work-item-promote --root <root>` — it never sits in `todo/`.
 3. The `devbot:implement-story` cycle (tester → developer → reviewer per task) provides rigor. No planning artifacts produced.
 4. Skip Steps 3–8.
 
@@ -339,7 +339,7 @@ Prompt contains a list, cross-cutting concern, or multi-step workflow → epic p
    - The po saves to `<work-folder>/backlog.md`, signals [FINISHED] with the path.
 
 2. For each story in the epic backlog, in priority order:
-   1. Create the story sub-folder: `<work-folder>/YYYYMMDD-HHMMSS-NN-<story_slug>/`.
+   1. Create the story sub-folder with `mkdir`: `<work-folder>/YYYYMMDD-HHMMSS-NN-<story_slug>/` — a nested story folder, not a work-item root, so `work-item-create` does not write it.
    2. Recurse the **story path** (Steps 3–6) for the story's combined backlog. Use the sub-folder as `<work-folder>` for the recursion.
    3. Output a progress report after each story:
       > **Epic planning progress**: \<planned\>/\<total\> stories planned | \<remaining\> remaining
@@ -509,7 +509,7 @@ All stories implemented:
 3. Address retrospective findings per `devbot:address-retrospective` skill — pass the retro file path.
 4. Notify the stakeholder with a completion report covering all stories + recommended next actions.
 5. Follow `remember_task` skill to capture lessons learned from the epic.
-6. Archive the work-item root: move `<work-folder>` from `.agents/memory/work/active/` to `.agents/memory/work/archive/YYYY/MM/`, preserving the name. Its story sub-folders move with it.
+6. Archive the work-item root with the `work-item-archive` tool: `devbot tool work-item-archive --root <work-folder> --outcome done` (add `--branch <branch>` for each branch an item owns). It moves the root and its story sub-folders to `.agents/memory/work/archive/YYYY/MM/` and records the outcome on the backlog. For a `--branch` whose worktree is still standing, do the pre-removal work first — the per-worktree databases, `make down-worktree` and the `init-hosts` entries, as `devbot:git-worktrees` → _Tearing a worktree down_ describes — because the tool tears down only the compose environment and the directory.
 
 ## Pre-[FINISHED] Hygiene Gate
 

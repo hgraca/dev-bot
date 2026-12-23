@@ -34,7 +34,7 @@ Canonical reference for all `.agents/memory/` vault operations. Other memory ski
   thinking/                  <- scratchpad for drafts (promote or delete)
 ```
 
-**Work-item lifecycle** — a work folder is born in `work/todo/` (created by `devbot:make-plan`), promoted to `work/active/` when implementation starts (`devbot:implement-story`), and moved to `work/archive/YYYY/MM/<work-folder>/` when finished. Trivial work, which has no planning phase, is created directly in `work/active/`. The finish flow's `devbot:reconcile-work` reconciles these states for the items a session touched.
+**Work-item lifecycle** — a work folder is born in `work/todo/` (created by `devbot:make-plan`), promoted to `work/active/` when implementation starts (`devbot:implement-story`), and moved to `work/archive/YYYY/MM/<work-folder>/` when finished. Each step is one `work-item-create` / `work-item-promote` / `work-item-archive` call, never a hand `mkdir`/`mv`. Trivial work, which has no planning phase, is created with `work-item-create` and promoted at once. The finish flow's `devbot:reconcile-work` reconciles these states for the items a session touched.
 
 ### Commit status (tracked vs local)
 

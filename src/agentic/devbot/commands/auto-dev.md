@@ -70,11 +70,13 @@ Task: $ARGUMENTS
    - **the work-item root** — resolve it first: the top-level folder directly under
      `<devbot_dir>/memory/work/todo/` (`.agents/memory/work/todo/` in most checkouts), which is the
      story folder on a plain story but the **enclosing epic folder** when the item is nested.
-     Promote that root to `<devbot_dir>/memory/work/active/` with `mv`, preserving its name; an
-     epic's root travels whole, with the story folders inside it, so a nested story is never moved
-     on its own. A root already in `active/` is one the run is resuming — leave it there. A run
-     with **no folder at all** creates one directly in `active/`, never in `todo/`. In a polyrepo
-     session this is the owning project's vault.
+     Promote that root to `<devbot_dir>/memory/work/active/` with the `work-item-promote` tool
+     (`devbot tool work-item-promote --root <root>`): it moves the root, an epic's story folders
+     travel with it, and a story named on its own is refused naming the epic root to promote
+     instead. A root already in `active/` is one the run is resuming — the tool reports it and
+     leaves it there. A run with **no folder at all** creates one with the `work-item-create` tool
+     and promotes it straight away with `work-item-promote`, so it is never left in `todo/`. In a
+     polyrepo session this is the owning project's vault.
    - **the stage's context skills** — the BUILD row of the lifecycle's Stages table, plus the
      module's own. Loaded before the list, because the list is what those skills govern.
    - **the todo list** — opened from the confirmed restate, exactly one item `in_progress`, and kept

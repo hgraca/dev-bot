@@ -27,7 +27,7 @@ Before creating any artifact, resolve the **work-item root** — the top-level f
 
 - Root in `.agents/memory/work/todo/` → implementation is starting; promote the root to `.agents/memory/work/active/` (Step 0.1).
 - Root already in `.agents/memory/work/active/` → resume it.
-- Root absent from both → STOP — planning must be completed first via `plan`. Exception: trivial work routed directly to implementation has no planning phase, so the orchestrator creates its folder directly in `.agents/memory/work/active/`.
+- Root absent from both → STOP — planning must be completed first via `plan`. Exception: trivial work routed directly to implementation has no planning phase, so the orchestrator runs `work-item-create --title "<title>"` and promotes it at once with `work-item-promote`.
 
 If multiple folders exist for the same initiative, consolidate into the correctly-named one and delete the duplicate.
 
@@ -42,7 +42,7 @@ If developer needs:
 
 ### Step 0: Pre-flight
 
-1. **Start the work item — promote `todo/` → `active/`**: move the **work-item root** (the folder resolved in the pre-flight) from `.agents/memory/work/todo/` to `.agents/memory/work/active/` before creating any artifact. On the epic path this promotes the epic folder on the first story and is a no-op for the rest. This is the "start" transition; skip it if the root is already in `active/`.
+1. **Start the work item — promote `todo/` → `active/`**: promote the **work-item root** (the folder resolved in the pre-flight) with the `work-item-promote` tool — `devbot tool work-item-promote --root <root>` — before creating any artifact. It refuses a story folder named on its own, naming the epic root to promote instead; on the epic path this promotes the epic folder on the first story and is a no-op for the rest. This is the "start" transition; a root already in `active/` is reported and left where it is.
 
 2. **Story-domain memory search**: Read latent/ notes per `devbot:search-memory` skill with story-topic keywords. Identify entries relevant to current scope.
 
@@ -102,7 +102,7 @@ When all tasks done:
 4. Approve or reject.
 5. When all tasks done, follow `remember_task` skill to capture lessons learned.
 6. Notify human stakeholder with completion report and recommended next actions.
-7. Archive the completed work item: move the **work-item root** from `.agents/memory/work/active/` to `.agents/memory/work/archive/YYYY/MM/`, preserving its name. On the epic path a story sub-folder is not a work-item root — skip archiving here; the epic root is archived once by `make-plan`'s epic-completion step after all stories finish.
+7. Archive the completed work item with the `work-item-archive` tool: `devbot tool work-item-archive --root <root> --outcome done` plus one `--branch <branch>` for each branch the item owns — the tool gates every branch as landed, removes the worktree with its environment, deletes the local ref, then moves the root to `.agents/memory/work/archive/YYYY/MM/`. Clear the project's pre-removal artifacts first — per-worktree databases, `make down-worktree`, `init-hosts` entries, per `devbot:git-worktrees` → _Tearing a worktree down_ — the tool tears down only the compose environment and the directory. On the epic path a story sub-folder is not a work-item root — skip archiving here; the epic root is archived once by `make-plan`'s epic-completion step after all stories finish.
 8. Proceed with non-destructive closure actions immediately without asking permission.
 
 ## Delegation Rules

@@ -131,9 +131,10 @@ setup() {
   # its item straight into active/ — never in todo/ waiting for a move.
   grep -q 'the top-level folder directly under' "$FLAT"
   grep -q 'enclosing epic' "$FLAT"
-  grep -q 'travels whole, with the' "$FLAT"
-  grep -q 'creates one directly in' "$FLAT"
-  grep -q 'never in' "$FLAT"
+  grep -q "work-item-promote" "$FLAT"
+  grep -q 'travel with it' "$FLAT"
+  grep -q 'creates one with the `work-item-create` tool' "$FLAT"
+  grep -q 'never left in `todo/`' "$FLAT"
   # Skills load before the list they govern, in the lifecycle's order.
   grep -q "the stage.s context skills" "$FLAT"
   grep -q 'Loaded before the list' "$FLAT"
