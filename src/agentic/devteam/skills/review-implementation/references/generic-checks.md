@@ -391,3 +391,17 @@ own text, not its number, because numbers differ between slices.
 - A caller that synthesises output from a missing target — an empty listing, default configuration, "nothing found" — turns a deleted or stale registration into a silent success; refuse with the resolver's own missing-target error instead.
 - Test the removed-entry case with an entry registered in configuration whose path no longer exists.
 - WARNING; BLOCKER when the caller reports a successful result for a target that does not exist.
+
+54. **A state carried between iterations is cleared by an iteration that observed nothing** — when a loop, poll or retry keeps a value from one iteration to the next (a previous verdict, a last value, a consecutive count):
+
+- An iteration that produced no valid observation — a transport failure, a non-success status, an unparseable or empty answer — must reset the carried state: otherwise two readings separated by an outage count as consecutive, and a verdict meant to require repetition is taken on split evidence.
+- Count repetitions from the observations that actually succeeded, and say so: a clock-driven loop can skip failed iterations, so a count over time is not a count over samples.
+- Test both: the same value twice must settle, and the same value either side of a failed iteration must not.
+- WARNING; BLOCKER when the carried state decides whether a failure is reported or a transition is accepted.
+
+55. **A convergent writer repairs what its previous version wrote, not only what it inserts** — when a change makes a step that skips records already present (a seeder, backfill, reconcile or fixture) write a new value, column or field:
+
+- The records the last version created already exist, so the skip guard keeps them as they were: an environment installed before the change stays wrong after it runs. Ask what an existing installation holds after the rerun, and require the rerun to repair it rather than only fresh rows.
+- Make the repair safe to repeat: target only the rows the step owns (an identifier, a marker or the value it writes), leave their other data alone, and keep it idempotent.
+- Test the upgrade path: write the previous version's shape, rerun, assert the repair — a first-run test passes while every existing environment stays broken.
+- WARNING; BLOCKER when an existing installation keeps the defect after the change ships.

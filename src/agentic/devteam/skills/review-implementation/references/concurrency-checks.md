@@ -214,3 +214,10 @@ own text, not its number, because numbers differ between slices.
 - Enumerate the handlers the event starts and ask which of them can finish second; an order that holds only by chance is the defect.
 - Test the gate: with the dependency absent the step must report and change nothing, not fail the event or write against an unprepared target.
 - WARNING; BLOCKER when the out-of-order run leaves partially applied state or takes a running system down.
+
+29. **A decision two parallel units each take from shared state is taken once** — when two jobs, steps or workers run concurrently and each reads shared state to decide what to do (reuse or build, skip or apply, claim or release):
+
+- Both units read before either writes: the second sees the state as the first leaves it, and the two reach opposite decisions from the same input — one reuses what the other is about to replace. Take the decision once, in a single unit or step, and hand it down, or serialise the units so only one reads before the other writes.
+- Ask whether the thing looked up can appear mid-decision (a partner record, a tag, a marker, a lock row): seeing it present at the second read and absent at the first is the ordinary case, not a contradiction.
+- Test the interleaving: shared state changes between the deciding unit's first and second read.
+- WARNING; BLOCKER when the split decision leaves two halves that must agree inconsistent.
