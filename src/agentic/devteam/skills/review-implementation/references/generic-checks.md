@@ -405,3 +405,11 @@ own text, not its number, because numbers differ between slices.
 - Make the repair safe to repeat: target only the rows the step owns (an identifier, a marker or the value it writes), leave their other data alone, and keep it idempotent.
 - Test the upgrade path: write the previous version's shape, rerun, assert the repair — a first-run test passes while every existing environment stays broken.
 - WARNING; BLOCKER when an existing installation keeps the defect after the change ships.
+
+56. **A destructive git operation is gated on landed state proven from every source that can disagree** — when a change deletes a branch, a worktree or another local ref after deciding the work landed (a cleanup, a reconcile, an archive):
+
+- Enumerate the evidence "landed" rests on — the pull request's state and merged head, the remote-tracking ref, the local ref's tip, the default branch — and treat every pair that can disagree as its own case. A pull request that is closed but unmerged is not landed, a merged one beside a later closed one is not either, and a branch rewound to an ancestor of the merged head or a remote ref advanced past it no longer holds the work that merged.
+- Check both directions, never only "nothing after the merged head": require the local tip to equal the merged head, compare a present `origin/<branch>` against it too, and with no pull request at all require both ref counts against `origin/<branch>` to be zero plus ancestry in the refreshed `origin/<default>`.
+- Refuse the default branch itself as a deletion target before any evidence check (the checkout may be detached or on another branch), and treat a failed fetch or a failed query as unknown, never as landed.
+- Require a test per disagreed source: closed-unmerged, merged beside a later closed pull request, rewound or advanced ref, missing remote ref, the default branch itself.
+- WARNING; BLOCKER when the gate's evidence is incomplete and the operation deletes the ref.
