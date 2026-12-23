@@ -397,7 +397,8 @@ _capture_migration_tools() {
     migrate_workflow_config.py migrate_workspace_config.py \
     migrate_kubectl_clusters.py set_module_flags.py \
     rename_codebase_keys.py migrate_amplitude_switch.py \
-    migrate_signoz_mcp_url.py ensure_guard_rules.py; do
+    migrate_slackbot_key.py migrate_signoz_mcp_url.py \
+    ensure_guard_rules.py; do
     if [[ -f "${DEV_BOT_ROOT}/src/_shared/${file}" ]]; then
       cp "${DEV_BOT_ROOT}/src/_shared/${file}" "${dir}/${file}"
     fi

@@ -647,3 +647,261 @@ _migration_signoz_mcp_url() {
   esac
   return 0
 }
+
+# 1.34.0 — `slackbot` becomes `cronbot` (keys too).
+# Down also drops the cron block and returns the state dir.
+function migration_up-1.34.0 {
+  local config="${1:?global config path required}"
+  _migration_cronbot_keys_check "${config}" up || return 1
+  _migration_cronbot_runtime_check_up || return 1
+  _migration_cronbot_key "${config}" up
+}
+
+# Fail the up rename while the old schedule or state dir is still there: the
+# module update must have finished its own runtime migration first.
+_migration_cronbot_runtime_check_up() {
+  local root="${XDG_STATE_HOME:-${HOME}/.local/state}/devbot"
+  local crontab="${DEV_BOT_CRONTAB:-crontab}" current
+  if [[ -d "${root}/slackbot" ]]; then
+    _migration_warn "${root}/slackbot still present — rerun the cronbot install first"
+    return 1
+  fi
+  command -v "${crontab}" >/dev/null 2>&1 || return 0
+  if ! current="$(_migration_crontab_read "${crontab}")"; then
+    _migration_warn "could not read the crontab"
+    return 1
+  fi
+  case "${current}" in
+    *"devbot:slackbot"* | *"devbot:autobot"*)
+      _migration_warn "the old devbot cron block is still installed — rerun the cronbot install first"
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+function migration_down-1.34.0 {
+  local config="${1:?global config path required}"
+  _migration_cronbot_keys_check "${config}" down || return 1
+  _migration_cronbot_runtime_down || return 1
+  _migration_cronbot_key "${config}" down
+}
+
+# Validate the key rewrite before any runtime change, so a bad config cannot
+# leave the runtime rolled back under a config that still says cronbot.
+_migration_cronbot_keys_check() {
+  local config="$1" direction="$2"
+  local helper out path failed=0
+  helper="$(_migration_tools_dir)/migrate_slackbot_key.py"
+  if [[ ! -f "${helper}" ]]; then
+    _migration_warn "missing ${helper} — cannot check the cronbot keys"
+    return 1
+  fi
+  while IFS= read -r path; do
+    [[ -n "${path}" ]] || continue
+    if ! out="$(python3 "${helper}" "${path}" "${direction}" --check 2>&1)"; then
+      _migration_warn "cronbot keys would not migrate in ${path}: ${out}"
+      failed=1
+    fi
+  done < <(_migration_config_paths "${config}")
+  return "${failed}"
+}
+
+# _migration_take_lock <lock dir> — atomic mkdir mutex, stale reclaim.
+_migration_take_lock() {
+  local lock="$1"
+  if ! mkdir "${lock}" 2>/dev/null; then
+    _migration_lock_owner_alive "${lock}" && return 1
+    rm -f "${lock}/owner" 2>/dev/null || true
+    rmdir "${lock}" 2>/dev/null || true
+    mkdir "${lock}" 2>/dev/null || return 1
+  fi
+  printf '{"pid":%d,"at":%d}\n' "$$" "$(date +%s)" >"${lock}/owner"
+  return 0
+}
+
+_migration_release_lock() {
+  rm -f "${1}/owner" 2>/dev/null || true
+  rmdir "${1}" 2>/dev/null || true
+}
+
+# _migration_cronbot_runtime_down — undo the cron block and the state dir
+# rename; the older release's own install then writes its slackbot block.
+_migration_cronbot_runtime_down() {
+  local root="${XDG_STATE_HOME:-${HOME}/.local/state}/devbot"
+  local crontab="${DEV_BOT_CRONTAB:-crontab}" current filtered tmp has_block=0
+  local move_state=0 created=0
+
+  if [[ -d "${root}/cronbot" ]]; then
+    move_state=1
+    if [[ -e "${root}/slackbot" ]]; then
+      _migration_warn "${root}/slackbot exists — merge the two by hand, then rerun"
+      return 1
+    fi
+  else
+    if ! mkdir -p "${root}/cronbot" 2>/dev/null; then
+      _migration_warn "cannot create ${root}/cronbot"
+      return 1
+    fi
+    created=1
+  fi
+  if ! _migration_take_lock "${root}/cronbot/tick.lock"; then
+    _migration_warn "a cronbot tick is running — rerun the downgrade once it ends"
+    (( created )) && rmdir "${root}/cronbot" 2>/dev/null
+    return 1
+  fi
+
+  if command -v "${crontab}" >/dev/null 2>&1; then
+    if ! current="$(_migration_crontab_read "${crontab}")"; then
+      _migration_warn "could not read the crontab — left as it is"
+      _migration_cronbot_down_unlock "${root}" 0 "${created}"
+      return 1
+    fi
+    case "${current}" in
+      *"devbot:cronbot"*) has_block=1 ;;
+    esac
+  fi
+  if (( has_block )); then
+    if ! printf '%s\n' "${current}" | awk '
+      /^# (>>>|<<<) devbot:[a-z0-9_-]+ (>>>|<<<)$/ {
+        if ($2 != $4) { bad = 1; next }
+        if ($2 == ">>>") { if (open) bad = 1; open = $3; next }
+        if (!open || open != $3) bad = 1
+        open = ""; next
+      }
+      END { if (open) bad = 1; exit(bad ? 1 : 0) }
+    '; then
+      _migration_warn "unpaired devbot crontab markers — left as it is"
+      _migration_cronbot_down_unlock "${root}" 0 "${created}"
+      return 1
+    fi
+  fi
+
+  # Drop the cronbot block first, then the state dir; a failed move puts the
+  # original crontab back.
+  if (( has_block )); then
+    filtered="$(printf '%s\n' "${current}" | awk '
+      /^# >>> devbot:cronbot >>>$/ { skip = 1; next }
+      /^# <<< devbot:cronbot <<<$/ { skip = 0; next }
+      !skip { print }
+    ')"
+    tmp="$(mktemp "${TMPDIR:-/tmp}/devbot-crontab.XXXXXX")" || {
+      _migration_cronbot_down_unlock "${root}" 0 "${created}"
+      return 1
+    }
+    if [[ -n "${filtered}" ]]; then printf '%s\n' "${filtered}" >"${tmp}"; fi
+    if ! "${crontab}" "${tmp}"; then
+      rm -f "${tmp}"
+      _migration_warn "could not drop the cronbot crontab block"
+      _migration_cronbot_down_unlock "${root}" 0 "${created}"
+      return 1
+    fi
+    rm -f "${tmp}"
+    _migration_ok "dropped the cronbot crontab block"
+  fi
+
+  if (( move_state )); then
+    if mv "${root}/cronbot" "${root}/slackbot"; then
+      _migration_cronbot_down_unlock "${root}" 1 "${created}"
+      _migration_ok "state dir moved back to slackbot"
+    else
+      _migration_warn "could not move ${root}/cronbot back to slackbot"
+      if (( has_block )); then
+        tmp="$(mktemp "${TMPDIR:-/tmp}/devbot-crontab.XXXXXX")" || tmp=""
+        if [[ -n "${tmp}" ]]; then
+          printf '%s\n' "${current}" >"${tmp}"
+          "${crontab}" "${tmp}" || _migration_warn "could not restore the crontab"
+          rm -f "${tmp}"
+        fi
+      fi
+      _migration_cronbot_down_unlock "${root}" 0 "${created}"
+      return 1
+    fi
+  fi
+  _migration_cronbot_down_unlock "${root}" 0 "${created}"
+  return 0
+}
+
+# Release the lock taken by the down rollback and drop a dir we created.
+_migration_cronbot_down_unlock() {
+  local root="$1" moved="$2" created="$3"
+  if (( moved )); then
+    _migration_release_lock "${root}/slackbot/tick.lock"
+    return 0
+  fi
+  _migration_release_lock "${root}/cronbot/tick.lock"
+  if (( created )); then
+    rmdir "${root}/cronbot" 2>/dev/null || true
+  fi
+  return 0
+}
+
+# Print the crontab: a missing one is empty; other read errors fail.
+_migration_crontab_read() {
+  local crontab="$1" out
+  if out="$("${crontab}" -l 2>&1)"; then
+    printf '%s' "${out}"
+    return 0
+  fi
+  case "${out}" in
+    *"no crontab"* | "") return 0 ;;
+  esac
+  printf '%s' "${out}" >&2
+  return 1
+}
+
+# _migration_lock_owner_alive <lock dir> — the mutex owner PID is running.
+_migration_lock_owner_alive() {
+  local owner="${1}/owner" pid
+  [[ -f "${owner}" ]] || return 1
+  pid="$(python3 -c 'import json, sys
+try:
+    print(json.load(open(sys.argv[1]))["pid"])
+except Exception:
+    pass' "${owner}" 2>/dev/null || true)"
+  [[ "${pid}" =~ ^[0-9]+$ ]] || return 1
+  kill -0 "${pid}" 2>/dev/null
+}
+
+# _migration_cronbot_key <config> <up|down>
+# Every config; a failure stops, a rerun converges.
+_migration_cronbot_key() {
+  local config="$1" direction="$2"
+  local helper out path changed=0
+  local -a paths=()
+
+  helper="$(_migration_tools_dir)/migrate_slackbot_key.py"
+  if [[ ! -f "${helper}" ]]; then
+    _migration_warn "missing ${helper} — the cronbot key was not migrated"
+    return 1
+  fi
+
+  while IFS= read -r path; do
+    [[ -n "${path}" ]] && paths+=("${path}")
+  done < <(_migration_config_paths "${config}")
+  if (( ${#paths[@]} == 0 )); then
+    _migration_skip "no config files to migrate"
+    return 0
+  fi
+
+  for path in "${paths[@]}"; do
+    if ! out="$(python3 "${helper}" "${path}" "${direction}" 2>&1)"; then
+      _migration_warn "could not migrate the cronbot key in ${path}: ${out}"
+      return 1
+    fi
+    [[ "${out}" == UNCHANGED* ]] && continue
+    changed=1
+    while IFS= read -r line; do
+      [[ -n "${line}" ]] && _migration_ok "${path}: ${line}"
+    done <<< "${out}"
+  done
+
+  if (( changed == 0 )); then
+    if [[ "${direction}" == "up" ]]; then
+      _migration_skip "no slackbot key to rename"
+    else
+      _migration_skip "no cronbot key to rename"
+    fi
+  fi
+  return 0
+}

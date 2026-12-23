@@ -15,6 +15,22 @@ setup() {
   CONFIG="${SANDBOX}/.devbot.global.jsonc"
   printf '{}\n' > "${CONFIG}"
 
+  # Runtime state and the crontab stay inside the sandbox: the 1.34.0 down
+  # half touches both.
+  export XDG_STATE_HOME="${SANDBOX}/state"
+  export CRONTAB_STORE="${SANDBOX}/crontab.store"
+  cat > "${SANDBOX}/crontab" <<'SH'
+#!/usr/bin/env bash
+case "${1:-}" in
+  -l)
+    if [[ -f "${CRONTAB_STORE}" ]]; then cat "${CRONTAB_STORE}"; else exit 1; fi
+    ;;
+  *) cp "${1}" "${CRONTAB_STORE}" ;;
+esac
+SH
+  chmod +x "${SANDBOX}/crontab"
+  export DEV_BOT_CRONTAB="${SANDBOX}/crontab"
+
   export DEV_BOT_ROOT="${SANDBOX}"
   # shellcheck source=/dev/null
   source "${MIGRATIONS}"
@@ -775,4 +791,445 @@ JSONC
   assert_output "600"
   run bash -c "ls -a '$(dirname "${CONFIG}")' | grep -c '^\\.migrate-signoz\\.' || true"
   assert_output "0"
+}
+
+# ── 1.34.0: the slackbot module is renamed cronbot ──────────────────────────
+# Config keys and the module flag move too.
+
+@test "the 1.34.0 up migration renames a project's task block" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  mkdir -p "${SANDBOX}/proj"
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "projects": ["proj"]
+}
+JSONC
+  cat > "${SANDBOX}/proj/.devbot.project.jsonc" <<'JSONC'
+{
+  // scheduled work
+  "slackbot": {
+    "poll_slack": false,
+    "prompts": [{ "schedule": "0 9 * * *", "prompt": "Triage." }]
+  }
+}
+JSONC
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RENAMED slackbot -> cronbot"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" \
+    "${SANDBOX}/proj/.devbot.project.jsonc" cronbot
+  assert_output --partial '"prompt": "Triage."'
+  run grep -c '"slackbot"' "${SANDBOX}/proj/.devbot.project.jsonc"
+  assert_output "0"
+
+  # Textual surgery: the comment survives.
+  run grep -c '// scheduled work' "${SANDBOX}/proj/.devbot.project.jsonc"
+  assert_output "1"
+}
+
+@test "the 1.34.0 up migration renames the global profiles map" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  // machine config
+  "slackbot": {
+    "gete": { "poll_slack": true }
+  }
+}
+JSONC
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RENAMED slackbot -> cronbot"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" cronbot gete
+  assert_output --partial '"poll_slack": true'
+  run grep -c '// machine config' "${CONFIG}"
+  assert_output "1"
+}
+
+@test "the 1.34.0 up migration is a no-op without the legacy key" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "cronbot": {}\n}\n' > "${CONFIG}"
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "no slackbot key to rename"
+}
+
+@test "the 1.34.0 down migration restores the slackbot key" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "cronbot": { "poll_slack": false }\n}\n' > "${CONFIG}"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RENAMED cronbot -> slackbot"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" slackbot
+  assert_output --partial '"poll_slack": false'
+}
+
+@test "the 1.34.0 up migration refuses a config carrying both keys" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  # The helper leaves the file byte-identical.
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "slackbot": { "poll_slack": false },
+  "cronbot": { "poll_slack": true }
+}
+JSONC
+  before="$(cat "${CONFIG}")"
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "would not migrate"
+
+  run cat "${CONFIG}"
+  assert_output "${before}"
+}
+
+@test "the 1.34.0 up migration moves modules.slackbot too" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": {
+    "slackbot": false,
+    "atlassian": true
+  }
+}
+JSONC
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RENAMED modules.slackbot -> modules.cronbot"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"cronbot": false'
+  assert_output --partial '"atlassian": true'
+  refute_output --partial '"slackbot"'
+}
+
+@test "the 1.34.0 up migration moves a module flag with no slackbot block" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "modules": { "slackbot": false }\n}\n' > "${CONFIG}"
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"cronbot": false'
+}
+
+@test "the 1.34.0 down migration restores modules.slackbot" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "modules": { "cronbot": false }\n}\n' > "${CONFIG}"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RENAMED modules.cronbot -> modules.slackbot"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"slackbot": false'
+}
+
+@test "the 1.34.0 up migration refuses a modules map carrying both flags" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "modules": { "slackbot": false, "cronbot": true }\n}\n' > "${CONFIG}"
+  before="$(cat "${CONFIG}")"
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "would not migrate"
+
+  run cat "${CONFIG}"
+  assert_output "${before}"
+}
+
+@test "the 1.34.0 up migration tolerates a null modules map" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "modules": null,\n  "slackbot": {}\n}\n' > "${CONFIG}"
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RENAMED slackbot -> cronbot"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" cronbot
+  assert_success
+}
+
+@test "the 1.34.0 down migration drops the cronbot block and state dir" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  mkdir -p "${XDG_STATE_HOME}/devbot/cronbot/parks"
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+# >>> devbot:slackbot >>>
+* * * * * /x/devbot tool slackbot tick
+# <<< devbot:slackbot <<<
+0 1 * * * unrelated job
+CRON
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "dropped the cronbot crontab block"
+  assert_output --partial "state dir moved back to slackbot"
+
+  run cat "${CRONTAB_STORE}"
+  refute_output --partial "cronbot"
+  assert_output --partial "tool slackbot tick"
+  assert_output --partial "0 1 * * * unrelated job"
+  assert [ -d "${XDG_STATE_HOME}/devbot/slackbot/parks" ]
+  assert [ ! -d "${XDG_STATE_HOME}/devbot/cronbot" ]
+}
+
+@test "the 1.34.0 down migration fails while a cronbot tick runs" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  mkdir -p "${XDG_STATE_HOME}/devbot/cronbot/tick.lock"
+  printf '{"pid":%d}\n' "$$" >"${XDG_STATE_HOME}/devbot/cronbot/tick.lock/owner"
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+CRON
+  before="$(cat "${CRONTAB_STORE}")"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "a cronbot tick is running"
+  run cat "${CRONTAB_STORE}"
+  assert_output "${before}"
+  assert [ -d "${XDG_STATE_HOME}/devbot/cronbot" ]
+}
+
+@test "the 1.34.0 down migration fails when both state dirs exist" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  mkdir -p "${XDG_STATE_HOME}/devbot/cronbot" "${XDG_STATE_HOME}/devbot/slackbot"
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+CRON
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "merge the two by hand"
+  run cat "${CRONTAB_STORE}"
+  assert_output --partial "devbot:cronbot"
+}
+
+@test "the 1.34.0 down migration refuses an unpaired other marker" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+# >>> devbot:jirabot >>>
+CRON
+  before="$(cat "${CRONTAB_STORE}")"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "unpaired devbot crontab markers"
+  run cat "${CRONTAB_STORE}"
+  assert_output "${before}"
+}
+
+@test "the 1.34.0 down migration restores the crontab if the state move fails" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "slackbot": { "poll_slack": false }\n}\n' > "${CONFIG}"
+  mkdir -p "${XDG_STATE_HOME}/devbot/cronbot/parks"
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+CRON
+  before="$(cat "${CRONTAB_STORE}")"
+  chmod 555 "${XDG_STATE_HOME}/devbot"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  chmod 755 "${XDG_STATE_HOME}/devbot"
+  assert_failure
+  assert_output --partial "could not move"
+
+  run cat "${CRONTAB_STORE}"
+  assert_output "${before}"
+  # The config keys were not renamed before the runtime rollback.
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" slackbot
+  assert_output --partial '"poll_slack": false'
+  run grep -c '"cronbot"' "${CONFIG}"
+  assert_output "0"
+}
+
+@test "the 1.34.0 down migration fails when the crontab write fails" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  mkdir -p "${XDG_STATE_HOME}/devbot/cronbot"
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+CRON
+  cat > "${SANDBOX}/crontab" <<'SH'
+#!/usr/bin/env bash
+case "${1:-}" in
+  -l) cat "${CRONTAB_STORE}" ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod +x "${SANDBOX}/crontab"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "could not drop the cronbot crontab block"
+
+  # State untouched, config keys still at cronbot.
+  assert [ -d "${XDG_STATE_HOME}/devbot/cronbot" ]
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" cronbot
+  assert_success
+}
+
+@test "the 1.34.0 down migration checks keys before touching runtime" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "slackbot": {}, "cronbot": {}\n}\n' > "${CONFIG}"
+  mkdir -p "${XDG_STATE_HOME}/devbot/cronbot"
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+CRON
+  before="$(cat "${CRONTAB_STORE}")"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "would not migrate"
+  run cat "${CRONTAB_STORE}"
+  assert_output "${before}"
+  assert [ -d "${XDG_STATE_HOME}/devbot/cronbot" ]
+}
+
+@test "the 1.34.0 down migration fails on a crontab read error" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  mkdir -p "${XDG_STATE_HOME}/devbot/cronbot"
+  cat > "${SANDBOX}/crontab" <<'SH'
+#!/usr/bin/env bash
+echo "crontab: permission denied" >&2
+exit 1
+SH
+  chmod +x "${SANDBOX}/crontab"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "could not read the crontab"
+  assert [ -d "${XDG_STATE_HOME}/devbot/cronbot" ]
+}
+
+@test "the 1.34.0 down migration leaves an unpaired cronbot block alone" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+0 1 * * * unrelated job
+CRON
+  before="$(cat "${CRONTAB_STORE}")"
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "unpaired devbot crontab markers"
+
+  run cat "${CRONTAB_STORE}"
+  assert_output "${before}"
+}
+
+@test "the 1.34.0 up migration renames a key after a comment on its line" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  /* "slackbot" */ "slackbot": { "poll_slack": false }
+}
+JSONC
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "RENAMED slackbot -> cronbot"
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" cronbot
+  assert_output --partial '"poll_slack": false'
+  # The comment's text is left alone.
+  run grep -Fc '/* "slackbot" */' "${CONFIG}"
+  assert_output "1"
+}
+
+@test "the 1.34.0 up migration fails while the old state dir remains" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "slackbot": { "poll_slack": false }\n}\n' > "${CONFIG}"
+  mkdir -p "${XDG_STATE_HOME}/devbot/slackbot/parks"
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "still present"
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" slackbot
+  assert_output --partial '"poll_slack": false'
+}
+
+@test "the 1.34.0 up migration fails while the old cron block remains" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  printf '{\n  "slackbot": { "poll_slack": false }\n}\n' > "${CONFIG}"
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:slackbot >>>
+* * * * * /x/devbot tool slackbot tick
+# <<< devbot:slackbot <<<
+CRON
+
+  run migration_up-1.34.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "old devbot cron block is still installed"
+  run grep -c '"cronbot"' "${CONFIG}"
+  assert_output "0"
+}
+
+@test "the 1.34.0 down migration leaves no cronbot dir it created" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CRONTAB_STORE}" <<'CRON'
+# >>> devbot:cronbot >>>
+* * * * * /x/devbot tool cronbot tick
+# <<< devbot:cronbot <<<
+CRON
+
+  run migration_down-1.34.0 "${CONFIG}"
+  assert_success
+  assert_output --partial "dropped the cronbot crontab block"
+  assert [ ! -d "${XDG_STATE_HOME}/devbot/cronbot" ]
+  assert [ ! -d "${XDG_STATE_HOME}/devbot/slackbot" ]
+}
+
+@test "the 1.34.0 migration skips a machine with no config files" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  run migration_up-1.34.0 "${SANDBOX}/absent.jsonc"
+  assert_success
+  assert_output --partial "no config files to migrate"
 }

@@ -140,9 +140,10 @@ def _object_props(text, i):
     """Return (props, close) for the object body starting at index i.
 
     `i` must point just past the object's opening brace; `close` is the index of
-    the matching closing brace. Each prop: {key, line_start, value_start,
-    value_end, content_end, comment} — line_start covers the property's leading
-    indentation, content_end is just past the value (or its trailing comment).
+    the matching closing brace. Each prop: {key, key_start, key_end, line_start,
+    value_start, value_end, content_end, comment} — line_start covers the
+    property's leading indentation and key_start/key_end bound the quoted key
+    itself, content_end is just past the value (or its trailing comment).
     """
     props = []
     while True:
@@ -184,6 +185,8 @@ def _object_props(text, i):
         props.append(
             {
                 "key": key,
+                "key_start": key_start,
+                "key_end": key_end,
                 "line_start": line_start,
                 "value_start": value_start,
                 "value_end": value_end,
