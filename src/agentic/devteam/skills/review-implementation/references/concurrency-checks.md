@@ -207,3 +207,10 @@ own text, not its number, because numbers differ between slices.
 - A sweep cannot treat a two-step creation as abandoned: an entry whose companion is not written yet belongs to a live attempt. Age entries by a window longer than the creation path, or a lease the author renews, and move the candidate aside before inspecting it so a replacement at the path is not the one unlinked.
 - Test the interleavings: two concurrent claims produce one winner; a sweep between an attempt's two steps leaves it alive; a retry with the marker removes its reservations and no newer one.
 - WARNING; BLOCKER when two callers can both hold the claim, or a sweep can delete another attempt's live entry.
+
+28. **A step an event triggers does not depend on another handler of the same event having finished** — when the change adds work to a routine that fires on the same event as another (two CI workflows on one merge, a webhook handler beside a scheduler, two consumers of one message):
+
+- Event-driven handlers are not ordered. Each one must gate on the state it needs — check readiness and skip with a warning, or defer — or the work belongs in the same ordered path as the effect it depends on. A step that assumes a sibling handler's effect can run first and write against a target the sibling has not prepared, or fail the event for a legitimately pending step.
+- Enumerate the handlers the event starts and ask which of them can finish second; an order that holds only by chance is the defect.
+- Test the gate: with the dependency absent the step must report and change nothing, not fail the event or write against an unprepared target.
+- WARNING; BLOCKER when the out-of-order run leaves partially applied state or takes a running system down.
