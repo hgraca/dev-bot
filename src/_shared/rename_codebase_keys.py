@@ -29,6 +29,7 @@ Exit codes:
       parse or does not carry the requested shape
 """
 
+import json
 import os
 import sys
 import tempfile
@@ -93,12 +94,9 @@ def _without_member(text, member):
 
 def _rename_member_key(text, member, new_key):
     """Replace just the key text, leaving the value and comment untouched."""
-    span = text[member["line_start"] : member["value_start"]]
-    key_at = span.find('"%s"' % member["key"])
-    if key_at < 0:
+    start, end = member["key_start"], member["key_end"]
+    if json.loads(text[start:end]) != member["key"]:
         raise ValueError("cannot locate the key %r" % member["key"])
-    start = member["line_start"] + key_at
-    end = start + len('"%s"' % member["key"])
     return text[:start] + '"%s"' % new_key + text[end:]
 
 

@@ -377,6 +377,27 @@ JSONC
   assert_output "1"
 }
 
+@test "the 1.26.0 up migration renames a key behind a leading comment" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": {
+    /* "codebase-index" */ "codebase-index": true
+  }
+}
+JSONC
+
+  run migration_up-1.26.0 "${CONFIG}"
+  assert_success
+
+  run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
+  assert_output --partial '"opencodebase-index": true'
+  # The comment keeps its own spelling; only the key moved.
+  run grep -Fc '/* "codebase-index" */' "${CONFIG}"
+  assert_output "1"
+}
+
 @test "the 1.26.0 up migration writes no module flag of its own" {
   export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
 
