@@ -218,6 +218,7 @@ own text, not its number, because numbers differ between slices.
 - Locate the pair by line boundaries and remove exactly that span. A line-scanning state machine that re-enters on any start marker deletes the rest of the file when a duplicate or orphan marker follows a balanced section, and a preflight that checks only the first start against a later end marker misses it.
 - Refuse an unbalanced pair and change nothing — fail closed rather than deleting from the first start to the end of the file.
 - Test a file carrying a duplicate start marker, a file with an unbalanced section and one with an orphan end marker: text outside the first balanced pair must stay untouched.
+- Recognise **every marker name the mechanism writes**, not only the one this change adds — another module's block shares the file — and refuse a marker whose opening and closing forms disagree; a family left out of the validator is cut as unrelated text or accepted as balanced.
 - WARNING; BLOCKER when the file is user-owned and a malformed pair deletes unrelated lines.
 
 31. **A new distinct exit status reaches every caller that branches on the script's status** — when a change gives a script, helper or Makefile recipe a new exit code or verdict:
