@@ -413,3 +413,9 @@ own text, not its number, because numbers differ between slices.
 - Refuse the default branch itself as a deletion target before any evidence check (the checkout may be detached or on another branch), and treat a failed fetch or a failed query as unknown, never as landed.
 - Require a test per disagreed source: closed-unmerged, merged beside a later closed pull request, rewound or advanced ref, missing remote ref, the default branch itself.
 - WARNING; BLOCKER when the gate's evidence is incomplete and the operation deletes the ref.
+
+57. **A mechanically renamed name is a legal identifier in every language that carries it, and the artefact parses** — when a change renames a name that also appears as an identifier in another language or tool (a resource label and the references to it, a manifest label key, a CSS custom property, a DNS label, a SQL identifier, a template variable):
+
+- Pass the renamed form through each carrier's grammar before approving: a slug chosen for a hostname or display name (hyphens, mixed case) dropped into an identifier position the language restricts is a parse error, not a cosmetic mismatch, and every reference to it in the same file fails with it. Split the derived value into the identifier form each carrier needs rather than reusing one spelling everywhere.
+- Run the language's own parser or validator over the changed artefacts — the syntax check, the schema validation, the template render — instead of relying on a text search: a search proves the old name is gone, never that the new name parses or that its references resolve.
+- WARNING; BLOCKER when the renamed artefact fails to parse or its reference does not resolve.

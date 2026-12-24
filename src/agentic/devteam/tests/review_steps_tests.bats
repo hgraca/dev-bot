@@ -168,7 +168,7 @@ architecture-checks.md 5
 concurrency-checks.md 29
 config-checks.md 43
 doc-checks.md 11
-generic-checks.md 56
+generic-checks.md 57
 io-checks.md 31
 kubernetes.md 21
 laravel.md 16
