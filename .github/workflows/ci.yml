@@ -113,7 +113,8 @@ jobs:
           path: slice-times
       - name: Every slice stayed within the budget
         env:
-          BUDGET_SECONDS: 180
+          # 133 s mean + 3.6 sd of noise (sd 21.5, max 193 s)
+          BUDGET_SECONDS: 210
           EXPECTED_SLICES: 11
         run: |
           found=0
