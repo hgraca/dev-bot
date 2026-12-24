@@ -421,6 +421,49 @@ class ToolGradesTest(unittest.TestCase):
         signoz = self._tool(tg.aggregate(HEADER, rows), "mcp:signoz")
         self.assertEqual(signoz["stdev"], 1.63)
 
+    # ── reliability ───────────────────────────────────────────────────────────
+
+    def test_reliability_is_full_when_every_use_scored_four_or_more(self):
+        rows = [row(grades={"mcp:signoz": 5}), row(grades={"mcp:signoz": 4})]
+        signoz = self._tool(tg.aggregate(HEADER, rows), "mcp:signoz")
+        self.assertEqual(signoz["reliability"], 100)
+
+    def test_reliability_drops_for_a_one_or_two_grade(self):
+        rows = [
+            row(grades={"mcp:signoz": 5}),
+            row(grades={"mcp:signoz": 4}),
+            row(grades={"mcp:signoz": 1}),
+            row(grades={"mcp:signoz": 2}),
+        ]
+        signoz = self._tool(tg.aggregate(HEADER, rows), "mcp:signoz")
+        self.assertEqual(signoz["reliability"], 50)
+
+    def test_reliability_counts_a_note_naming_an_outage(self):
+        rows = [
+            row(grades={"mcp:signoz": 5}),
+            row(
+                grades={"mcp:signoz": 4},
+                notes="signoz: 4 — the server was unreachable and I fell back to curl.",
+            ),
+        ]
+        signoz = self._tool(tg.aggregate(HEADER, rows), "mcp:signoz")
+        self.assertEqual(signoz["reliability"], 50)
+
+    def test_reliability_counts_a_failed_use_once_even_when_graded_low(self):
+        rows = [
+            row(
+                grades={"mcp:signoz": 1},
+                notes="signoz: 1 — 0 results and the index was stale.",
+            ),
+            row(grades={"mcp:signoz": 5}),
+        ]
+        signoz = self._tool(tg.aggregate(HEADER, rows), "mcp:signoz")
+        self.assertEqual(signoz["reliability"], 50)
+
+    def test_reliability_is_none_for_an_unused_tool(self):
+        signoz = self._tool(tg.aggregate(HEADER, [row(grades={"mcp:signoz": 0})]), "mcp:signoz")
+        self.assertIsNone(signoz["reliability"])
+
     # ── demand bar ────────────────────────────────────────────────────────────
 
     def test_demand_bar_never_drops_below_the_floor(self):

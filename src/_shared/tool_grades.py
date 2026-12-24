@@ -42,6 +42,10 @@ DEV_TOOLS = "devbot-tools"
 # single-prefix form.
 _DOUBLED_DEV_TOOLS = f"{MCP_PREFIX}{DEV_TOOLS}:{DEV_TOOLS}:"
 POOR_GRADES = (1, 2, 3)
+# A use can fail without a low grade: the notes name the outage instead.
+OUTAGE_MENTIONS = re.compile(
+    r"\b(unreachable|unavailable|timed? out|0 results|no results)\b", re.IGNORECASE
+)
 # Quality is absolute — the 0-5 rubric is. Demand is relative: "often used" only
 # means anything against the rest of the dataset, so the bar is recomputed per
 # report rather than fixed.
@@ -318,6 +322,7 @@ def aggregate(
     columns = list(sources)
     grades: dict[str, list[int]] = {column: [] for column in columns}
     reasons: dict[str, list[str]] = {column: [] for column in columns}
+    failures: dict[str, set[int]] = {column: set() for column in columns}
     # The total stays all-time, so the report can say how much of the matrix the
     # window actually covers.
     total_rows = len(rows)
@@ -325,12 +330,12 @@ def aggregate(
         rows = window_rows(rows, days, now)
     in_scope = 0
 
-    for row in rows:
+    for index, row in enumerate(rows):
         if scope_project is not None and row.get("project", "") != scope_project:
             continue
         in_scope += 1
         notes = row.get("notes", "")
-        poor_columns: list[str] = []
+        row_grades: dict[str, int] = {}
         for column, raw_columns in sources.items():
             grade: int | None = None
             for raw_column in raw_columns:
@@ -349,12 +354,16 @@ def aggregate(
             if grade is None:
                 continue
             grades[column].append(grade)
-            if grade in POOR_GRADES:
-                poor_columns.append(column)
-        if poor_columns:
-            attributed = attribute_reasons(notes, poor_columns)
-            for column in poor_columns:
-                reasons[column].extend(attributed[column])
+            row_grades[column] = grade
+            if grade <= 2:
+                failures[column].add(index)
+        if row_grades:
+            attested = attribute_reasons(notes, list(row_grades))
+            for column, grade in row_grades.items():
+                if grade in POOR_GRADES:
+                    reasons[column].extend(attested[column])
+                if any(OUTAGE_MENTIONS.search(line) for line in attested[column]):
+                    failures[column].add(index)
 
     bar = demand_bar([len(tool_grades) for tool_grades in grades.values()])
     tools: list[dict] = []
@@ -376,6 +385,9 @@ def aggregate(
                     else None
                 ),
                 "bucket": classify_bucket(avg, used, bar),
+                "reliability": (
+                    round(100 * (used - len(failures[column])) / used) if used else None
+                ),
                 "reasons": _dedupe_reasons(reasons[column]),
             }
         )

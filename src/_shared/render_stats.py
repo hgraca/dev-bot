@@ -32,6 +32,11 @@ def _avg(value) -> str:
     return f"{value:.2f}" if isinstance(value, (int, float)) else _MISSING
 
 
+def _reliability(value) -> str:
+    """Share of uses that did not fail — a 1–2 grade or a note naming an outage."""
+    return f"{value}%" if isinstance(value, int) else _MISSING
+
+
 def _duration(value) -> str:
     """A wall-clock span as `4m 17s` — seconds under a minute, `h` past sixty."""
     if not isinstance(value, int) or value < 0:
@@ -262,6 +267,10 @@ def render(data: dict) -> str:
             "built from four 4s is a different tool from one that scored 5 every time but once "
             "scored 3.",
             "",
+            "`Rel` is the share of uses that did not fail: a grade of 1–2, or a note that names an "
+            "outage (`unreachable`, `unavailable`, `timed out`, `0 results`, `no results`). It "
+            "stays high for a good tool having a bad day and drops when it breaks often.",
+            "",
             "Read them before leaning on a number. A **low `Min`** means the tool has failed you at "
             "least once — check its reason under Poor ratings before trusting it unsupervised. A "
             "**high `σ`** means the average is not a promise: the outcome varies, so look for a "
@@ -278,11 +287,14 @@ def render(data: dict) -> str:
                 _int(t.get("uses", 0)),
                 _int(t.get("min")),
                 _avg(t.get("stdev")),
+                _reliability(t.get("reliability")),
             ]
             for t in grade_tools
         ]
         out += render_table(
-            ["Tool", "Kind", "Avg", "Uses", "Min", "σ"], ["l", "l", "r", "r", "r", "r"], rows
+            ["Tool", "Kind", "Avg", "Uses", "Min", "σ", "Rel"],
+            ["l", "l", "r", "r", "r", "r", "r"],
+            rows,
         )
 
         # Every tool must be on the grid, or the grid is a lie. A block where
