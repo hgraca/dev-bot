@@ -111,6 +111,10 @@ def _up(text):
         members, _open, _mclose = _module_members(text, modules)
         legacy = next((m for m in members if m["key"] == LEGACY), None)
         if legacy is not None:
+            if any(m["key"] == RENAMED for m in members):
+                raise ValueError(
+                    'both "%s" and "%s" are present' % (LEGACY, RENAMED)
+                )
             text = _rename_member_key(text, legacy, RENAMED)
             notes.append("RENAMED modules.%s -> modules.%s" % (LEGACY, RENAMED))
 
@@ -148,6 +152,10 @@ def _down(text):
         members, _open, _mclose = _module_members(text, modules)
         member = next((m for m in members if m["key"] == RENAMED), None)
         if member is not None:
+            if any(m["key"] == LEGACY for m in members):
+                raise ValueError(
+                    'both "%s" and "%s" are present' % (RENAMED, LEGACY)
+                )
             value = text[member["value_start"] : member["value_end"]].strip()
             if value == "false":
                 text = _without_member(text, member)

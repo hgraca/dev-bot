@@ -398,6 +398,27 @@ JSONC
   assert_output "1"
 }
 
+@test "the 1.26.0 up migration refuses both module keys present" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": {
+    "codebase-index": true,
+    "opencodebase-index": false
+  }
+}
+JSONC
+  before="$(cat "${CONFIG}")"
+
+  run migration_up-1.26.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial 'both "codebase-index" and "opencodebase-index" are present'
+
+  run cat "${CONFIG}"
+  assert_output "${before}"
+}
+
 @test "the 1.26.0 up migration writes no module flag of its own" {
   export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
 
@@ -480,6 +501,27 @@ JSONC
   run python3 "${DEV_BOT_ROOT}/src/_shared/read_jsonc.py" "${CONFIG}" modules
   assert_output --partial '"atlassian": false'
   refute_output --partial 'codebase-index'
+}
+
+@test "the 1.26.0 down migration refuses both module keys present" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": {
+    "opencodebase-index": true,
+    "codebase-index": false
+  }
+}
+JSONC
+  before="$(cat "${CONFIG}")"
+
+  run migration_down-1.26.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial 'both "opencodebase-index" and "codebase-index" are present'
+
+  run cat "${CONFIG}"
+  assert_output "${before}"
 }
 
 @test "the 1.26.0 down migration refuses a member sharing its line" {
