@@ -83,8 +83,10 @@ case "${MARKER}" in
   BLOCKED) LABEL="unfinished" ;;
 esac
 
+# An unviewed pane reads as `done`; label both
+# words herdr may draw.
 LABEL_ARGS=(--clear-state-labels)
-[[ -n "${LABEL}" ]] && LABEL_ARGS=(--state-label "idle=${LABEL}")
+[[ -n "${LABEL}" ]] && LABEL_ARGS=(--state-label "idle=${LABEL}" --state-label "done=${LABEL}")
 
 _run_bounded "$BIN" pane report-metadata "$HERDR_PANE_ID" \
   --source devbot --token "devbot=${MARKER}" "${LABEL_ARGS[@]}" >/dev/null 2>&1 || true

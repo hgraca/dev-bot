@@ -17,11 +17,12 @@ const PAUSED_LABEL: Record<string, string> = {
     BLOCKED: "unfinished",
 };
 
-/** Label the idle state, or clear the one no marker earns. */
+// A label is keyed by the status word herdr draws:
+// `done` until the pane is first viewed.
 function labelArgs(marker: string | undefined): string[] {
     const label = PAUSED_LABEL[marker ?? ""];
     return label
-        ? ["--state-label", `idle=${label}`]
+        ? ["--state-label", `idle=${label}`, "--state-label", `done=${label}`]
         : ["--clear-state-labels"];
 }
 

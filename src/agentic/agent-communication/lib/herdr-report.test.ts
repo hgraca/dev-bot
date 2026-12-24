@@ -40,22 +40,34 @@ describe("herdrReportPlan", () => {
         });
     });
 
-    test("labels the idle state while a turn waits on a pty", () => {
-        expect(herdrReportPlan("WAITING_FOR_PTY", ENV)?.args).toContain(
+    // An unviewed pane reads as `done`; label both
+    // words herdr may draw.
+    const labels = (marker: string) => {
+        const args = herdrReportPlan(marker, ENV)?.args ?? [];
+        return args.flatMap((arg, i) =>
+            arg === "--state-label" ? [args[i + 1]] : [],
+        );
+    };
+
+    test("labels the idle and done states while a turn waits on a pty", () => {
+        expect(labels("WAITING_FOR_PTY")).toEqual([
             "idle=working (pty)",
-        );
+            "done=working (pty)",
+        ]);
     });
 
-    test("labels the idle state of a turn that stopped with work left", () => {
-        expect(herdrReportPlan("BLOCKED", ENV)?.args).toContain(
+    test("labels the idle and done states of a turn that stopped with work left", () => {
+        expect(labels("BLOCKED")).toEqual([
             "idle=unfinished",
-        );
+            "done=unfinished",
+        ]);
     });
 
-    test("labels the idle state while a turn waits on a delegation", () => {
-        expect(herdrReportPlan("WAITING_FOR_SUBAGENT", ENV)?.args).toContain(
+    test("labels the idle and done states while a turn waits on a delegation", () => {
+        expect(labels("WAITING_FOR_SUBAGENT")).toEqual([
             "idle=working (subagent)",
-        );
+            "done=working (subagent)",
+        ]);
     });
 
     test("clears the label a finished turn no longer earns", () => {
@@ -129,6 +141,8 @@ describe("reportToHerdr", () => {
                 "devbot=BLOCKED",
                 "--state-label",
                 "idle=unfinished",
+                "--state-label",
+                "done=unfinished",
             ],
         ]);
     });

@@ -61,13 +61,19 @@ panes reports to the pane that spawned it, and it is absent wherever herdr is no
 A turn that pauses, or stops with work left — `[WAITING_FOR_PTY]`, `[WAITING_FOR_SUBAGENT]` or
 `[BLOCKED]` — also sets a **state label**: the text herdr shows in place of the word for the pane's
 current state, `working (pty)`, `working (subagent)` and `unfinished` respectively, cleared by every
-other marker. Like the token, a label outlives the report that set it: no TTL expires it, so a pane
-whose idle pass stops reporting keeps the last label it was given. The
-label is presentation only and does not move the state, so `herdr agent list` still reports `idle` for
-the pane a sidebar row shows as `working (pty)` — which is opencode's own reading, since the wait
-outlives the turn. Taking the state is not an option: herdr refuses a `working` claim from a source
-that does not hold the pane, and a source that takes the pane from `herdr:opencode` strands it as
-`unknown` on release. `state_text` is the row token that renders a label.
+other marker. It is set for both `idle` and `done`, because herdr resolves a label by the status
+word it is about to draw and a pane nobody has viewed yet reads as `done` (idle and not yet seen);
+an `idle` label alone never renders on such a pane, which keeps saying `done`. Like the token, a
+label outlives the report that set it: no TTL expires it, so a pane whose idle pass stops reporting
+keeps the last label it was given. The label is presentation only and does not move the state, so
+`herdr agent list` still reports `idle`/`done` for the pane a sidebar row shows as `working (pty)` —
+which is opencode's own reading, since the wait outlives the turn. The agent stays idle underneath:
+the default `herdr agent wait` matches an idle pane as `idle` or `done`, `--until idle` only once
+the pane has been viewed, and rollups and the finished notification ignore the label. Taking the
+state is not an option: herdr refuses a
+`working` claim from a source that does not hold the pane, and a source that takes the pane from
+`herdr:opencode` strands it as `unknown` on release. `state_text` is the row token that renders a
+label.
 
 ## Enablement
 

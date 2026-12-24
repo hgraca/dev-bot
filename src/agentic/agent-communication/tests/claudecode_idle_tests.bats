@@ -64,6 +64,7 @@ print((d.get("hookSpecificOutput") or {}).get("additionalContext", ""))' <<<"$1"
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot=BLOCKED"
   assert_output --partial "--state-label idle=unfinished"
+  assert_output --partial "--state-label done=unfinished"
   assert_output --partial "pane report-metadata w1:p1"
 }
 
@@ -172,6 +173,7 @@ PY
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot=WAITING_FOR_SUBAGENT"
   assert_output --partial "--state-label idle=working (subagent)"
+  assert_output --partial "--state-label done=working (subagent)"
 }
 
 # Claude Code writes the tool result as a user record between the call and the
@@ -292,6 +294,7 @@ PY
   run cat "${HERDR_CALLS}"
   assert_output --partial "--token devbot=WAITING_FOR_PTY"
   assert_output --partial "--state-label idle=working (pty)"
+  assert_output --partial "--state-label done=working (pty)"
 }
 
 @test "finds a wait that started before a very large turn" {

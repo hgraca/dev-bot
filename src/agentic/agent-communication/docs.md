@@ -70,13 +70,18 @@ the Stop hook hands its transcript to `tools/claudecode-idle.sh`, which rebuilds
 turn, validates it, answers an unbacked turn-ender with guidance, and publishes the same token — there is
 no plugin API to wrap there.
 
-A turn that pauses — or stops with work left — also labels the pane's `idle` state: `working (pty)` for
-`[WAITING_FOR_PTY]`, `working (subagent)` for `[WAITING_FOR_SUBAGENT]` and `unfinished` for
-`[BLOCKED]`, with every other marker clearing the label. This is the state's _text_,
-not the state: herdr's own integration keeps `idle`/`working`/`blocked`, refuses a `working` claim
-from a source that does not hold the pane, and strands a pane whose authority is taken, so devbot
-moves the words and leaves the state alone. The label is only visible in a sidebar row that carries
-`state_text` — the default rows show the state icon and the agent name.
+A turn that pauses — or stops with work left — also labels the pane's `idle` and `done` states:
+`working (pty)` for `[WAITING_FOR_PTY]`, `working (subagent)` for `[WAITING_FOR_SUBAGENT]` and
+`unfinished` for `[BLOCKED]`, with every other marker clearing the label. Both keys are set because
+herdr looks a label up by the status word it is about to show, and a pane nobody has viewed yet
+reads as `done` (idle and not yet seen) — a label on `idle` alone never renders there. This is the
+state's _text_, not the state: herdr's own integration keeps `idle`/`working`/`blocked`, refuses a
+`working` claim from a source that does not hold the pane, and strands a pane whose authority is
+taken, so devbot moves the words and leaves the state alone: the agent stays idle underneath,
+rendered `idle` once viewed and `done` until then — the default `herdr agent wait` matches either,
+`--until idle` only once the pane has been viewed, and rollups and the finished notification
+ignore the label. The label is only visible in a sidebar row that
+carries `state_text` — the default rows show the state icon and the agent name.
 
 ## Protocol rules
 
