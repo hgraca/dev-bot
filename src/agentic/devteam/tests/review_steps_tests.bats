@@ -170,7 +170,7 @@ config-checks.md 41
 doc-checks.md 11
 generic-checks.md 56
 io-checks.md 31
-kubernetes.md 20
+kubernetes.md 21
 laravel.md 16
 make.md 3
 packaging-checks.md 24

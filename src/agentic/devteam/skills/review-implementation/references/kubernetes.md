@@ -7,7 +7,7 @@ description: "Review checks: Read when the diff touches a Kubernetes manifest or
 
 Read when the diff touches a Kubernetes manifest or a container process.
 
-Numbered 1..20 within this file.
+Numbered 1..21 within this file.
 
 1. **Kubernetes Manifest Consistency** — when changeset includes Kubernetes YAML manifests (any file with `apiVersion` and `kind`):
 
@@ -133,3 +133,9 @@ Numbered 1..20 within this file.
 - Two PVs sharing `storageClassName`, capacity and `accessMode` are interchangeable to the binder: a claim created by one component (especially when applying that component alone) can bind the other component's PV, and the leftover PV then binds the second claim — both pods mount the wrong data. Pin each claim with `spec.volumeName`, and make the siblings unmatchable (a distinct capacity or `storageClassName`), because an unpinned sibling can otherwise take a shared-size PV first.
 - Verify the binding by asserting the claim's `volumeName` against its PV in the manifest test — manifest order and object names are not binding rules.
 - WARNING; BLOCKER when two components can bind each other's volumes and mount the wrong data.
+
+21. **A bootstrap path never waits on the state it exists to create** — when the change adds a hook, Job or Service that initialises a workload which reports unready until initialised:
+
+- A gate that wants the resource healthy before the hook runs cannot let a hook make an unready resource healthy: the gate never opens, the hook never starts and the sync waits forever. Require the initialising Job to be an ordinary resource applied in the same wave — the sync waits for the Job to complete, by which time the workload is ready — and flag a post-sync hook whose completion a synced resource's health depends on. A Job whose pod template changes on re-apply needs an apply mode that tolerates the immutable, API-generated selector (force/recreate, never a plain replace of a selector-less manifest). BLOCKER.
+- A headless Service publishes only ready pods in DNS, so a bootstrap client dialling it before the workload is ready cannot resolve it. Give the bootstrap its own Service with `publishNotReadyAddresses: true`; never set that flag on the Service the ingress or ordinary consumers use, because addresses published that way read as ready and traffic reaches a pod that is not serving. BLOCKER when the flag is on the shared Service.
+- Check the bootstrap pod's NetworkPolicy path: a pod that does not carry the workload's selector labels is not governed by its policies, so the rule admitting the bootstrap source to the workload's admin port must exist explicitly. WARNING.
