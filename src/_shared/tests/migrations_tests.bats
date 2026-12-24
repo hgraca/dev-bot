@@ -482,6 +482,24 @@ JSONC
   refute_output --partial 'codebase-index'
 }
 
+@test "the 1.26.0 down migration refuses a member sharing its line" {
+  export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
+
+  cat > "${CONFIG}" <<'JSONC'
+{
+  "modules": { "atlas": true, "opencodebase-index": false }
+}
+JSONC
+  before="$(cat "${CONFIG}")"
+
+  run migration_down-1.26.0 "${CONFIG}"
+  assert_failure
+  assert_output --partial "does not start its own line"
+
+  run cat "${CONFIG}"
+  assert_output "${before}"
+}
+
 @test "the 1.26.0 migration skips a machine with no global config" {
   export DEV_BOT_ROOT="$(cd "${MODULE_DIR}/../.." && pwd)"
 

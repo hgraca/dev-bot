@@ -65,6 +65,8 @@ def _module_members(text, prop):
 
 def _without_member(text, member):
     """Cut a property out line-wise, then drop the separator left dangling."""
+    if text[member["line_start"] : member["key_start"]].strip():
+        raise ValueError('"%s" does not start its own line' % member["key"])
     line_start = member["line_start"]
     end = member["content_end"]
     while end < len(text) and text[end] in " \t":
