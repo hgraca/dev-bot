@@ -1,14 +1,14 @@
 export class Breaking {
-    element = 0;
-    deleted?: number;
-    static carried = 0;
+  element = 0;
+  deleted?: number;
+  static carried = 0;
 
-    constructor() {
-        Breaking.carried++;
-    }
+  constructor() {
+    Breaking.carried++;
+  }
 
-    touch(): void {
-        this["element"] = 2;
-        delete this.deleted;
-    }
+  touch(): void {
+    this["element"] = 2;
+    delete this.deleted;
+  }
 }

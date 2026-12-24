@@ -1,5 +1,5 @@
 export namespace Registry {
-    export class Marker {
-        value = 1;
-    }
+  export class Marker {
+    value = 1;
+  }
 }

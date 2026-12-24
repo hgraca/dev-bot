@@ -1,3 +1,3 @@
 export interface Port {
-    greet(name: string): string;
+  greet(name: string): string;
 }

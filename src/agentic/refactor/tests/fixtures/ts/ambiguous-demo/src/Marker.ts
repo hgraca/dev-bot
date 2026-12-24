@@ -1,3 +1,3 @@
 export class Marker {
-    value = 1;
+  value = 1;
 }
