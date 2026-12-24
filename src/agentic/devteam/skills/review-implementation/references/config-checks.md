@@ -298,3 +298,10 @@ own text, not its number, because numbers differ between slices.
 - Check what the untouched key still says after the skip: the inherited value is not benign, it is the identity the rewrite exists to remove.
 - Test the empty case and assert the transform refuses, or explicitly resets the dependent field, rather than writing the inherited value.
 - WARNING; BLOCKER when the skipped rewrite leaves a shared or foreign identity in force.
+
+44. **A key a writer emits is the key its readers look up, in every reader** — when a change makes one artefact write map entries that others read by name (a ConfigMap or Secret data key, a generated JSON field, an environment variable, an ini section):
+
+- Name both ends of the contract and compare the exact key string: the writer's key and the lookup every reader performs. A key renamed at the writer, or a reader added beside one that still looks up the old spelling, reads an absent entry as empty and fails at runtime with nothing pointing at the mismatch.
+- Enumerate the readers rather than the ones the diff touches — a seeder, a provisioning script, a workload that mounts a specific key — and make every reader accept the key the writer actually emits.
+- Test the writer's own output through a reader, not the key spelling the test constructs: a fixture written with the expected key passes while the generator emits another.
+- WARNING; BLOCKER when a reader fails to find the entry the writer emitted.

@@ -166,7 +166,7 @@ setup() {
     done <<'INVENTORY'
 architecture-checks.md 5
 concurrency-checks.md 29
-config-checks.md 43
+config-checks.md 44
 doc-checks.md 11
 generic-checks.md 57
 io-checks.md 31
