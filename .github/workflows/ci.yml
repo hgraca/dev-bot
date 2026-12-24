@@ -33,6 +33,33 @@ jobs:
         run: npm install --no-audit --no-fund
       - run: make lint
 
+  # The refactor e2e tests need their language engines, provisioned once here
+  # and restored from cache by every slice. The cache key follows the plugin
+  # scripts, so a pinned version change misses it and re-provisions.
+  provision-engines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        id: engines
+        with:
+          path: storage/refactor
+          key: refactor-engines-${{ hashFiles('src/agentic/refactor/langs/*/plugin.sh') }}
+      - name: Provision the refactor engines
+        if: steps.engines.outputs.cache-hit != 'true'
+        run: |
+          for lang in ts py php; do
+            bash "src/agentic/refactor/langs/${lang}/plugin.sh" provision >/dev/null
+            bash "src/agentic/refactor/langs/${lang}/plugin.sh" doctor --project .
+          done
+
   # The BATS suite is ~99% of the test runtime, and one job spends most of its
   # wall clock with a worker idle. Running it as eleven parallel jobs — one matrix
   # slice each — brings the suite down to about an eleventh of the time. The split is
@@ -40,6 +67,7 @@ jobs:
   # is picked up without editing this workflow.
   test-slice:
     name: test-slice (${{ matrix.slice }}/11)
+    needs: provision-engines
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -73,6 +101,11 @@ jobs:
           git config --global user.name "devbot CI"
           git config --global user.email "ci@devbot.local"
           bash src/tools/devbot-cli/init.sh "$GITHUB_WORKSPACE"
+      - name: Restore the refactor engines
+        uses: actions/cache@v4
+        with:
+          path: storage/refactor
+          key: refactor-engines-${{ hashFiles('src/agentic/refactor/langs/*/plugin.sh') }}
       - name: Run BATS slice ${{ matrix.slice }}/11
         run: |
           start=$(date +%s%3N)

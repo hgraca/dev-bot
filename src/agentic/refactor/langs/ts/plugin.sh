@@ -20,6 +20,9 @@ set -euo pipefail
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REFACTOR_DIR="$(cd "${PLUGIN_DIR}/../.." && pwd)"
 STORAGE_DIR="${REFACTOR_STORAGE_DIR:-${REFACTOR_DIR}/../../../storage/refactor}"
+# Pinned for a reproducible provision; override via the env vars.
+TS_MORPH_VERSION="${REFACTOR_TS_MORPH_VERSION:-29.1.0}"
+TYPESCRIPT_VERSION="${REFACTOR_TYPESCRIPT_VERSION:-7.1.2}"
 
 cmd_meta() {
   cat <<'JSON'
@@ -84,7 +87,8 @@ cmd_provision() {
   fi
 
   mkdir -p "${dir}"
-  if ! npm --prefix "${dir}" install --silent ts-morph typescript >&2; then
+  if ! npm --prefix "${dir}" install --silent \
+    "ts-morph@${TS_MORPH_VERSION}" "typescript@${TYPESCRIPT_VERSION}" >&2; then
     echo "ERROR: npm could not install ts-morph" >&2
     exit 1
   fi

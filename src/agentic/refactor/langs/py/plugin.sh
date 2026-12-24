@@ -20,6 +20,8 @@ set -euo pipefail
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REFACTOR_DIR="$(cd "${PLUGIN_DIR}/../.." && pwd)"
 STORAGE_DIR="${REFACTOR_STORAGE_DIR:-${REFACTOR_DIR}/../../../storage/refactor}"
+# Pinned for a reproducible provision; override via the env var.
+ROPE_VERSION="${REFACTOR_ROPE_VERSION:-1.16.0}"
 
 cmd_meta() {
   cat <<'JSON'
@@ -80,7 +82,8 @@ cmd_provision() {
   fi
 
   mkdir -p "${dir}"
-  if ! python3 -m pip install --quiet --target "${dir}" rope >&2; then
+  if ! python3 -m pip install --quiet --upgrade --target "${dir}" \
+    "rope==${ROPE_VERSION}" >&2; then
     echo "ERROR: pip could not install rope" >&2
     exit 1
   fi
