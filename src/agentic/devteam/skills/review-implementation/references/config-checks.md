@@ -284,3 +284,10 @@ own text, not its number, because numbers differ between slices.
 - When the value is deployment-specific, prefer shipping no default (the consumer sets it) or a syntactically valid reserved example (a `.example` domain); never a value that only reads as a placeholder.
 - Test the value as shipped: the generated artefact parses and the command runs with the default unchanged.
 - WARNING; BLOCKER when a shipped default, copied template or migration writes a value its consumer cannot use.
+
+42. **A value scoped to the caller is rewritten in every place it is named, not only in its own key** — when a change scopes or rewrites an identifier to the caller's own (a database name, a bucket, a prefix, a tenant) and another value repeats it:
+
+- Enumerate every place the identifier appears — a path embedded in a connection string or URL, a host or topic carrying it, a default in a sibling key — and rewrite each to the scoped value. Scoping the dedicated key alone leaves the composite value naming the shared source, and a reader that prefers the composite value lands on the shared resource while every file looks scoped.
+- Rebuild the composite from the scoped value; when the composite cannot be rebuilt, drop the inherited identifier or refuse the value rather than leaving the source's in place.
+- Test the rewritten composite with the scoping applied, asserting it names the scoped identifier and no occurrence of the source's remains.
+- WARNING; BLOCKER when the leftover identifier sends the caller's data to the shared resource.
