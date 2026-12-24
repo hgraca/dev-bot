@@ -291,3 +291,10 @@ own text, not its number, because numbers differ between slices.
 - Rebuild the composite from the scoped value; when the composite cannot be rebuilt, drop the inherited identifier or refuse the value rather than leaving the source's in place.
 - Test the rewritten composite with the scoping applied, asserting it names the scoped identifier and no occurrence of the source's remains.
 - WARNING; BLOCKER when the leftover identifier sends the caller's data to the shared resource.
+
+43. **A rewrite that skips an empty value leaves the value it meant to replace** — when a transform reads a key and writes its rewritten form only while the source value is non-empty (a `continue`, an `if` around the write):
+
+- Treat an empty value for the key as a refusal when a dependent field takes its meaning from it: skipping leaves the original in the output, and an unset database name beside a connection string's path leaves that path naming the shared source.
+- Check what the untouched key still says after the skip: the inherited value is not benign, it is the identity the rewrite exists to remove.
+- Test the empty case and assert the transform refuses, or explicitly resets the dependent field, rather than writing the inherited value.
+- WARNING; BLOCKER when the skipped rewrite leaves a shared or foreign identity in force.
