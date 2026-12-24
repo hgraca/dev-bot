@@ -23,6 +23,8 @@ import path from "node:path";
 
 const PROJECT_DIR = process.env.REFACTOR_PROJECT_DIR || "/app";
 const ENGINE = process.env.REFACTOR_TS_ENGINE || "ts-morph";
+// Virtual in-memory lib folder; the cache would mkdir it on save.
+const LIB_FOLDER_IN_MEMORY = "/node_modules/typescript/lib";
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -33,12 +35,28 @@ function readStdin() {
   });
 }
 
+function createFileSystem() {
+  const host = new Project({
+    skipAddingFilesFromTsConfig: true,
+  }).getFileSystem();
+  const exists = host.directoryExistsSync.bind(host);
+  host.directoryExistsSync = (dirPath) =>
+    dirPath === LIB_FOLDER_IN_MEMORY ||
+    LIB_FOLDER_IN_MEMORY.startsWith(`${dirPath}/`) ||
+    exists(dirPath);
+  return host;
+}
+
 function createProject() {
+  const fileSystem = createFileSystem();
   const tsconfig = path.join(PROJECT_DIR, "tsconfig.json");
   if (fs.existsSync(tsconfig)) {
-    return new Project({ tsConfigFilePath: tsconfig });
+    return new Project({ tsConfigFilePath: tsconfig, fileSystem });
   }
-  const project = new Project({ skipAddingFilesFromTsConfig: true });
+  const project = new Project({
+    skipAddingFilesFromTsConfig: true,
+    fileSystem,
+  });
   for (const root of ["src", "app"]) {
     const dir = path.join(PROJECT_DIR, root);
     if (fs.existsSync(dir)) {
