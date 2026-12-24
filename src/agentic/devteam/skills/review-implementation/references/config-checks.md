@@ -137,6 +137,7 @@ own text, not its number, because numbers differ between slices.
 - Locate the structure being edited with the file's own parser or scanner, never `text.index("{"` or a regex against raw text: the first brace may sit inside a comment, and the insertion then produces a document nothing can parse.
 - Line-wise surgery is valid only on pretty-printed input. Refuse a document whose target member shares its line with other content rather than cutting it, and account for the separator comma the removal leaves behind.
 - Replace every value that reads as **unset** (`""`, `null`, `false`, a number, whitespace) and never overwrite a value that differs from the shipped default; the down half retires only the value the up half seeded. Check the post-condition against the parsed result, not the intent.
+- A key **rename** addresses the key by the span its parser reports, never a substring search from the line start: a comment carrying the same text before the key on its line matches first, so the renamed text is the comment's and the property keeps its old name. A rename **refuses a destination key that already exists** — in either direction — rather than writing a duplicate the parser folds to one value, silently discarding the other.
 - WARNING; BLOCKER when the rewrite can empty, corrupt or silently revert a live configuration.
 
 21. **A property applied to a class of resources is applied to every member, and the skipped members are named** — when a change sets the same field, label, tier or guard on a group of resources that share a purpose:
