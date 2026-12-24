@@ -1,0 +1,10 @@
+---
+date: 2026-12-24
+keywords: ["argocd", "postsync", "hook", "job", "readiness"]
+aliases: ["PostSync hook never runs", "unready until job", "Job replace immutable selector", "publishNotReadyAddresses headless service"]
+trigger-on: ["argocd-postsync-hook", "argocd-job-resource", "argocd-bootstrap-job"]
+---
+
+## A PostSync hook cannot bootstrap a resource that is only healthy once the hook has run — use a plain Job with `Force=true` and a separate `publishNotReadyAddresses` service
+
+Argo CD runs a `PostSync` hook only after every synced resource is reported healthy, so a workload whose readiness probe fails until the hook's work is done (a storage system that stays unready until its cluster layout is applied, a database that needs seeding) deadlocks: the hook never starts and the sync waits forever on `waiting for healthy state of <kind>/<name>`. Make the Job an ordinary resource instead: it is applied in the same wave as the workload, runs independently of its readiness, and the sync simply waits for the Job to complete — by which time the workload is healthy. Two companions are needed: annotate the Job `argocd.argoproj.io/sync-options: Force=true` so a spec change deletes and recreates its immutable pod template (`Replace=true` fails because a Job's API-generated `selector` cannot be replaced), and if the Job must reach the workload through a headless Service before the pod is ready, give the bootstrap Job its **own** headless Service with `publishNotReadyAddresses: true` — setting that flag on the public Service also lets the ingress route traffic to the unready pod, since the EndpointSlice addresses then read as ready. A pod without the workload's selector labels escapes its NetworkPolicies, so the bootstrap Job's own label needs an explicit ingress rule on the workload's admin port. To unstick a sync already wedged on such a deadlock (v3.6), a plain merge patch of `status.operationState.phase: Terminating` (no `--subresource` — the Application CRD has no status subresource) makes the controller stop the operation and start a fresh sync at the current head.
