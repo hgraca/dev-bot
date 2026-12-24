@@ -289,6 +289,7 @@ own text, not its number, because numbers differ between slices.
 
 - Enumerate every place the identifier appears — a path embedded in a connection string or URL, a host or topic carrying it, a default in a sibling key — and rewrite each to the scoped value. Scoping the dedicated key alone leaves the composite value naming the shared source, and a reader that prefers the composite value lands on the shared resource while every file looks scoped.
 - Rebuild the composite from the scoped value; when the composite cannot be rebuilt, drop the inherited identifier or refuse the value rather than leaving the source's in place.
+- Read occurrences that repeat the identifier as a bare literal as well as those inside a composite: a command hardcoding the database name beside siblings that interpolate the configured variable bypasses the override and targets the default on any deployment that sets it.
 - Test the rewritten composite with the scoping applied, asserting it names the scoped identifier and no occurrence of the source's remains.
 - WARNING; BLOCKER when the leftover identifier sends the caller's data to the shared resource.
 
