@@ -537,12 +537,14 @@ JSON
 
   run bash -c "REFACTOR_PROJECT='${work}' bash '${PHP_PLUGIN}' apply < '${work}/request.json'"
 
-  local moved oldgone ns others ref
+  local moved oldgone ns others ref stale call
   moved="$(test -f "${work}/src/Frontend/Widget.php" && echo 1 || echo 0)"
   oldgone="$(test -f "${work}/src/Widget.php" && echo 0 || echo 1)"
   ns="$(grep -c '^namespace Demo\\Frontend;' "${work}/src/Frontend/Widget.php" || true)"
   others="$(grep -c '^namespace Demo;' "${work}/src/Greeter.php" || true)"
-  ref="$(grep -c 'Demo\\Frontend\\Widget::make()' "${work}/src/UsesWidget.php" || true)"
+  ref="$(grep -cF 'use Demo\Frontend\Widget;' "${work}/src/UsesWidget.php" || true)"
+  stale="$(grep -cF 'Demo\Widget::' "${work}/src/UsesWidget.php" || true)"
+  call="$(grep -cF 'Widget::make()' "${work}/src/UsesWidget.php" || true)"
   rm -rf "${work}"
 
   assert_success
@@ -553,7 +555,10 @@ JSON
   [ "${ns}" = "1" ]
   # ...and every other file in the namespace keeps the old one.
   [ "${others}" = "1" ]
+  # Rector imports the class; the call stays short.
   [ "${ref}" = "1" ]
+  [ "${stale}" = "0" ]
+  [ "${call}" = "1" ]
   # A move keeps the class short name, so it cannot leave a reference behind.
   refute_output --partial "unrewritten_references"
 }
@@ -604,11 +609,13 @@ JSON
 
   run bash -c "cd '${work}' && bash '${TOOL}' move --file src/Widget.php --kind class --from 'Demo\\Widget' --to 'Demo\\Frontend\\Widget' --apply --force --json"
 
-  local moved oldgone ns ref
+  local moved oldgone ns ref stale call
   moved="$(test -f "${work}/src/Frontend/Widget.php" && echo 1 || echo 0)"
   oldgone="$(test -f "${work}/src/Widget.php" && echo 0 || echo 1)"
   ns="$(grep -c '^namespace Demo\\Frontend;' "${work}/src/Frontend/Widget.php" || true)"
-  ref="$(grep -c 'Demo\\Frontend\\Widget::make()' "${work}/src/UsesWidget.php" || true)"
+  ref="$(grep -cF 'use Demo\Frontend\Widget;' "${work}/src/UsesWidget.php" || true)"
+  stale="$(grep -cF 'Demo\Widget::' "${work}/src/UsesWidget.php" || true)"
+  call="$(grep -cF 'Widget::make()' "${work}/src/UsesWidget.php" || true)"
   rm -rf "${work}"
 
   assert_success
@@ -617,6 +624,8 @@ JSON
   [ "${oldgone}" = "1" ]
   [ "${ns}" = "1" ]
   [ "${ref}" = "1" ]
+  [ "${stale}" = "0" ]
+  [ "${call}" = "1" ]
 }
 
 @test "end-to-end: move --kind class refuses a changed short name" {
