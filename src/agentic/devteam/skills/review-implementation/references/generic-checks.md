@@ -419,3 +419,9 @@ own text, not its number, because numbers differ between slices.
 - Pass the renamed form through each carrier's grammar before approving: a slug chosen for a hostname or display name (hyphens, mixed case) dropped into an identifier position the language restricts is a parse error, not a cosmetic mismatch, and every reference to it in the same file fails with it. Split the derived value into the identifier form each carrier needs rather than reusing one spelling everywhere.
 - Run the language's own parser or validator over the changed artefacts — the syntax check, the schema validation, the template render — instead of relying on a text search: a search proves the old name is gone, never that the new name parses or that its references resolve.
 - WARNING; BLOCKER when the renamed artefact fails to parse or its reference does not resolve.
+
+58. **A handle captured before a mutating library call is not read after it** — when the change takes a node, entry or reference from a library's structure and then calls an operation that may rewrite or rebuild that structure (an AST edit, a move or a rename, a re-render):
+
+- Capture the identity and the value each handle holds before the call, and read a handle afterwards only while it is still live: a library may replace its node objects, leaving the captured handle detached. Treat a detached handle as changed rather than dereferencing it, and never re-resolve from the structure to decide what the call did — a rewrite that silently matched nothing reads the same.
+- Test with more than one edited node in the same container: a single edit is often applied in place while several edits rebuild the tree and detach every earlier handle.
+- WARNING; BLOCKER when the stale handle decides a report, a count or a check that passes on a wrong value.
