@@ -221,24 +221,29 @@ async function moveFile(project, file, to, apply) {
     return fail(`'${file}' is already in '${to}'`);
   }
 
-  // Report from the literals move() acts on — the only set that matches what
-  // changes. move() rewrites relative specifiers only, so a non-relative one (a
-  // tsconfig paths alias) survives the move and is named rather than counted as
-  // updated. Collected before the move: afterwards the rewritten specifiers no
-  // longer resolve to the moved file.
+  // move() rewrites these literals in place; compare after the move.
   const referencing = source.getReferencingLiteralsInOtherSourceFiles();
-  const rewritten = referencing.filter((literal) => literal.getLiteralText().startsWith("."));
-  const importers = [
-    ...new Set(rewritten.map((literal) => relative(literal.getSourceFile().getFilePath()))),
-  ];
-  const unrewritten = referencing
-    .filter((literal) => !literal.getLiteralText().startsWith("."))
-    .map(
-      (literal) =>
-        `${relative(literal.getSourceFile().getFilePath())}:${literal.getStartLineNumber()}: '${literal.getLiteralText()}' is not a relative specifier and was not rewritten`,
-    );
+  const before = referencing.map((literal) => ({
+    file: relative(literal.getSourceFile().getFilePath()),
+    line: literal.getStartLineNumber(),
+    text: literal.getLiteralText(),
+  }));
 
   source.move(target);
+
+  const updated = [];
+  const unrewritten = [];
+  referencing.forEach((literal, index) => {
+    const { file, line, text } = before[index];
+    // Forgotten means rewritten (multi-edit case).
+    if (!literal.wasForgotten() && literal.getLiteralText() === text) {
+      unrewritten.push(`${file}:${line}: '${text}' was not rewritten`);
+      return;
+    }
+    updated.push(file);
+  });
+  const importers = [...new Set(updated)];
+
   if (apply) {
     await project.save();
   }

@@ -376,7 +376,7 @@ assert m["risks"]["promote-readonly"] == "signature", m
   assert_output --partial "unsupported op 'frobnicate'"
 }
 
-@test "end-to-end (ts): move-file warns about an alias specifier it cannot rewrite" {
+@test "end-to-end (ts): move-file rewrites a paths-mapped alias specifier" {
   _ts_e2e_ready || skip "docker + ts-morph engine not available"
 
   local work
@@ -388,15 +388,38 @@ assert m["risks"]["promote-readonly"] == "signature", m
 
   local moved alias
   moved="$(test -f "${work}/src/sub/a.ts" && echo 1 || echo 0)"
-  alias="$(grep -c 'from "@/a"' "${work}/src/use.ts" || true)"
+  alias="$(grep -c 'from "@/sub/a"' "${work}/src/use.ts" || true)"
   rm -rf "${work}"
 
   assert_success
   [ "${moved}" = "1" ]
-  # move() rewrites relative specifiers only, so the alias survives — and is
-  # reported rather than counted as an importer that was updated.
+  # move() resolves through the tsconfig paths too, so the alias is rewritten
+  # and counted like a relative specifier.
+  assert_output --partial "(1 importer(s) updated)"
+  refute_output --partial "was not rewritten"
+  [ "${alias}" = "1" ]
+}
+
+@test "end-to-end (ts): move-file warns about a baseUrl-only specifier" {
+  _ts_e2e_ready || skip "docker + ts-morph engine not available"
+
+  local work
+  work="$(mktemp -d)"
+  cp -r "${TS_FIXTURES}/baseurl-demo/." "${work}/"
+  printf '%s' '{"op":"move-file","file":"src/a.ts","to":"src/sub","apply":true}' > "${work}/request.json"
+
+  run bash -c "REFACTOR_PROJECT='${work}' bash '${TS_PLUGIN}' apply < '${work}/request.json'"
+
+  local moved alias
+  moved="$(test -f "${work}/src/sub/a.ts" && echo 1 || echo 0)"
+  alias="$(grep -c 'from "src/a"' "${work}/src/use.ts" || true)"
+  rm -rf "${work}"
+
+  assert_success
+  [ "${moved}" = "1" ]
+  # A baseUrl-only specifier is not one move() rewrites; it is reported.
   assert_output --partial "(0 importer(s) updated)"
-  assert_output --partial "not a relative specifier"
+  assert_output --partial "was not rewritten"
   [ "${alias}" = "1" ]
 }
 
